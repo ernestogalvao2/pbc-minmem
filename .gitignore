@@ -6,3 +6,6 @@ __pycache__/
 */output/
 **/output/
 MSI*.qasm
+!circuits/ToyExample1/MSI.qasm
+!circuits/ToyExample2/MSI.qasm
+!circuits/ToyExample3/MSI.qasm
