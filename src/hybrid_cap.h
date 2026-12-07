@@ -182,6 +182,7 @@ struct AdaptiveNode {
     int child1 = -1;     // type 1 child node index (legacy alias for children[1])
     std::vector<int> children; // size = n_types(gate): 2 (T/Rz), 4 (CS/CSdg), 8 (CCZ)
     int leaf_reg = 0;    // model register at this leaf
+    double sub_l1 = 1.0; // bottom-up subtree l1 norm Z(u) = sum_tau mu_{g,tau} Z(child_tau)
 };
 
 struct AdaptiveTree {
@@ -189,6 +190,8 @@ struct AdaptiveTree {
     int leaves = 0;      // number of leaves (= E[W^2] for T/T† gates)
     int max_depth = 0;   // d_max
     double ew2 = 0.0;    // exact E[W^2] = sum_lambda prod_e (l1_{j(e)} * mu_e) [Theorem thm:adaptive(b)]
+    double l1_total = 1.0; // exact tree l1 norm Z = E_p[W] = sum_lambda prod_e mu_e (Z^2 <= E[W^2])
+    double l1_local = 0.0; // sum of |c_lambda| over local (leaf_reg == 0) leaves
     double w_max = 1.0;  // exact max_lambda prod_{j in V_lambda} l1_j [Theorem thm:adaptive(c)]
     int worst_reg = 0;   // max leaf_reg over all leaves (<= cap iff complete)
     bool complete = false;
@@ -214,6 +217,12 @@ AdaptiveTree prune_static_tree(const CapModel& M, const std::vector<int>& order,
 int64_t adaptive_samples(double ew2, double w_max, double precision, double confidence,
                          bool use_bennett = false);
 
+// Universal closed-form Binomial sample count via Alfers-Dinges (1984) / Zubkov-Serov (2013)
+// + Pinsker's inequality for +/-1-valued observables (readout probability p = (1 - E[xi])/2)
+// with constant shot weight l1_norm >= 1 (static virtual set or optimal subtree-l1 IS adaptive tree):
+//   N_ZS = ceil( ((z_{delta/2} + sqrt(z_{delta/2}^2 + 16 * eps / Z)) / (4 * eps / Z))^2 ).
+int64_t binomial_zs_samples(double l1_norm, double precision, double confidence);
+
 // exact enumeration of patterns while 2^v * t <= this; above it the bound (still valid)
 constexpr long EXACT_BUDGET = 1L << 20;
 
@@ -227,6 +236,7 @@ struct CapOptions {
     bool fork_order = false;
     bool adaptive = false;       // [Theorem thm:adaptive] adaptive decision-tree virtualization
     bool use_bennett = false;    // tighten Bernstein -> Bennett inequality (strictly <= N_Bern)
+    bool opt_sampling = false;   // optimal subtree-l1 IS (Z^2 <= E[W^2]) + Zubkov-Serov Binomial bound N_ZS
     // [B6b] true (default): virtualize cut CS/CCZ blocks natively (l1=5/2, 11/4) while lowering
     // unvirtualized physical CS/CCZ blocks to diagonal 3-T/7-T whenever S_mid+1 < S(A)+k.
     bool lower_physical_blocks = true;
@@ -270,6 +280,8 @@ struct CapResult {
     int adaptive_leaves = 0;     // number of leaves of the adaptive tree
     int adaptive_max_depth = 0;  // d_max of the adaptive tree
     double adaptive_ew2 = 0.0;   // exact E[W^2] of the adaptive tree (= leaves for T/T†)
+    double adaptive_l1_total = 1.0; // exact tree l1 norm Z = E_p[W] (Z^2 <= E[W^2])
+    double adaptive_l1_local = 0.0; // sum of |c_lambda| on local (leaf_reg == 0) leaves
     double adaptive_w_max = 1.0; // exact W_max = max_lambda prod_{j in V_lambda} l1_j
     int64_t static_samples_ref = 0; // static Hoeffding sample count for comparison (0 if infeasible)
     int n_compiled = 0;          // distinct sample circuits compiled

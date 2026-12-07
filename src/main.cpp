@@ -96,6 +96,7 @@ static void print_usage(const char* prog) {
         << "  --adaptive         [cap] Use adaptive decision-tree virtualization\n"
         << "                     (Bernstein sample count; falls back to static if no fewer samples)\n"
         << "  --bennett          [cap --adaptive] Tighten Bernstein to Bennett inequality\n"
+        << "  --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Z^2 <= E[W^2]) + Zubkov-Serov Binomial bound\n"
         << "  --no-lower-blocks  [cap] Keep unvirtualized CS/CCZ blocks monolithic instead of\n"
         << "                     lowering them to diagonal 3-T/7-T when that lowers live register\n"
         << "  --no-partial-reduce [cap] Disable partial free-subgroup reduction of CS/CCZ blocks\n"
@@ -134,6 +135,7 @@ int main(int argc, char* argv[]) {
     int cap_live = -1;           // [cap] --cap C (Task 2): live-register budget
     bool cap_adaptive = false;   // [Theorem thm:adaptive] --adaptive decision tree
     bool cap_bennett = false;    // --bennett tighter concentration bound
+    bool cap_opt_sampling = false; // --opt-sampling optimal subtree-l1 IS + Zubkov-Serov Binomial bound
     double precision = 0.01;
     double confidence_level = 0.99;
     std::string msi_name = "MSI";
@@ -268,6 +270,8 @@ int main(int argc, char* argv[]) {
             cap_adaptive = true;
         } else if (match(argv[i], "--bennett")) {
             cap_bennett = true;
+        } else if (match(argv[i], "--opt-sampling")) {
+            cap_opt_sampling = true;
         } else if (match(argv[i], "--no-lower-blocks")) {
             cap_lower_blocks = false;
         } else if (match(argv[i], "--no-partial-reduce")) {
@@ -525,6 +529,7 @@ int main(int argc, char* argv[]) {
             o.cap = cap_live;
             o.adaptive = cap_adaptive;
             o.use_bennett = cap_bennett;
+            o.opt_sampling = cap_opt_sampling;
             o.lower_physical_blocks = cap_lower_blocks;
             o.partial_reduce_blocks = cap_partial_reduce;
             o.precision = precision;
@@ -563,7 +568,8 @@ int main(int argc, char* argv[]) {
                       << r.reg_base;
             if (r.used_adaptive) {
                 std::cout << " -> adaptive tree: " << r.adaptive_leaves << " leaves (E[W^2]="
-                          << r.adaptive_ew2 << "), max depth "
+                          << r.adaptive_ew2 << ", Z^2=" << (r.adaptive_l1_total * r.adaptive_l1_total)
+                          << ", Z_loc=" << r.adaptive_l1_local << "), max depth "
                           << r.adaptive_max_depth << " (W_max=" << r.adaptive_w_max
                           << ", worst register: " << r.worst_reg << ")\n";
             } else {
@@ -581,10 +587,12 @@ int main(int argc, char* argv[]) {
                       << "Estimated probability: " << r.probability << "\n"
                       << "Samples: " << r.nr_samples;
             if (r.used_adaptive && r.static_samples_ref > 0)
-                std::cout << " (vs static Hoeffding " << r.static_samples_ref << ": "
+                std::cout << " (vs static " << (cap_opt_sampling ? "ZS " : "Hoeffding ")
+                          << r.static_samples_ref << ": "
                           << (static_cast<double>(r.static_samples_ref) / r.nr_samples) << "x fewer)";
             std::cout << "\n"
-                      << (r.used_adaptive ? "RMS weight (sqrt E[W^2]): " : "L1 norm: ") << r.l1_norm << "\n"
+                      << (r.used_adaptive ? (cap_opt_sampling ? "Tree L1 norm (Z): " : "RMS weight (sqrt E[W^2]): ")
+                                          : "L1 norm: ") << r.l1_norm << "\n"
                       << "Time: " << r.total_time_s << " s\n";
         } else { // task2
             std::cout << "=== Hybrid PBC (Task 2) ===\n"

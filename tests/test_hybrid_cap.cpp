@@ -1215,6 +1215,128 @@ static void test_partial_reduce() {
     }
 }
 
+static void test_opt_sampling() {
+    printf("\n[Group 9] optimal subtree-l1 IS + Zubkov-Serov Binomial bound (opt_sampling)\n");
+
+    TEST("binomial_zs_samples: exact reference values, strict dominance over Hoeffding, guards");
+    {
+        bool ok = true;
+        if (cap::binomial_zs_samples(1.0, 0.05, 0.99) != 703) ok = false;
+        if (cap::binomial_zs_samples(std::sqrt(8.0), 0.05, 0.99) != 5421) ok = false;
+        if (cap::binomial_zs_samples(std::sqrt(32.0), 0.05, 0.99) != 21458) ok = false;
+        if (cap::binomial_zs_samples(std::sqrt(32.0), 0.05, 0.95) != 12518) ok = false;
+        if (cap::binomial_zs_samples(std::sqrt(32.0), 0.05, 0.90) != 8883) ok = false;
+        for (double z : {1.0, 2.0, 4.0, 10.0}) {
+            for (double eps : {0.05, 0.01}) {
+                for (double conf : {0.90, 0.95, 0.99, 0.999}) {
+                    const int64_t n_zs = cap::binomial_zs_samples(z, eps, conf);
+                    const int64_t n_h = static_cast<int64_t>(
+                        std::ceil(z * z * std::log(2.0 / (1.0 - conf)) / (2.0 * eps * eps)));
+                    if (n_zs < 1 || n_zs >= n_h) ok = false;
+                }
+            }
+        }
+        auto throws_inv = [](auto fn) {
+            try { fn(); return false; } catch (const std::invalid_argument&) { return true; } catch (...) { return false; }
+        };
+        auto throws_ovf = [](auto fn) {
+            try { fn(); return false; } catch (const std::overflow_error&) { return true; } catch (...) { return false; }
+        };
+        ok &= throws_inv([] { cap::binomial_zs_samples(0.0, 0.05, 0.99); });
+        ok &= throws_inv([] { cap::binomial_zs_samples(2.0, 0.0, 0.99); });
+        ok &= throws_inv([] { cap::binomial_zs_samples(2.0, 0.05, 1.0); });
+        ok &= throws_ovf([] { cap::binomial_zs_samples(1e4, 1e-5, 0.99); });
+        if (ok) PASS(); else FAIL("binomial_zs_samples check failed");
+    }
+
+    TEST("opt_sampling adaptive e2e: Z^2 <= E[W^2], constant |xi|=Z, strictly fewer shots, unbiased");
+    {
+        std::ifstream f(SRC + "e2e_fixtures.txt");
+        std::vector<std::pair<std::string, double>> cs;
+        std::string name;
+        double p;
+        while (f >> name >> p) cs.push_back({name, p});
+
+        int tested = 0, strict_z2 = 0, over = 0, bad_const = 0, bad_shots = 0, zbad = 0;
+        double zmax = 0.0;
+        unsigned seed = 9001;
+        for (const auto& [nm, exact] : cs) {
+            cap::CapOptions o0;
+            o0.cap = 1000; o0.precision = 0.5; o0.seed = seed++;
+            const int base = cap::hybrid_cap(DIR, nm, o0).reg_base;
+            const int capv = std::max(1, base - 1);
+
+            cap::CapOptions o_old;
+            o_old.adaptive = true; o_old.use_bennett = true; o_old.precision = 0.03; o_old.confidence = 0.99;
+            o_old.max_v = 8; o_old.seed = seed++;
+
+            cap::CapOptions o_new = o_old;
+            o_new.opt_sampling = true;
+            o_new.seed = seed++;
+
+            Run R_old, R_new;
+            try {
+                R_old = run_cap(nm, capv, exact, o_old);
+                R_new = run_cap(nm, capv, exact, o_new);
+            } catch (const std::exception&) {
+                continue;
+            }
+            ++tested;
+            if (R_new.r.n_over_cap > 0 || R_new.r.live_max > capv) ++over;
+            if (R_new.r.nr_samples >= R_old.r.nr_samples) ++bad_shots;
+            if (R_new.r.used_adaptive) {
+                const double z2 = R_new.r.adaptive_l1_total * R_new.r.adaptive_l1_total;
+                if (z2 > R_new.r.adaptive_ew2 + 1e-9) ++bad_const;
+                if (z2 < R_new.r.adaptive_ew2 - 1e-6) ++strict_z2;
+            }
+            for (double v : R_new.r.xi) {
+                if (std::fabs(std::fabs(v) - R_new.r.l1_norm) > 1e-9) { ++bad_const; break; }
+            }
+            if (std::fabs(R_new.z) > 4.5) ++zbad;
+            zmax = std::max(zmax, std::fabs(R_new.z));
+        }
+        printf("(tested=%d, strict_Z2=%d, over=%d, bad_shots=%d, bad_const=%d, max|z|=%.2f) ",
+               tested, strict_z2, over, bad_shots, bad_const, zmax);
+        if (tested >= 4 && strict_z2 >= 2 && over == 0 && bad_shots == 0 && bad_const == 0 && zbad == 0) PASS();
+        else FAIL("opt_sampling adaptive e2e check failed");
+    }
+
+    TEST("opt_sampling empirical coverage (100 trials on e2e_ising8, eps=0.05, delta=0.05) + controls");
+    {
+        std::ifstream f(SRC + "e2e_fixtures.txt");
+        std::string nm;
+        double exact = 0.0;
+        while (f >> nm >> exact) if (nm == "e2e_ising8") break;
+
+        int hits = 0;
+        double sum_p = 0.0;
+        const int trials = 100;
+        for (int t = 0; t < trials; ++t) {
+            cap::CapOptions o;
+            o.cap = 1; o.adaptive = true; o.opt_sampling = true;
+            o.precision = 0.05; o.confidence = 0.95; o.seed = 12000 + t;
+            const cap::CapResult r = cap::hybrid_cap(DIR, "e2e_ising8", o);
+            if (std::fabs(r.probability - exact) <= 0.05) ++hits;
+            sum_p += r.probability;
+        }
+        const double mean_p = sum_p / trials;
+        // Planted-error controls under opt_sampling
+        cap::CapOptions oz;
+        oz.cap = 1; oz.adaptive = true; oz.opt_sampling = true;
+        oz.precision = 0.02; oz.confidence = 0.99; oz.seed = 13001; oz.ctrl_flip_z_sign = true;
+        const Run CZ = run_cap("e2e_ising8", 1, exact, oz);
+        cap::CapOptions ok1 = oz;
+        ok1.ctrl_flip_z_sign = false; ok1.ctrl_reject_leaves = true; ok1.seed = 13002;
+        const Run CK1 = run_cap("e2e_ising8", 1, exact, ok1);
+
+        printf("(hits=%d/%d, mean_p=%.4f ex=%.4f, sign_z=%+.1f, K1_z=%+.1f) ",
+               hits, trials, mean_p, exact, CZ.z, CK1.z);
+        if (hits >= 92 && std::fabs(mean_p - exact) < 0.01 &&
+            std::fabs(CZ.z) > 5.0 && std::fabs(CK1.z) > 5.0) PASS();
+        else FAIL("opt_sampling coverage/controls check failed");
+    }
+}
+
 int main() {
     printf("=== test_hybrid_cap ([cap] Task 2 against the live register) ===\n");
     copy_fixtures();
@@ -1224,6 +1346,7 @@ int main() {
     test_continuous_rz();
     test_multi_block_cs_ccz();
     test_partial_reduce();
+    test_opt_sampling();
     printf("%d/%d tests passed.\n", tests_passed, tests_run);
     return tests_passed == tests_run ? 0 : 1;
 }

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <random>
 #include <set>
@@ -1211,6 +1212,97 @@ int64_t adaptive_samples(double ew2, double w_max, double precision, double conf
     return std::max<int64_t>(1, n);
 }
 
+namespace {
+
+// Upper normal quantile z_{delta/2} = Phi^{-1}(1 - delta/2) with strict conservative
+// IEEE-754 guarantee erfc(z / sqrt(2)) <= delta.
+double normal_upper_quantile(double delta) {
+    // Abramowitz & Stegun 26.2.23 initial guess for p = delta/2 in (0, 0.5)
+    const double p = 0.5 * delta;
+    const double t = std::sqrt(-2.0 * std::log(p));
+    double z = t - (2.515517 + t * (0.802853 + t * 0.010328)) /
+                       (1.0 + t * (1.432788 + t * (0.189269 + t * 0.001308)));
+    if (z < 0.0) z = 0.0;
+    const double log_delta = std::log(delta);
+    constexpr double SQRT_2_OVER_PI = 0.79788456080286535587989211986876;
+    for (int it = 0; it < 6; ++it) {
+        const double e = std::erfc(z * M_SQRT1_2);
+        if (!(e > 0.0)) { z *= 0.99; continue; }
+        const double h = std::log(e) - log_delta;
+        const double dh = -(SQRT_2_OVER_PI * std::exp(-0.5 * z * z)) / e;
+        if (!(dh < 0.0) || !std::isfinite(dh)) break;
+        const double dz = h / dh;
+        z -= dz;
+        if (std::fabs(dz) <= 1e-14 * std::max(1.0, z)) break;
+    }
+    while (std::erfc(z * M_SQRT1_2) > delta)
+        z = std::nextafter(z, std::numeric_limits<double>::infinity());
+    return z;
+}
+
+template <typename GetBlockQP>
+void finalize_tree_l1(AdaptiveTree& tree, GetBlockQP&& get_qp) {
+    if (!tree.complete || tree.nodes.empty()) {
+        tree.l1_total = 1.0;
+        tree.l1_local = 0.0;
+        return;
+    }
+    std::function<double(int)> dfs_l1 = [&](int id) -> double {
+        AdaptiveNode& nd = tree.nodes[id];
+        if (nd.gate < 0) {
+            nd.sub_l1 = 1.0;
+            return 1.0;
+        }
+        const BlockQP& bq = get_qp(nd.gate);
+        double sum = 0.0;
+        for (size_t ty = 0; ty < nd.children.size(); ++ty) {
+            sum += bq.types[ty].mass * dfs_l1(nd.children[ty]);
+        }
+        nd.sub_l1 = sum;
+        return sum;
+    };
+    tree.l1_total = dfs_l1(0);
+
+    double loc = 0.0;
+    std::function<void(int, double)> dfs_loc = [&](int id, double cur_c) {
+        const AdaptiveNode& nd = tree.nodes[id];
+        if (nd.gate < 0) {
+            if (nd.leaf_reg == 0) loc += cur_c;
+            return;
+        }
+        const BlockQP& bq = get_qp(nd.gate);
+        for (size_t ty = 0; ty < nd.children.size(); ++ty) {
+            dfs_loc(nd.children[ty], cur_c * bq.types[ty].mass);
+        }
+    };
+    dfs_loc(0, 1.0);
+    tree.l1_local = loc;
+}
+
+}  // namespace
+
+int64_t binomial_zs_samples(double l1_norm, double precision, double confidence) {
+    if (!(precision > 0.0) || !std::isfinite(precision))
+        throw std::invalid_argument("precision must be finite and > 0");
+    if (!(confidence > 0.0 && confidence < 1.0) || !std::isfinite(confidence))
+        throw std::invalid_argument("confidence must be in (0, 1)");
+    if (!(l1_norm > 0.0) || !std::isfinite(l1_norm))
+        throw std::invalid_argument("binomial_zs_samples: invalid l1_norm");
+
+    const double delta = 1.0 - confidence;
+    const double z = normal_upper_quantile(delta);
+    const double tau = precision / l1_norm;
+    const double rt_n = (z + std::sqrt(z * z + 16.0 * tau)) / (4.0 * tau);
+    const double raw = rt_n * rt_n;
+    if (!std::isfinite(raw) || raw > static_cast<double>(HYBRID_MAX_SAMPLES))
+        throw std::overflow_error("binomial_zs sample count exceeds HYBRID_MAX_SAMPLES (" +
+                                  std::to_string(HYBRID_MAX_SAMPLES) + ")");
+    const int64_t n = static_cast<int64_t>(std::ceil(raw));
+    if (n > HYBRID_MAX_SAMPLES)
+        throw std::overflow_error("binomial_zs sample count exceeds HYBRID_MAX_SAMPLES");
+    return std::max<int64_t>(1, n);
+}
+
 AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, int cap,
                              int max_depth, int max_leaves, bool excess_key,
                              bool angle_aware, bool lower_physical) {
@@ -1323,6 +1415,7 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
         const int root_reg = M.t() ? register_of(M.plain_profile(order)) : 0;
         std::vector<int> V;
         build(V, 0u, root_reg, 1.0, 1.0);
+        finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return M.block_qp(g); });
         return tree;
     }
 
@@ -1446,6 +1539,7 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
     std::vector<int> V;
     std::vector<uint8_t> pat;
     build_mb(V, pat, root_reg, 1.0, 1.0);
+    finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return M.block_qp(g); });
     return tree;
 }
 
@@ -1496,6 +1590,7 @@ AdaptiveTree prune_static_tree(const CapModel& M, const std::vector<int>& order,
         };
 
         build(0, 0u, 1.0, 1.0);
+        finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return M.block_qp(g); });
         return tree;
     }
 
@@ -1540,6 +1635,7 @@ AdaptiveTree prune_static_tree(const CapModel& M, const std::vector<int>& order,
     };
     std::vector<uint8_t> pat;
     build_mb(0, pat, 1.0, 1.0);
+    finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return M.block_qp(g); });
     return tree;
 }
 
@@ -2691,6 +2787,7 @@ AdaptiveTree select_adaptive_reduced(const ReducedPlanner& P, int cap, int max_d
 
     std::vector<std::pair<int, uint8_t>> v_types;
     build(build, v_types, 0, 1.0, 1.0);
+    finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return P.u_qp[g]; });
     return tree;
 }
 
@@ -2846,8 +2943,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 AdaptiveTree tr = select_adaptive_reduced(P, opt.cap, std::min(opt.max_v, 16), opt.max_leaves);
                 if (tr.complete && tr.worst_reg <= opt.cap) {
                     try {
-                        adapt_N = adaptive_samples(tr.ew2, tr.w_max,
-                                                   opt.precision, opt.confidence, opt.use_bennett);
+                        adapt_N = opt.opt_sampling
+                            ? binomial_zs_samples(tr.l1_total, opt.precision, opt.confidence)
+                            : adaptive_samples(tr.ew2, tr.w_max,
+                                               opt.precision, opt.confidence, opt.use_bennett);
                         use_adapt = true;
                         chosen_tree = std::move(tr);
                     } catch (const std::overflow_error&) {}
@@ -2863,7 +2962,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             bool static_valid = (sel.reg <= opt.cap);
             if (static_valid) {
                 try {
-                    static_N = hoeffding_samples(static_l1sq_r(sel.V), opt.precision, opt.confidence);
+                    const double l1sq_r = static_l1sq_r(sel.V);
+                    static_N = opt.opt_sampling
+                        ? binomial_zs_samples(std::sqrt(l1sq_r), opt.precision, opt.confidence)
+                        : hoeffding_samples(l1sq_r, opt.precision, opt.confidence);
                 } catch (const std::overflow_error&) {
                     if (!opt.adaptive) throw;
                     static_N = 0;
@@ -2876,8 +2978,12 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 throw std::runtime_error("--cap " + std::to_string(opt.cap) + ": no virtual set of at most " +
                                          std::to_string(opt.max_v) + " gadgets keeps every sample's live register "
                                          "under the cap (model worst " + std::to_string(sel.reg) + ")");
-            if (!use_adapt && static_N == 0)
-                (void)hoeffding_samples(static_l1sq_r(sel.V), opt.precision, opt.confidence);
+            if (!use_adapt && static_N == 0) {
+                const double l1sq_r = static_l1sq_r(sel.V);
+                (void)(opt.opt_sampling
+                           ? binomial_zs_samples(std::sqrt(l1sq_r), opt.precision, opt.confidence)
+                           : hoeffding_samples(l1sq_r, opt.precision, opt.confidence));
+            }
 
             const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
             res.nr_samples = N;
@@ -2933,23 +3039,40 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 res.adaptive_leaves = chosen_tree.leaves;
                 res.adaptive_max_depth = chosen_tree.max_depth;
                 res.adaptive_ew2 = chosen_tree.ew2;
+                res.adaptive_l1_total = chosen_tree.l1_total;
+                res.adaptive_l1_local = chosen_tree.l1_local;
                 res.adaptive_w_max = chosen_tree.w_max;
-                res.l1_norm = std::sqrt(chosen_tree.ew2);
+                res.l1_norm = opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2);
+                std::vector<std::discrete_distribution<int>> node_dists;
+                if (opt.opt_sampling) {
+                    node_dists.resize(chosen_tree.nodes.size());
+                    for (size_t nid = 0; nid < chosen_tree.nodes.size(); ++nid) {
+                        const int g = chosen_tree.nodes[nid].gate;
+                        if (g < 0) continue;
+                        const auto& bq = P.u_qp[g];
+                        std::vector<double> probs(bq.terms.size());
+                        for (size_t i = 0; i < bq.terms.size(); ++i) {
+                            const int cid = chosen_tree.nodes[nid].children.at(bq.terms[i].type_idx);
+                            probs[i] = std::fabs(bq.terms[i].w) * chosen_tree.nodes[cid].sub_l1;
+                        }
+                        node_dists[nid] = std::discrete_distribution<int>(probs.begin(), probs.end());
+                    }
+                }
                 std::vector<std::pair<int, int>> path;
                 path.reserve(chosen_tree.max_depth);
                 for (int s = 0; s < N; ++s) {
                     while (true) {
                         path.clear();
                         int node = 0, sg = 1, last_type = -1;
-                        double w_path = 1.0;
+                        double w_path = opt.opt_sampling ? chosen_tree.l1_total : 1.0;
                         while (chosen_tree.nodes[node].gate >= 0) {
                             const int g = chosen_tree.nodes[node].gate;
-                            const int tidx = dists[g](master);
+                            const int tidx = opt.opt_sampling ? node_dists[node](master) : dists[g](master);
                             const BlockTerm& tm = P.u_qp[g].terms[tidx];
                             double wt = tm.w;
                             if (ctrl_flip_r(g, tidx)) wt = -wt;
                             if (wt < 0.0) sg = -sg;
-                            w_path *= P.u_qp[g].l1;
+                            if (!opt.opt_sampling) w_path *= P.u_qp[g].l1;
                             path.push_back({g, tidx});
                             last_type = tm.type_idx;
                             node = chosen_tree.nodes[node].children.at(tm.type_idx);
@@ -3168,8 +3291,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             if (!tr.complete || tr.worst_reg > opt.cap) continue;
             int64_t n_cand = 0;
             try {
-                n_cand = adaptive_samples(tr.ew2, tr.w_max,
-                                          opt.precision, opt.confidence, opt.use_bennett);
+                n_cand = opt.opt_sampling
+                    ? binomial_zs_samples(tr.l1_total, opt.precision, opt.confidence)
+                    : adaptive_samples(tr.ew2, tr.w_max,
+                                       opt.precision, opt.confidence, opt.use_bennett);
             } catch (const std::overflow_error&) {
                 continue;
             }
@@ -3220,7 +3345,9 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     if (static_valid) {
         const double l1sq_s = static_l1sq(sel.V);
         try {
-            static_N = hoeffding_samples(l1sq_s, opt.precision, opt.confidence);
+            static_N = opt.opt_sampling
+                ? binomial_zs_samples(std::sqrt(l1sq_s), opt.precision, opt.confidence)
+                : hoeffding_samples(l1sq_s, opt.precision, opt.confidence);
         } catch (const std::overflow_error&) {
             if (!opt.adaptive) throw;
             static_N = 0;
@@ -3244,8 +3371,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             AdaptiveTree pt = prune_static_tree(M, order, sel.V, opt.cap, low_phys);
             if (pt.complete && pt.worst_reg <= opt.cap) {
                 try {
-                    const int64_t n_pt = adaptive_samples(pt.ew2, pt.w_max,
-                                                          opt.precision, opt.confidence, opt.use_bennett);
+                    const int64_t n_pt = opt.opt_sampling
+                        ? binomial_zs_samples(pt.l1_total, opt.precision, opt.confidence)
+                        : adaptive_samples(pt.ew2, pt.w_max,
+                                           opt.precision, opt.confidence, opt.use_bennett);
                     if (!use_adapt || n_pt < adapt_N) {
                         use_adapt = true;
                         adapt_N = n_pt;
@@ -3264,7 +3393,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                                  std::to_string(opt.max_v) + " gadgets keeps every sample's live register "
                                  "under the cap (model worst " + std::to_string(sel.reg) + ")");
     if (!use_adapt && static_N == 0) {
-        (void)hoeffding_samples(static_l1sq(sel.V), opt.precision, opt.confidence);
+        const double l1sq_s = static_l1sq(sel.V);
+        (void)(opt.opt_sampling
+                   ? binomial_zs_samples(std::sqrt(l1sq_s), opt.precision, opt.confidence)
+                   : hoeffding_samples(l1sq_s, opt.precision, opt.confidence));
     }
 
     const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
@@ -3323,8 +3455,25 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
         res.adaptive_leaves = chosen_tree.leaves;
         res.adaptive_max_depth = chosen_tree.max_depth;
         res.adaptive_ew2 = chosen_tree.ew2;
+        res.adaptive_l1_total = chosen_tree.l1_total;
+        res.adaptive_l1_local = chosen_tree.l1_local;
         res.adaptive_w_max = chosen_tree.w_max;
-        res.l1_norm = std::sqrt(chosen_tree.ew2);
+        res.l1_norm = opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2);
+        std::vector<std::discrete_distribution<int>> node_dists;
+        if (opt.opt_sampling) {
+            node_dists.resize(chosen_tree.nodes.size());
+            for (size_t nid = 0; nid < chosen_tree.nodes.size(); ++nid) {
+                const int g = chosen_tree.nodes[nid].gate;
+                if (g < 0) continue;
+                const auto& bq = M.block_qp(g);
+                std::vector<double> probs(bq.terms.size());
+                for (size_t i = 0; i < bq.terms.size(); ++i) {
+                    const int cid = chosen_tree.nodes[nid].children.at(bq.terms[i].type_idx);
+                    probs[i] = std::fabs(bq.terms[i].w) * chosen_tree.nodes[cid].sub_l1;
+                }
+                node_dists[nid] = std::discrete_distribution<int>(probs.begin(), probs.end());
+            }
+        }
         std::vector<std::pair<int, int>> path;
         path.reserve(chosen_tree.max_depth);
         for (int s = 0; s < N; ++s) {
@@ -3332,16 +3481,16 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 path.clear();
                 int node = 0;
                 int sg = 1;
-                double w_path = 1.0;
+                double w_path = opt.opt_sampling ? chosen_tree.l1_total : 1.0;
                 int last_type = -1;
                 while (chosen_tree.nodes[node].gate >= 0) {
                     const int g = chosen_tree.nodes[node].gate;
-                    const int tidx = dists[g](master);
+                    const int tidx = opt.opt_sampling ? node_dists[node](master) : dists[g](master);
                     const BlockTerm& tm = M.block_qp(g).terms[tidx];
                     double wt = tm.w;
                     if (ctrl_flip_term(g, tidx)) wt = -wt;
                     if (wt < 0.0) sg = -sg;
-                    w_path *= M.l1(g);
+                    if (!opt.opt_sampling) w_path *= M.l1(g);
                     path.push_back({g, tidx});
                     last_type = tm.type_idx;
                     node = chosen_tree.nodes[node].children.at(tm.type_idx);
