@@ -1,0 +1,660 @@
+{
+  "commit": "816d8a5",
+  "part_a_20shot_stability": {
+    "rqc_5x5_t22": {
+      "n_circuits": 30,
+      "modes": {
+        "no_flag": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 14.1667,
+          "mean_20shot": 14.1667,
+          "mean_delta": 0.0,
+          "mean_max20": 14.1667,
+          "max_seed1": 17,
+          "max_20shot": 17
+        },
+        "free_groups": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 12.2333,
+          "mean_20shot": 12.2333,
+          "mean_delta": 0.0,
+          "mean_max20": 12.2333,
+          "max_seed1": 16,
+          "max_20shot": 16
+        },
+        "two_sided": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 7.4,
+          "mean_20shot": 7.4,
+          "mean_delta": 0.0,
+          "mean_max20": 7.4,
+          "max_seed1": 10,
+          "max_20shot": 10
+        },
+        "reorder": {
+          "n_varying": 1,
+          "max_spread": 1,
+          "mean_seed1": 6.2,
+          "mean_20shot": 6.2133,
+          "mean_delta": 0.0133,
+          "mean_max20": 6.2333,
+          "max_seed1": 8,
+          "max_20shot": 8
+        }
+      }
+    },
+    "rqc_7x7_t49": {
+      "n_circuits": 10,
+      "modes": {
+        "no_flag": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 42.8,
+          "mean_20shot": 42.8,
+          "mean_delta": 0.0,
+          "mean_max20": 42.8,
+          "max_seed1": 45,
+          "max_20shot": 45
+        },
+        "free_groups": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 39.6,
+          "mean_20shot": 39.6,
+          "mean_delta": 0.0,
+          "mean_max20": 39.6,
+          "max_seed1": 43,
+          "max_20shot": 43
+        },
+        "two_sided": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 21.0,
+          "mean_20shot": 21.0,
+          "mean_delta": 0.0,
+          "mean_max20": 21.0,
+          "max_seed1": 23,
+          "max_20shot": 23
+        },
+        "reorder": {
+          "n_varying": 0,
+          "max_spread": 0,
+          "mean_seed1": 19.5,
+          "mean_20shot": 19.5,
+          "mean_delta": 0.0,
+          "mean_max20": 19.5,
+          "max_seed1": 21,
+          "max_20shot": 21
+        }
+      }
+    }
+  },
+  "part_b_table7_816d8a5": [
+    {
+      "circuit": "cuccaro_2",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 4,
+        "p_est": 0.614151,
+        "time_s": 0.0023
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 3270.8562,
+        "samples": 3466008,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.62689,
+        "time_s": 5.9968
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 1024.0,
+        "samples": 1085096,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.627871,
+        "time_s": 3.0897
+      },
+      "t7": {
+        "status": "timeout",
+        "time_s": 12.0
+      }
+    },
+    {
+      "circuit": "cuccaro_2",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 4,
+        "p_est": 0.614151,
+        "time_s": 0.0033
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 57.1914,
+        "samples": 60604,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.619045,
+        "time_s": 0.1481
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.630189,
+        "time_s": 0.0041
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 8.0,
+        "samples": 8478,
+        "live": 1,
+        "part_red": 0,
+        "p_est": 0.61243,
+        "time_s": 0.028
+      }
+    },
+    {
+      "circuit": "cuccaro_3",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 6,
+        "p_est": 0.510377,
+        "time_s": 0.0029
+      },
+      "ccz_hyb": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "rel_4t": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 2)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "cuccaro_3",
+      "cap": 4,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 6,
+        "p_est": 0.510377,
+        "time_s": 0.0038
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 193.671,
+        "samples": 205996,
+        "live": 4,
+        "part_red": 0,
+        "p_est": 0.496118,
+        "time_s": 0.8453
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 9.0,
+        "samples": 9714,
+        "live": 4,
+        "part_red": 0,
+        "p_est": 0.525565,
+        "time_s": 0.0486
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 842.0,
+        "samples": 893871,
+        "live": 4,
+        "part_red": 0,
+        "p_est": 0.504896,
+        "time_s": 9.1672
+      }
+    },
+    {
+      "circuit": "cuccaro_3",
+      "cap": 5,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 6,
+        "p_est": 0.510377,
+        "time_s": 0.0025
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 5,
+        "part_red": 0,
+        "p_est": 0.519903,
+        "time_s": 0.0444
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 2.0,
+        "samples": 2120,
+        "live": 4,
+        "part_red": 0,
+        "p_est": 0.500667,
+        "time_s": 0.0129
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 24.0,
+        "samples": 25750,
+        "live": 4,
+        "part_red": 0,
+        "p_est": 0.479225,
+        "time_s": 0.1313
+      }
+    },
+    {
+      "circuit": "grover_3",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 2,
+        "p_est": 0.0243948,
+        "time_s": 0.0115
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 3270.8562,
+        "samples": 3466008,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.0172733,
+        "time_s": 6.3517
+      },
+      "rel_4t": {
+        "status": "na"
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "grover_3",
+      "cap": 2,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 2,
+        "p_est": 0.0243948,
+        "time_s": 0.0117
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 1461.53,
+        "samples": 1550791,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.0281231,
+        "time_s": 2.9042
+      },
+      "rel_4t": {
+        "status": "na"
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 2: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "grover_3",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 2,
+        "p_est": 0.0243948,
+        "time_s": 0.0121
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 57.1914,
+        "samples": 60604,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.0223211,
+        "time_s": 0.1018
+      },
+      "rel_4t": {
+        "status": "na"
+      },
+      "t7": {
+        "status": "timeout",
+        "time_s": 12.0
+      }
+    },
+    {
+      "circuit": "mcx_clean_3",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 3,
+        "p_est": 0.380189,
+        "time_s": 0.0022
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 432.511,
+        "samples": 458316,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.354159,
+        "time_s": 0.6724
+      },
+      "rel_4t": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "t7": {
+        "status": "timeout",
+        "time_s": 12.0
+      }
+    },
+    {
+      "circuit": "mcx_clean_3",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 3,
+        "p_est": 0.380189,
+        "time_s": 0.0027
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.37475,
+        "time_s": 0.02
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 3.0,
+        "samples": 3285,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.372026,
+        "time_s": 0.0109
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 3.0,
+        "samples": 3285,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.395948,
+        "time_s": 0.0117
+      }
+    },
+    {
+      "circuit": "mcx_clean_4",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 4,
+        "p_est": 0.462254,
+        "time_s": 0.0156
+      },
+      "ccz_hyb": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "rel_4t": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 2)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "mcx_clean_4",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 3,
+        "part_red": 4,
+        "p_est": 0.438679,
+        "time_s": 0.004
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 978.428,
+        "samples": 1038860,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.435055,
+        "time_s": 2.4296
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 24.0,
+        "samples": 25668,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.431017,
+        "time_s": 0.1019
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 39.0,
+        "samples": 41645,
+        "live": 3,
+        "part_red": 0,
+        "p_est": 0.453681,
+        "time_s": 0.1829
+      }
+    },
+    {
+      "circuit": "mcx_dirty_3",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 4,
+        "p_est": 0.513208,
+        "time_s": 0.0024
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 3270.8562,
+        "samples": 3466008,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.500429,
+        "time_s": 5.8722
+      },
+      "rel_4t": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 2)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "mcx_dirty_3",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 4,
+        "p_est": 0.513208,
+        "time_s": 0.0024
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 39.1445,
+        "samples": 41783,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.51202,
+        "time_s": 0.0723
+      },
+      "rel_4t": {
+        "status": "ok",
+        "ew2": 12.0,
+        "samples": 12893,
+        "live": 2,
+        "part_red": 0,
+        "p_est": 0.498583,
+        "time_s": 0.0363
+      },
+      "t7": {
+        "status": "ok",
+        "ew2": 18.0,
+        "samples": 19310,
+        "live": 2,
+        "part_red": 0,
+        "p_est": 0.481043,
+        "time_s": 0.058
+      }
+    },
+    {
+      "circuit": "mcx_dirty_4",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 6,
+        "p_est": 0.495539,
+        "time_s": 0.0201
+      },
+      "ccz_hyb": {
+        "status": "infeas",
+        "ew2": 10698505.179857,
+        "msg": "Error: the Hoeffding bound asks for 1.13e+10 samples, more than the 2147483647 this code can index: use fewer virtual gadgets (sample count grows as l1^2 = 1069"
+      },
+      "rel_4t": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 5)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 0: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "mcx_dirty_4",
+      "cap": 3,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 7.5625,
+        "samples": 8014,
+        "live": 0,
+        "part_red": 6,
+        "p_est": 0.495539,
+        "time_s": 0.0184
+      },
+      "ccz_hyb": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "rel_4t": {
+        "status": "timeout",
+        "time_s": 12.0
+      },
+      "t7": {
+        "status": "error",
+        "rc": 1,
+        "msg": "Error: --cap 3: no virtual set of at most 16 gadgets keeps every sample's live register under the cap (model worst 4)\n\n=== Hybrid PBC (Task 2), live-register cap [adaptive tree] ===\nCircuit: /var/fold"
+      }
+    },
+    {
+      "circuit": "cascade_4",
+      "cap": 0,
+      "ccz_partial": {
+        "status": "ok",
+        "ew2": 1.0,
+        "samples": 1060,
+        "live": 0,
+        "part_red": 3,
+        "p_est": 0.50566,
+        "time_s": 0.003
+      },
+      "ccz_hyb": {
+        "status": "ok",
+        "ew2": 432.511,
+        "samples": 458316,
+        "live": 0,
+        "part_red": 0,
+        "p_est": 0.491968,
+        "time_s": 0.5325
+      },
+      "rel_4t": {
+        "status": "na"
+      },
+      "t7": {
+        "status": "timeout",
+        "time_s": 12.0
+      }
+    }
+  ],
+  "elapsed_s": 173.19
+}

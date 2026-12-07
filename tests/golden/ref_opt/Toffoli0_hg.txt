@@ -1,0 +1,674 @@
+=== ./MSI.qasm
+OPENQASM 2.0;
+include "qelib1.inc";
+qreg q_stab[4];
+qreg q_magic[6];
+creg c_stab[3];
+creg c_magic[6];
+creg c_hgadget[1];
+h q_stab[2];
+cx q_stab[1],q_stab[2];
+s q_stab[2];
+s q_stab[2];
+s q_stab[2];
+cx q_stab[2],q_magic[0];
+measure q_magic[0] -> c_magic[0];
+if(c_magic[0]==1) s q_stab[2];
+cx q_stab[0],q_stab[2];
+cx q_stab[2],q_magic[1];
+measure q_magic[1] -> c_magic[1];
+if(c_magic[1]==1) s q_stab[2];
+cx q_stab[1],q_stab[2];
+s q_stab[2];
+s q_stab[2];
+s q_stab[2];
+cx q_stab[2],q_magic[2];
+measure q_magic[2] -> c_magic[2];
+if(c_magic[2]==1) s q_stab[2];
+cx q_stab[0],q_stab[2];
+h q_stab[3];
+cx q_stab[2],q_magic[3];
+measure q_magic[3] -> c_magic[3];
+if(c_magic[3]==1) s q_stab[2];
+cx q_stab[3],q_stab[2];
+cx q_stab[1],q_magic[4];
+measure q_magic[4] -> c_magic[4];
+if(c_magic[4]==1) s q_stab[1];
+cx q_stab[0],q_stab[1];
+s q_stab[1];
+s q_stab[1];
+s q_stab[1];
+cx q_stab[1],q_magic[5];
+measure q_magic[5] -> c_magic[5];
+if(c_magic[5]==1) s q_stab[1];
+cx q_stab[0],q_stab[1];
+measure q_stab[2] -> c_hgadget[0];
+if(c_hgadget[0]==1) s q_stab[3];
+if(c_hgadget[0]==1) s q_stab[3];
+measure q_stab[0] -> c_stab[2];
+measure q_stab[1] -> c_stab[1];
+measure q_stab[3] -> c_stab[0];
+=== ./output/Compilation_data.txt
+PBC C++ compilation (statevector simulator, 1 thread)
+Total number of shots: 200
+Number of shots recorded in this file: 20
+
+
+* Shot number: 0
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 1
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 0
+-IZZZZIIIII | -ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ ----------------- End of shot 0 -----------------
+
+* Shot number: 1
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 1 -----------------
+
+* Shot number: 2
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 0
+-IZZZZIIIII | -ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ ----------------- End of shot 2 -----------------
+
+* Shot number: 3
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 0
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 3 -----------------
+
+* Shot number: 4
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 0
++IZZZZIIIII | +ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ ----------------- End of shot 4 -----------------
+
+* Shot number: 5
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 5 -----------------
+
+* Shot number: 6
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 1
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 0
+-IZZZZIIIII | -ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ ----------------- End of shot 6 -----------------
+
+* Shot number: 7
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
+-IZZZZIIIII | -ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ ----------------- End of shot 7 -----------------
+
+* Shot number: 8
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 0
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 0
++IZZZZIIIII | +ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ ----------------- End of shot 8 -----------------
+
+* Shot number: 9
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 0
+
+ ----------------- End of shot 9 -----------------
+
+* Shot number: 10
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 1
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
+-IZZZZIIIII | -ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ ----------------- End of shot 10 -----------------
+
+* Shot number: 11
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 11 -----------------
+
+* Shot number: 12
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 1
++IZZIZIIZII | 1
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 12 -----------------
+
+* Shot number: 13
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 1
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 1
+-IZZZZIIIII | -ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ ----------------- End of shot 13 -----------------
+
+* Shot number: 14
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 0
++IZZIZIIZII | 1
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 1
+-IZZZZIIIII | -ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ ----------------- End of shot 14 -----------------
+
+* Shot number: 15
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 1
++IZZIZIIZII | 1
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 0
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 15 -----------------
+
+* Shot number: 16
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 1
++IZZIZIIZII | 0
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 1
+-IZZZZIIIII | -ZIIIII | 0
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 0
+
+ ----------------- End of shot 16 -----------------
+
+* Shot number: 17
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 0
++ZZZIZIZIII | 0
++IZZIZIIZII | 1
++IZIIIIIIZI | 0
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 0
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 1
++IZIIIIIIZI | +IIIIZI | 0
++ZZIIIIIIIZ | +IIIIIZ | 0
+-IZZZZIIIII | -ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ ----------------- End of shot 17 -----------------
+
+* Shot number: 18
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 0
++IZZIZIIZII | 0
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 0
++IZZXZIIIII | 1
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 0
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 0
+-IZZZZIIIII | -ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
+-IZZZZIIIII | 1
+
+ ----------------- End of shot 18 -----------------
+
+* Shot number: 19
+
+ The general Pauli-based computation is:
++IZXIZIIIII | 0
++ZIZIZZIIII | 1
++ZZZIZIZIII | 1
++IZZIZIIZII | 0
++IZIIIIIIZI | 1
++ZZIIIIIIIZ | 1
++IZZXZIIIII | 0
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ The actual quantum computation is:
++ZIZIZZIIII | +ZZIIII | 1
++ZZZIZIZIII | +ZIZIII | 1
++IZZIZIIZII | +ZIIZII | 0
++IZIIIIIIZI | +IIIIZI | 1
++ZZIIIIIIIZ | +IIIIIZ | 1
++IZZZZIIIII | +ZIIIII | 1
+
+ The sequence of computational outcomes is:
++ZIIIIIIIII | 0
++IZIIIIIIII | 0
++IZZZZIIIII | 1
+
+ ----------------- End of shot 19 -----------------
+=== ./output/Histogram_results-Toffoli0.txt
+{"000": 108, "001": 92}
+=== ./output/Resources_data.txt
+Resources of the original quantum circuit:
+
+Total number of qubits: 4
+Total number of T gates: 6
+Total number of CNOT gates: 7
+Total number of H+S gates: 11
+Total number of Clifford gates: 18
+
+----- Resources of the compiled computation (Scheme 1): -----
+Total number of qubits: 7
+Average actually measured Paulis: 6
+Average depth: 45
+Average single-qubit (H+S) gates: 30
+Average CNOT gates: 9
+
+=== ./stdout.txt
+=== PBC Compilation (Task 1, H-gadget) ===
+Shots: 200  Greedy order: -1  Dummy: no  Threads: 1
+
+WARNING: --h-gadget without --dummy: the output histogram is NOT a valid sample of the circuit
+         (wrong on 5 of 11 test circuits); drop --h-gadget to sample.
+
+
+=== Original Circuit ===
+Qubits: 4  T-gates: 6  CNOTs: 7  H+S: 11
+Measurements (gadgetized): 10
+
+=== Compiled Circuit (Scheme 1, avg over 200 shots) ===
+Qubits: 7  Measured Paulis: 6
+Depth: 45  H+S: 30  CNOTs: 9
+
+
+Histogram:
+  000 : 108
+  001 : 92
+exit=0

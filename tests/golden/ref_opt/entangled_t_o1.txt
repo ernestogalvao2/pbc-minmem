@@ -1,0 +1,66 @@
+=== ./MSI.qasm
+OPENQASM 2.0;
+include "qelib1.inc";
+qreg q_stab[2];
+qreg q_magic[2];
+creg c_stab[2];
+creg c_magic[2];
+h q_stab[0];
+cx q_stab[0],q_magic[0];
+measure q_magic[0] -> c_magic[0];
+if(c_magic[0]==1) s q_stab[0];
+h q_stab[0];
+cx q_stab[0],q_stab[1];
+cx q_stab[1],q_magic[1];
+measure q_magic[1] -> c_magic[1];
+if(c_magic[1]==1) s q_stab[1];
+h q_stab[1];
+measure q_stab[0] -> c_stab[0];
+measure q_stab[1] -> c_stab[1];
+=== ./output/Compilation_data.txt
+PBC O1-order compilation (dummy simulator, 1 thread)
+Total number of shots: 200
+Number of shots recorded in this file: 0
+
+=== ./output/Histogram_results-entangled_t.txt
+{"00": 46, "01": 53, "10": 51, "11": 50}
+=== ./output/Resources_data.txt
+Resources of the original quantum circuit:
+
+Total number of qubits: 2
+Total number of T gates: 2
+Total number of CNOT gates: 1
+Total number of H+S gates: 3
+Total number of Clifford gates: 4
+
+----- Resources of the compiled computation (Scheme 1, O1): -----
+Total number of qubits: 3
+
+O1 weight statistics (Theorem 1, Peres & Galvao 2025):
+  Average magic weight: 1.5
+  Fraction of shots satisfying weight[k] <= k+1 for all k: 1
+
+=== ./stdout.txt
+=== PBC Compilation (Task 1, O1) ===
+Shots: 200  Greedy order: -1  Dummy: yes  Threads: 1
+
+
+=== Original Circuit ===
+Qubits: 2  T-gates: 2  CNOTs: 1  H+S: 3
+Measurements (gadgetized): 4
+
+=== Compiled Circuit (Scheme 1, avg over 200 shots) ===
+Qubits: 3  Measured Paulis: 0
+Depth: 0  H+S: 0  CNOTs: 0
+
+=== O1 Weight Statistics (Theorem 1) ===
+Avg magic weight: 1.5
+(See Resources file for Theorem 1 bound details)
+
+
+Histogram:
+  00 : 46
+  01 : 53
+  10 : 51
+  11 : 50
+exit=0
