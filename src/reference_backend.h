@@ -3,6 +3,7 @@
 #include "statevector.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <ostream>
 #include <stdexcept>
 

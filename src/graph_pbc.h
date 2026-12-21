@@ -24,6 +24,7 @@
 #include "pbc_compiler.h"
 #include "qasm_parser.h"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
