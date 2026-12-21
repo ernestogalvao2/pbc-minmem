@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Isolated hero-circuit benchmark harness for PBC-MinMem.
 
-Strictly read-only with respect to /Users/ernesto/Documents/Antigravity/Projects/PBC.
+Strictly read-only with respect to the repository source tree.
 Invokes the prebuilt `build/pbc` binary against ephemeral scratch directories inside
 `PBC-hero-circuits/runs/` and reports unified apples-to-apples metrics across:
   - Fixed circuit (full & backward lightcone-pruned)

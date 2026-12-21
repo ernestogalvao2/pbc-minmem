@@ -1,6 +1,6 @@
 {
   "session": "v2.0 laptop exact simulation refresh",
-  "binary": "/Users/ernesto/Documents/Antigravity/Projects/PBC/Software/pbc-minmem/build/pbc",
+  "binary": "build/pbc",
   "host": {
     "chip": "Apple M4",
     "ncpu": 10,

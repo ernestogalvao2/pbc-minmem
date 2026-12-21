@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "machine": "Apple M4 (10 cores, 32 GB RAM, AC mains power)",
-  "binary": "/Users/ernesto/Documents/Antigravity/Projects/PBC/Software/pbc-minmem/build/pbc",
+  "binary": "build/pbc",
   "timestamp": "2026-12-21T07:06:04-0300",
   "cpu_scaling": {
     "eagle_full_d5": {

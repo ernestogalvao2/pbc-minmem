@@ -48,7 +48,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-bphyuzam/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 6,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -119,7 +119,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-9lese5eb/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 6,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -193,7 +193,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-baidxa9u/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 5,
             "adaptive_requested": true,
             "used_adaptive": true,
@@ -264,7 +264,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-kgx3wplg/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 5,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -363,7 +363,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-pai55g5p/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 8,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -434,7 +434,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-srxhd0c2/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 8,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -508,7 +508,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-viidhcay/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 7,
             "adaptive_requested": true,
             "used_adaptive": true,
@@ -579,7 +579,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-hcyi8lr2/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 7,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -668,7 +668,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-9lgr4ksf/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 10,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -739,7 +739,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-p7rjmhpo/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 10,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -813,7 +813,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-ay7z5jjc/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 9,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -903,7 +903,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-gvaspgcz/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 14,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -974,7 +974,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-9hi04q16/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 14,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1048,7 +1048,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-mzyw7oro/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 13,
             "adaptive_requested": true,
             "used_adaptive": true,
@@ -1119,7 +1119,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-j1uvab7e/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 13,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1208,7 +1208,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-1ecnvbsh/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 4,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -1279,7 +1279,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-oxaqqjrr/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 4,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1353,7 +1353,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-ako1717h/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 3,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -1424,7 +1424,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-b9nw6ewy/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 3,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1498,7 +1498,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-ppm5yl4s/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 2,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -1569,7 +1569,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-q_cvag67/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 2,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1648,7 +1648,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-lr2zb_58/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 8,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -1719,7 +1719,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-gwflguxa/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 8,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1793,7 +1793,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-1363k1ow/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 7,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -1864,7 +1864,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-npz8_9vm/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 7,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -1938,7 +1938,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-1jo0ztxd/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 6,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -2009,7 +2009,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-opuyx74v/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 6,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -2088,7 +2088,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-a1eq50ml/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 13,
             "adaptive_requested": true,
             "used_adaptive": false,
@@ -2159,7 +2159,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-ajyzymtx/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 13,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -2233,7 +2233,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-x_cibkw5/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 12,
             "adaptive_requested": true,
             "used_adaptive": true,
@@ -2304,7 +2304,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-6nrhtsjl/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 12,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -2378,7 +2378,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-gtpvvib4/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 11,
             "adaptive_requested": true,
             "used_adaptive": true,
@@ -2449,7 +2449,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-ext0qozn/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 11,
             "adaptive_requested": false,
             "used_adaptive": false,
@@ -2523,7 +2523,7 @@
           "raw_compact": {
             "schema": 1,
             "task": "task2_cap",
-            "circuit": "/Users/ernesto/Documents/Antigravity/Projects/PBC-hero-circuits/runs/t2-01_3pdzs/circ.qasm",
+            "circuit": "circ.qasm",
             "cap": 10,
             "adaptive_requested": true,
             "used_adaptive": true,

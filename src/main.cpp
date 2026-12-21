@@ -162,7 +162,7 @@ static void print_usage(const char* prog) {
         << "  --adaptive         [cap] Use adaptive decision-tree virtualization\n"
         << "                     (Bernstein sample count; falls back to static if no fewer samples)\n"
         << "  --bennett          [cap --adaptive] Tighten Bernstein to Bennett inequality\n"
-        << "  --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Z^2 <= E[W^2]) + Zubkov-Serov Binomial bound\n"
+        << "  --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Lambda^2 <= E[W^2]) + Zubkov-Serov Binomial bound\n"
         << "  --hw-virt          [cap] Enable hardware-aware virtualization cost J(V) (links --hw-profile/--target-arch)\n"
         << "  --w-cx F           [cap] Routing/CX cost weight in J(V)\n"
         << "  --w-age F          [cap] Age/T2 risk weight in J(V)\n"
@@ -1268,7 +1268,7 @@ int main(int argc, char* argv[]) {
                       << r.reg_base;
             if (r.used_adaptive) {
                 std::cout << " -> adaptive tree: " << r.adaptive_leaves << " leaves (E[W^2]="
-                          << r.adaptive_ew2 << ", Z^2=" << (r.adaptive_l1_total * r.adaptive_l1_total)
+                          << r.adaptive_ew2 << ", Lambda^2=" << (r.adaptive_l1_total * r.adaptive_l1_total)
                           << ", Z_loc=" << r.adaptive_l1_local << "), max depth "
                           << r.adaptive_max_depth << " (W_max=" << r.adaptive_w_max
                           << ", worst register: " << r.worst_reg << ")\n";

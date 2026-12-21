@@ -236,7 +236,7 @@
       }
     },
     {
-      "circuit": "Grover (5q, 14T)",
+      "circuit": "Grover (3q, 7T)",
       "n_qubits": 5,
       "aer_statevector": {
         "ok": true,
@@ -567,7 +567,7 @@
       }
     },
     {
-      "circuit": "IBM Eagle O10 d=5 (30q LC, 107T)",
+      "circuit": "IBM Eagle O10 d=5 (30q LC, 105T)",
       "n_qubits": 30,
       "aer_statevector": {
         "oom_2n": true,

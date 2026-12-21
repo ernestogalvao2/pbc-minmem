@@ -170,7 +170,7 @@
       }
     },
     {
-      "circuit": "Grover (5q, 14T)",
+      "circuit": "Grover (3q, 7T)",
       "shots": 1000,
       "comphyb_py": {
         "ok": true,

@@ -87,7 +87,7 @@ Task 2 options (hybrid PBC):
   --adaptive         [cap] Use adaptive decision-tree virtualization
                      (Bernstein sample count; falls back to static if no fewer samples)
   --bennett          [cap --adaptive] Tighten Bernstein to Bennett inequality
-  --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Z^2 <= E[W^2]) + Zubkov-Serov Binomial bound
+  --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Lambda^2 <= E[W^2]) + Zubkov-Serov Binomial bound
   --hw-virt          [cap] Enable hardware-aware virtualization cost J(V) (links --hw-profile/--target-arch)
   --w-cx F           [cap] Routing/CX cost weight in J(V)
   --w-age F          [cap] Age/T2 risk weight in J(V)

@@ -392,7 +392,7 @@ def main():
         ("Toy2 (2q, 2T)", open(os.path.join(REPO, "circuits/ToyExample2/Toy2-input.qasm")).read(), False),
         ("Chain4 (4q, 7T)", open(os.path.join(REPO, "examples/paper/chain_layers.qasm")).read(), False),
         ("Toffoli0 (3q, 7T)", open(os.path.join(REPO, "circuits/ToyExample3/Toffoli0.qasm")).read(), False),
-        ("Grover (5q, 14T)", open(os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm")).read(), False),
+        ("Grover (3q, 7T)", open(os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm")).read(), False),
         ("RQC 5x5 (25q, 10T)", gen_rqc_5x5(10, seed=5), False),
         ("RQC 5x5 (25q, 16T)", gen_rqc_5x5(16, seed=5), False),
         ("Heis-1D (12q, 33T)", gen_heis1d(12, 1), True),

@@ -11,13 +11,13 @@
 \fi
 
 \usepackage{amsmath,amssymb}
-\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{booktabs,tabularx,array}
 \usepackage{enumitem}
 \usepackage{placeins}
 \usepackage{xcolor}
 \usepackage{fancyvrb}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,calc,plotmarks}
+\usetikzlibrary{arrows.meta,plotmarks}
 
 %% Publication palette matching companion theory paper
 \definecolor{qnavy}{HTML}{14365D}
@@ -92,24 +92,19 @@
 Hybrid Estimation, and Controller-Latency Profiling}\par\vspace{.8em}
 {\large Ernesto F.~Galv\~ao$^{1,2}$}\par\vspace{.45em}
 {\fontsize{9.5}{12}\selectfont\itshape
-$^{1}$International Iberian Nanotechnology Laboratory (INL), Av.~Mestre Jos\'e Veiga s/n, 4715-330 Braga, Portugal\\
-$^{2}$Instituto de F\'isica, Universidade Federal Fluminense, 24210-346 Niter\'oi, Rio de Janeiro, Brazil\par}
+$^{1}$Instituto de F\'isica, Universidade Federal Fluminense, 24210-346 Niter\'oi, Rio de Janeiro, Brazil\\
+$^{2}$International Iberian Nanotechnology Laboratory (INL), Av.~Mestre Jos\'e Veiga s/n, 4715-330 Braga, Portugal\par}
 \vspace{.5em}
 {\small\color{qslate} Software Manual and Performance Evaluation \quad\textbullet\quad Version 2.0 (December 2026) \quad\textbullet\quad MIT License}
 \end{center}
 
 \begin{abstract}
 \noindent
-Tightly coupling quantum processing units (QPUs) with classical compute infrastructure calls for compilation methods that trade scarce live quantum memory for fast classical control.
-\tool{} is a standalone, zero-dependency C++17 compiler, simulator, and controller-profiling suite for adaptive Pauli-based computation (PBC).
-It compiles a fixed Clifford+$T$ (or native $\CS$/$\CCZ$ or continuous-angle) quantum circuit into a narrower \emph{adaptive quantum circuit} whose gate layers are chosen on the fly from mid-circuit measurement outcomes—implementing commuting multi-qubit Pauli measurements on prepared magic states via basis rotations, parity $\CX$ ladders, destructive readout, and qubit reuse—and supports two core workflows: \textbf{Task~1}, exact output sampling with qubit reuse under the live-register envelope $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ for $m$ commuting readouts; and \textbf{Task~2}, hybrid observable estimation via virtualized gates subject to an explicit live magic-qubit cap~$C$.
-We provide a self-contained primer on PBC, an overview of the public PBC software ecosystem, a practical guide to both tasks (including dummy-outcome structural probing for circuits beyond dense simulation width), and controlled single-thread benchmarks on Apple~M4 comparing \tool{} against public Python PBC packages (\code{CompHybPBC} and \code{PACTS}), all three C++ Qiskit Aer simulators (\code{statevector}, \code{extended\_stabilizer}, and \code{matrix\_product\_state}), Unitary Foundation's C++ active-width near-Clifford simulator (\code{Clifft~0.15.0}), and Xanadu's PennyLane/Catalyst MLIR \code{ppm\_compilation} pass.
-\tool{} achieves $108\times$ to $>6{,}000\times$ speedups over \code{CompHybPBC} and $4.6\times$ to $9.4\times$ over \code{PACTS} on small Clifford+$T$ circuits, while its sweep reordering yields a $>1{,}300\times$ internal speedup on a $24$-qubit Ising chain.
-Against Qiskit Aer, it beats C++ \code{statevector} by $97\times$--$307\times$ on $24$- to $25$-qubit circuits and completes exact $30$- to $127$-qubit benchmarks in $0.19\text{--}7.4\;\mathrm{s}$, where approximate \code{extended\_stabilizer} requests $1.3\;\mathrm{TiB}$ to $>4\times 10^4\;\mathrm{EiB}$ and exact \code{matrix\_product\_state} times out past $60\;\mathrm{s}$ on every 2D heavy-hex, 53-qubit depth-40 Sycamore, and 48-qubit 4D-hypercube circuit.
-It complements \code{Clifft} (whose SIMD kernel is $9.6\times$--$43\times$ faster at equal width on 1D/full-readout circuits, while \tool{} cuts width by $5$--$8$ qubits on completed runs and $>15$ on \code{Eagle O17}, beating \code{Clifft} by $4.1\times$ to $>285\times$ and avoiding OOM/timeouts on all seven partial-readout, scrambling, and native-$\CCZ$ hardware circuits), and compiles $3\times$ to $>780\times$ faster than Catalyst MLIR with $4.3\times$--$25.3\times$ fewer live wires on $12$- to $100$-qubit benchmarks.
-To assist hardware developers and HPC integrators in evaluating real-time feasibility across qubit modalities, \tool{} isolates pure in-shot classical inter-step latency ($0.17\text{--}2.79\,\mu\mathrm{s}$ median on structured circuits up to $100$ qubits and $3.1\text{--}3.6\,\mu\mathrm{s}$ on $127$- and $156$-qubit IBM Eagle/Heron circuits; sub-$4\,\mu\mathrm{s}$ throughout) over $63$-qubit native bitmasks, separates causal feedback depth from parallelizable readouts, tracks per-qubit dwell times, and extends pivot retirement from \flag{pivot-policy oldest} (cutting worst-case dwell time by $2.3\times$ to $50\times$) to lifetime--$\CX$ Pareto policies (\code{weighted}, \code{deadline}, \code{hw-aware})—on full $127$-qubit Eagle~$d=5$, \code{weighted} ($\lambda=2.0$) matches \code{oldest}'s $5.4\times$ max-age reduction ($624\to 115$) while cutting parity $\CX$ by $24.7\%$ vs.\ \code{newest} and $40.8\%$ vs.\ \code{oldest}.
-Version~2.0 further adds a scratch-free single-file CLI and C/Python library (\code{libpbc}), native \flag{complete-readouts joint} (Theorem~3.2 of~\cite{paper}, paired with $L_*$-scored \flag{reorder} and enabled by default in Task~2 \flag{cap}), declarative four-platform hardware profiles with exact zero-SWAP slot recycling and Steiner-tree parity routing, QWC-grouped multi-observable and hardware-aware (\flag{over-cap}) Task~2 planning, a modular noisy-trajectory and MCMR blast-radius diagnostic layer, SIMD/cache-blocked deferred-top CPU kernels ($5.8\times$--$6.3\times$ faster on $127$-qubit Eagle~$d=5$), and opt-in HPC \code{LiveBackend} plug-ins under \code{backends/\{mpi,gpu,mps\}}.
-This manual is distributed alongside the companion theory manuscript (\code{docs/PBC-paper1.pdf}) and complete C++17 source tree as a single adoptable bundle.
+\tool{} is a standalone, zero-dependency C++17 compiler, simulator, and controller-profiling suite for adaptive Pauli-based computation (PBC), compiling fixed Clifford+$T$, native $\CS$/$\CCZ$, and continuous-angle circuits into narrower adaptive Pauli-measurement schedules driven by a real-time classical controller.
+It supports two core workflows---\textbf{Task~1}, exact output sampling under the live-register envelope $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ ($t>0$, $m$ commuting readouts), and \textbf{Task~2}, live-memory-capped hybrid estimation via signed Clifford mixtures---together with a self-contained PBC primer, ecosystem survey, usage guide, and structural probing for circuits beyond dense simulation width.
+On single-thread Apple~M4 benchmarks, \tool{} runs $108\times$ to $>6{,}000\times$ faster than Python \code{CompHybPBC} and $4.6\times$--$9.4\times$ faster than \code{PACTS} (with $>1{,}300\times$ internal speedup from sweep reordering); beats Qiskit Aer C++ \code{statevector} by $97\times$--$307\times$ at $24$--$25$ qubits and finishes $30$--$127$-qubit hardware benchmarks in $0.19$--$25.3\;\mathrm{s}$ where \code{extended\_stabilizer} and exact \code{matrix\_product\_state} exhaust memory or time out; complements \code{Clifft~0.15.0} (which leads on equal-width 1D/full-readout circuits, while \tool{} cuts width by $6$--$8$ qubits on completed hardware runs and $>15$ on \code{Eagle O17}, beating \code{Clifft} by $4.1\times$ to $>284\times$ and solving the five circuits where \code{Clifft} hits OOM or timeouts); and compiles $3\times$ to $>780\times$ faster than PennyLane/Catalyst MLIR with $4.3\times$--$25.3\times$ fewer live wires.
+For hardware and HPC co-design, \tool{} isolates sub-$4\,\mu\mathrm{s}$ median classical inter-step latency up to $156$ qubits over $63$-qubit bitmasks, adds lifetime--$\CX$ Pareto pivot retirement (cutting worst-case dwell time $1.5\times$--$50\times$), polynomial-time joint readout completion, four-platform Steiner-tree routing profiles, modular closed-loop noise diagnostics, SIMD CPU kernels ($5.7\times$--$6.2\times$ faster on $127$-qubit Eagle~$d=5$), a C/Python library (\code{libpbc}), and opt-in HPC plug-ins (\code{backends/\{mpi,gpu,mps\}}).
+This manual is distributed alongside the complete C++17 source tree as a single adoptable bundle, accompanying the companion theory paper~\cite{paper}.
 \end{abstract}
 
 \setcounter{tocdepth}{1}
@@ -126,12 +121,13 @@ A central practical obstacle in these coupled environments is \emph{quantum regi
 \emph{Pauli-based computation} (PBC)~\cite{bss,pg} turns this asymmetry into an advantage.
 Rather than executing a static unitary gate circuit on $n$ data qubits, PBC compiles the computation into a narrower \emph{adaptive quantum circuit} whose subsequent gate layers are chosen on the fly from mid-circuit measurement outcomes: a classical controller tracks all Clifford operations in a compact binary tableau and instructs the QPU to execute each commuting multi-qubit Pauli measurement on prepared magic states via single-qubit basis rotations, a parity $\CX$ ladder, destructive readout, and immediate qubit reset and reuse.
 In the original PBC formulation~\cite{bss,pg}, all $t$ magic qubits were treated as simultaneously live, causing memory to grow with non-Clifford gate consumption rather than circuit width.
-Recent theoretical advances~\cite{paper} show that measuring conserved output parities early, commuting compatible rotations, and reusing released magic qubits shrinks the peak live magic register for $n$-qubit Clifford+$T$ sampling with $m$ commuting readouts to at most $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$—and often to just $3\text{--}5$ qubits on $100$-qubit local circuits—and when available quantum memory is narrower still, selected non-Clifford gates can be simulated classically via signed Clifford mixtures—a technique known as \emph{hybrid quantum--classical estimation}~\cite{pg,pwb}—trading extra circuit repetitions for an explicit cap~$C$ on simultaneous live qubits.
+Recent theoretical advances~\cite{paper} show that measuring conserved output parities early, commuting compatible rotations, and reusing released magic qubits shrinks the peak live magic register for $n$-qubit Clifford+$T$ sampling ($t>0$) with $m$ commuting readouts to at most $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$—and often to just $3\text{--}5$ qubits on $100$-qubit local circuits.
+When available quantum memory is narrower still, selected non-Clifford gates can be simulated classically via signed Clifford mixtures (\emph{hybrid quantum--classical estimation}~\cite{pg,pwb}), trading extra circuit repetitions for an explicit cap~$C$ on simultaneous live qubits.
 
 \tool{} turns these results into a practical, self-contained C++17 software package designed for three audiences:
 \begin{enumerate}[leftmargin=*]
   \item \textbf{System engineers and QPU hardware developers} evaluating whether adaptive PBC fits a given physical quantum computing platform's mid-circuit readout, reset, communication, and coherence ($T_2$) budgets.
-  \item \textbf{Quantum algorithm researchers} who read the companion theory paper~\cite{paper} (bundled as \code{docs/PBC-paper1.pdf}) and want to compile, inspect, sample, or estimate observables on their own OpenQASM~2 circuits.
+  \item \textbf{Quantum algorithm researchers} who read the companion theory paper~\cite{paper} and want to compile, inspect, sample, or estimate observables on their own OpenQASM~2 circuits.
   \item \textbf{Existing users of \code{CompHybPBC}~\cite{pg,comphyb} and \code{PACTS}~\cite{pacts}} seeking high-throughput C++17 execution, native $\CS$/$\CCZ$ magic-block support, live-memory-capped hybrid estimation, and hardware-facing profiling.
 \end{enumerate}
 
@@ -140,6 +136,8 @@ The C++17 codebase builds directly on Filipa C.~R.~Peres's Python reference impl
 \tool{} focuses strictly on \emph{adaptive} PBC execution driven by a real-time classical controller, where measurement outcomes steer subsequent Pauli bases during each shot.
 All core simulators and the C/Python API (\code{libpbc}, \code{python/pbc\_minmem.py}) run on CPUs with zero external library dependencies; no vendor-specific hardware driver or error-correction stack is bundled.
 Instead, a compact $63$-qubit \code{LiveBackend} interface (\code{src/live\_backend.h}), declarative device profiles (\code{profiles/}), built-in latency, routing, and modular noise/blast-radius diagnostics, and opt-in HPC plug-ins (\code{backends/\{mpi,gpu,mps\}}) let HPC sites evaluate controller overhead and prototype hardware adapters directly.
+Algorithm researchers and Python PBC users can focus on Sections~\ref{sec:primer}--\ref{sec:bench} for the compilation primer, CLI/Python usage, and simulator benchmarks.
+QPU and HPC engineers evaluating controller latency, qubit lifetimes, topology routing, and hardware adapters can proceed directly from Section~\ref{sec:primer} to Sections~\ref{sec:latency}--\ref{sec:hpc}, with bundle contents and limitations summarized in Section~\ref{sec:repro}.
 
 %% ============================================================================
 \section{A Practical Primer on Adaptive Pauli-Based Computation}\label{sec:primer}
@@ -152,7 +150,7 @@ Clifford gates conjugate Pauli products ($I, X, Y, Z$ tensor products) to Pauli 
 Non-Clifford gates cannot be absorbed this way; instead, each $T$ gate is implemented by \emph{magic-state injection}.
 
 Prepare one auxiliary qubit in the magic state $\ket{T} = T\ket{+} = (\ket{0} + e^{i\pi/4}\ket{1})/\sqrt{2}$, apply $\CX$ from the data wire to the magic wire, and measure the magic wire in the $Z$ basis.
-If the classical outcome is $b=0$, the data state is $T\ket{\psi}$; if $b=1$, it is $T^\dagger\ket{\psi}$, which is corrected to $T\ket{\psi}$ by applying $S$ (since $ST^\dagger = T$).
+If the classical outcome is $s=0$, the data state is $T\ket{\psi}$; if $s=1$, it is $T^\dagger\ket{\psi}$, which is corrected to $T\ket{\psi}$ by applying $S$ (since $ST^\dagger = T$).
 Crucially, the controller does not need to apply $S$ physically: it absorbs $S$ into the classical Pauli tableau, transforming any subsequent Pauli measurement on that wire (for instance, mapping $X \mapsto S^\dagger X S = -Y$).
 Figure~\ref{fig:tinj} illustrates this magic-state injection gadget and the resulting single-bit classical frame update.
 
@@ -177,31 +175,31 @@ Figure~\ref{fig:tinj} illustrates this magic-state injection gadget and the resu
   \node[draw=qnavy,fill=qbg,thick,minimum width=8.5mm,minimum height=6.5mm,inner sep=1pt] (mz) at (3.45,-0.45) {$M_Z$};
   \draw[qamber,thick,dashed] (4.05,-0.45) -- (4.45,-0.45);
   \draw[qamber,thick,dashed,->] (4.45,-0.45) -- (4.45,0.40);
-  \node[anchor=west,text=qamber,font=\scriptsize\bfseries] at (4.52,-0.45) {$b\in\{0,1\}$};
+  \node[anchor=west,text=qamber,font=\scriptsize\bfseries] at (4.52,-0.45) {$s\in\{0,1\}$};
 
-  %% Conditional S^b box (dashed to indicate virtual/frame-absorbed)
-  \node[draw=qteal,fill=qteal!8,thick,dashed,rounded corners=2pt,minimum width=9mm,minimum height=7mm] (sb) at (4.45,0.75) {$S^b$};
+  %% Conditional S^s box (dashed to indicate virtual/frame-absorbed)
+  \node[draw=qteal,fill=qteal!8,thick,dashed,rounded corners=2pt,minimum width=9mm,minimum height=7mm] (sb) at (4.45,0.75) {$S^s$};
   \node[anchor=south,text=qslate,font=\scriptsize] at (4.45,1.16) {frame-absorbed};
 
   %% Panel (b): Branch update for subsequent X readout
-  \node[anchor=west,text=qnavy,font=\small\bfseries] at (6.80,1.88) {(b) Subsequent $X$ readout by outcome $b$};
+  \node[anchor=west,text=qnavy,font=\small\bfseries] at (6.80,1.88) {(b) Subsequent $X$ readout by outcome $s$};
   \node[draw=qborder,fill=qbg,rounded corners=3pt,text width=7.95cm,align=left,inner sep=6pt] (b0) at (10.90,0.88)
-    {\textbf{\color{qnavy}$b=0$:}\enspace state $T\ket{\psi}$ $\longrightarrow$ measure $+X$ ($H$, then $M_Z$)};
+    {\textbf{\color{qnavy}$s=0$:}\enspace state $T\ket{\psi}$ $\longrightarrow$ measure $+X$ ($H$, then $M_Z$)};
   \node[draw=qborder,fill=qamber!7,rounded corners=3pt,text width=7.95cm,align=left,inner sep=6pt] (b1) at (10.90,-0.22)
-    {\textbf{\color{qamber}$b=1$:}\enspace state $T^\dagger\ket{\psi}=S^\dagger T\ket{\psi}$ $\longrightarrow$ absorb $S$ in frame;\\
-     \phantom{\textbf{$b=1$:}\enspace} measure $-Y$ ($S$, $H$, $M_Z$; flip sign classically)};
+    {\textbf{\color{qamber}$s=1$:}\enspace state $T^\dagger\ket{\psi}=S^\dagger T\ket{\psi}$ $\longrightarrow$ absorb $S$ in frame;\\
+     \phantom{\textbf{$s=1$:}\enspace} measure $-Y$ ($S$, then $H$, then $M_Z$; no sign flip)};
 \end{tikzpicture}
-\caption{\textbf{Magic-state injection and origin of adaptivity in PBC.} (a) Consuming $\ket{T}=T\ket{+}$ applies $T$ when $b=0$ or $T^\dagger$ when $b=1$; the conditional $S^b$ correction is tracked in the classical Pauli frame rather than applied physically. (b) For a subsequent $X$ readout, the controller dynamically selects either $+X$ or $-Y$ ($S^\dagger X S = -Y$).}\label{fig:tinj}
+\caption{\textbf{Magic-state injection and origin of adaptivity in PBC.} (a) Consuming $\ket{T}=T\ket{+}$ applies $T$ when $s=0$ or $T^\dagger$ when $s=1$; the conditional $S^s$ correction is tracked in the classical Pauli frame rather than applied physically. (b) For a subsequent $X$ readout, the controller dynamically selects either $+X$ or $-Y$ ($S^\dagger X S = -Y$).}\label{fig:tinj}
 \end{figure}
 
 Eliminating the known input stabilizer state $\ket{0}^{\otimes n}$ reduces the entire circuit to at most $t$ independent commuting Pauli measurements acting solely on the magic register~\cite{bss,pg}.
-Importantly, this compiled program is itself executed on hardware as a dynamic quantum circuit: each measurement of a Pauli product $Q$ on $w$ live magic wires is realized on the fly by applying single-qubit basis rotations ($H$ on $X$ positions, $S$ then $H$ on $Y$ positions), fanning parity into one chosen \emph{pivot} wire via $w-1$ $\CX$ gates, reading the pivot in the $Z$ basis, and immediately \emph{retiring} that wire for reset and reuse~\cite{weight,paper}.
+Importantly, this compiled program is itself executed on hardware as a dynamic quantum circuit: each measurement of a Pauli product $Q$ on $w$ live magic wires is realized on the fly by applying single-qubit basis rotations ($H$ on $X$ positions, $S$ then $H$ on $Y$ positions, with each $Y$ contributing a minus sign tracked classically), fanning parity into one chosen \emph{pivot} wire via $w-1$ $\CX$ gates, reading the pivot in the $Z$ basis, and immediately \emph{retiring} that wire for reset and reuse~\cite{weight,paper}.
 The remaining $w-1$ wires stay coherent in memory while the classical controller updates its compact Pauli frame with the retired qubit's known $Z$ value and selects the gate sequence for the next Pauli measurement.
 
 \subsection{Why early readouts and reordering shrink quantum memory}
 
 The recognition that PBC need not hold all $t$ magic qubits simultaneously has deep roots in earlier work led by Filipa C.~R.~Peres.
-In Peres and Galv\~ao~\cite{pg,weight}, reformulating PBC through one-way measurement-based computation lowered measurement weights and circuit depth and introduced a qubit-reuse construction scaling with $2n$ rather than~$t$ (Table~IV of~\cite{weight}).
+In Peres and Galv\~ao~\cite{weight}, reformulating PBC through one-way measurement-based computation lowered measurement weights and circuit depth and introduced a qubit-reuse construction scaling with $2n$ rather than~$t$ (Table~IV of~\cite{weight}).
 Building further on this direction, Peres, Ipek, Lovsted, Nevin, and Broadbent~\cite{pacts} established a normal-form characterization of PBC, identified ``free'' magic states whose measurement outcomes are classically determined and can be omitted, and demonstrated explicit qubit-release compilation achieving $20\%$--$60\%$ quantum memory reductions on random circuits—with all reported benchmarks having $t > n$ already fitting within at most $n+1$ compiled qubits (Table~SI of~\cite{pacts}).
 
 \tool{} and the companion theory manuscript~\cite{paper} extend these ideas to minimize the \emph{peak live} magic register during adaptive on-the-fly execution.
@@ -212,8 +210,8 @@ Looking ahead to the final readout operators unlocks a second mechanism: wheneve
 
 Consider the four-spin transverse-field Ising example shared with the companion theory paper~\cite{paper} (Figure~\ref{fig:chain-primer}; \code{examples/paper/chain\_layers.qasm} and \code{chain\_sweep.qasm}): four $\pi/4$ rotations about $X_i$ followed by three nearest-neighbor $\pi/4$ rotations about $Z_i Z_{i+1}$ and $X$-basis readouts ($n=4, t=7$).
 In layered order without early readouts, the retained register reaches $4$ qubits (peak $5$ including the incoming state).
-Enabling early output-parity readouts (\flag{two-sided}) detects that $X_0 X_1 X_2 X_3$ commutes with all bonds and measures parities as soon as their incident bonds finish, lowering the peak to $4$.
-Sweeping along the chain (\flag{reorder}) schedules bond $Z_0 Z_1$ ahead of rotations on spins $2$ and $3$, releasing spin~$0$ earlier and cutting the peak to~$3$ live magic qubits while consuming the exact same $7$ magic states.
+Enabling early output-parity readouts (\flag{two-sided}) detects that $X_1 X_2 X_3 X_4$ commutes with all bonds (measuring it from the start) and measures each remaining parity as soon as its incident bonds finish, lowering the peak to $4$.
+Sweeping along the chain (\flag{reorder}) schedules bond $Z_1 Z_2$ ahead of rotations on spins $3$ and $4$, releasing spin~$1$ earlier and cutting the peak to~$3$ live magic qubits while consuming the exact same $7$ magic states.
 
 \begin{figure}[htb]
 \centering
@@ -314,14 +312,14 @@ For system architects, the single most important operational distinction in PBC 
     {\scriptsize($\le W_{\mathrm{peak}}$ live qubits)}%
   };
   \draw[->,thick,qteal] ([yshift=3.5mm]ctrl.east) -- node[above,font=\sffamily\scriptsize]{gates} ([yshift=3.5mm]qpu.west);
-  \draw[->,thick,qamber] ([yshift=-3.5mm]qpu.west) -- node[below,font=\sffamily\scriptsize]{bit $b$} ([yshift=-3.5mm]ctrl.east);
+  \draw[->,thick,qamber] ([yshift=-3.5mm]qpu.west) -- node[below,font=\sffamily\scriptsize]{bit $s$} ([yshift=-3.5mm]ctrl.east);
   \node[anchor=south,font=\sffamily\scriptsize,color=qamber] at ([yshift=6pt]livebox.south) {Surviving magic qubits decohere during feedback wait};
 
   \node[fill=qbg,draw=qslate,thick,rounded corners=3pt,text width=3.35cm,minimum height=3.6cm,align=center] (post) at (12.0,0) {%
     {\bfseries\color{qnavy}Phase 3: Post-Shot}\\[5pt]
     Reconstruct output bits, apply signed weights, aggregate shots.\\[6pt]
     {\scriptsize\color{qteal}\emph{Zero qubits live}}\\
-    {\scriptsize\color{qslate}($0.1$--$6\,\mu\mathrm{s}$/shot)}%
+    {\scriptsize\color{qslate}($0.1$--$121\,\mu\mathrm{s}$/shot)}%
   };
 
   \draw[->,thick,qnavy] (off.east) -- (livebox.west);
@@ -351,10 +349,12 @@ Within this landscape, \tool{} is designed specifically for \emph{live-memory-mi
 \code{CompHybPBC}~\cite{pg,comphyb} & Python & Reference Clifford+$T$ PBC compiler/simulator (Task~1 sampling, Task~2 virtual qubits, eager $2^t$ SV; direct upstream ancestor of \tool{}).\\
 \code{PACTS}~\cite{pacts} & Python / Aer & Clifford+$T$ normal-form PBC trees, free-qubit elimination, ahead-of-time qubit-release widths, adaptivity/entanglement analysis, Qiskit Aer simulation.\\
 \code{Clifft}~\cite{clifft} & C++ / Python & Exact Stim-compatible active-width near-Clifford simulator ($2^k$ factored active state, symbolic Clifford--Pauli frames, noisy QEC/detector sampling).\\
+\midrule
 PennyLane / Catalyst~\cite{pennylane_pbc} & Python / MLIR & Compiler transforms (\code{to\_ppr}, \code{commute\_ppr}, \code{merge\_ppr\_ppm}, \code{ppm\_compilation}) lowering Clifford+$T$ circuits to PPR/PPM IR for FTQC.\\
 \code{lapbc}~\cite{lapbc} & Rust / Python & Locality-aware PBC compiler co-designing local magic-state distillation and placement on 2D surface-code layouts.\\
-\code{bicycle-arch-compiler}~\cite{tourdegross} & Rust / Python & End-to-end PBC-to-ISA logical compiler for bivariate-bicycle QLDPC code architectures (\emph{Tour de Gross}).\\
+\code{bicycle-architecture-compiler}~\cite{tourdegross} & Rust / Python & End-to-end PBC-to-ISA logical compiler for bivariate-bicycle QLDPC code architectures (\emph{Tour de Gross}).\\
 QLDPC PBC compiler~\cite{qldpc_pbc} & Python / Lean~4 & Magic-state-aware DAG scheduler and slack-aware Pauli canonicalizer for QLDPC code surgery, with Lean~4 formal proofs.\\
+\midrule
 \textbf{\tool{}} (this work) & \textbf{C++17 / Py} & Zero-dependency adaptive PBC compiler, SIMD deferred-top compressed SV, two-sided/reordered Task~1 (Clifford+$T$, native $\CS$/$\CCZ$, RUS \code{rz}, \code{joint} completion), QWC/hardware-aware live-cap Task~2, Pareto pivoting, $63$q \code{LiveBackend} routing/latency/blast-radius profiling, and opt-in \code{MPI}/\code{CUDA}/\code{MPS} plug-ins.\\
 \bottomrule
 \end{tabularx}
@@ -389,17 +389,20 @@ Users control the compilation pipeline through a clean monotonic ladder of flags
   \item \flag{free-groups}: merges commuting $T/T^\dagger$ rotations on equal axes, deletes free $T$ and $\CS$/$\CCZ$ gadgets whose axes are classically determined, and restricts partially free multi-qubit blocks.
   \item \flag{two-sided}: adds early measurements of conserved output parities to enforce Eq.~\eqref{eq:bound}.
   \item \flag{reorder}: searches over legal permutations of commuting magic gates (beam search with width $B=30$ + greedy + qubit-reuse seeding) to minimize peak live occupancy; add \flag{min-area} to also accept equal-peak schedules with strictly smaller total qubit-step area $\sum_k L_k$. Against the exact dynamic program of Appendix~B.3 of~\cite{paper} (\code{benchmarks/hero/results/e6\_exact\_dp.json}, \code{e6\_hard\_dp.json}), \flag{reorder} ($B=30$) achieved zero optimality gap on $27/27$ solvable circuits (up to $36{,}864$ legal prefixes) in $0.6\text{--}3.3\;\mathrm{ms}$ (up to $330\times$ faster than exact DP).
-  \item \flag{complete-readouts off|z|xyz|joint}: when only a subset of qubits is measured ($m < n$), completes the unread wires with auxiliary commuting readouts (discarding their outcomes) to unlock earlier slot releases. The \code{xyz} mode searches local single-qubit bases, whereas \textbf{\code{joint}} implements the native polynomial-time joint stabilizer completion of Theorem~3.2 of~\cite{paper} \emph{after} \flag{free-groups} closure (so it never prevents tail-gate deletions), achieves the universal $\lfloor(t+m)/3\rfloor+1$ (and whole-block $\lfloor(g+m)/3\rfloor+b_{\max}$) bound, pairs with direct $L_*(D)$-scored \flag{reorder}, and is enabled by default in Task~2 \flag{cap}. On partial-readout Eagle and Sycamore circuits, \code{joint} strictly outperforms local \code{xyz}—for example, on a $152$-$T$ random $53$-qubit Sycamore $K=18, N_D=40$ OTOC instance (distinct from the seed-2021 $160$-$T$ instance in Tables~\ref{tab:aer}--\ref{tab:clifft}, where \code{xyz} already reaches $W_{\mathrm{peak}}=15$), \code{joint} drops width from $W_{\mathrm{peak}}=25$ (\code{xyz}, $>180\;\mathrm{s}$ for $1{,}000$ shots) to $W_{\mathrm{peak}}=14$ ($392\;\mathrm{ms}$ on $1$ thread); on IBM Eagle $Z_{62}$ $d=5$, it reduces width from $W_{\mathrm{peak}}=14$ (\code{off}) and $7$ (\code{xyz}) down to $5$ (Section~\ref{sec:hero-case}).
-  \item \flag{pivot-policy newest|oldest|deadline|weighted|hw-aware}: selects which live qubit in a Pauli measurement's support is measured and released (\code{newest}: default LIFO; \code{oldest}: FIFO; \code{deadline} with \flag{max-age K}; \code{weighted} with \flag{age-weight $\lambda$}; \code{hw-aware}: topology/calibration-assisted via \code{LiveBackend::choose\_pivot}; see Section~\ref{sec:lifetime}; \code{lookahead} is also documented in \code{docs/cli.md}). Pair \flag{reorder} with \flag{target-width W} and \flag{opt width|area|max-age|cx|feedback-depth} to trade controlled width slack against dwell time, parity $\CX$, or causal feedback depth.
+  \item \flag{complete-readouts off|z|xyz|joint}: when only a subset of qubits is measured ($m < n$), completes the unread wires with auxiliary commuting readouts (discarding their outcomes) to unlock earlier slot releases. Local \code{xyz} searches single-qubit bases, whereas \textbf{\code{joint}} implements the polynomial-time joint stabilizer completion of Theorem~3.2 of~\cite{paper} \emph{after} \flag{free-groups} closure, achieving the universal $\lfloor(t+m)/3\rfloor+1$ (whole-block $\lfloor(g+m)/3\rfloor+b_{\max}$) bound. It pairs with optimal-cut-scored ($L_*(D)$) \flag{reorder} and is the default in Task~2 \flag{cap} (see Sections~\ref{sec:large} and~\ref{sec:hero-case} for Sycamore $25\to 14$ and Eagle~$Z_{62}$ $14\to 7\to 5$ results).
+  \item \flag{pivot-policy newest|oldest|deadline|weighted|lookahead|hw-aware}: selects which live qubit in a Pauli measurement's support is measured and released (\code{newest}: default LIFO; \code{oldest}: FIFO; \code{deadline} with \flag{max-age K}; \code{weighted} with \flag{age-weight $\lambda$}; \code{lookahead} with \flag{horizon H}; \code{hw-aware}: topology/calibration-assisted via \code{LiveBackend::choose\_pivot}; see Section~\ref{sec:lifetime}). Pair \flag{reorder} with \flag{target-width W} and \flag{opt width|area|max-age|cx|feedback-depth} to trade controlled width slack against dwell time, parity $\CX$, or causal feedback depth.
 \end{itemize}
 
 \paragraph{C/Python API and one-pass hardware scorecard.}
 Running \code{make libpbc} compiles the zero-dependency shared library \code{build/libpbc\_minmem.\{dylib,so\}} for the thin C ABI (\code{src/pbc\_c\_api.h}) and Python \code{ctypes} wrapper (\code{python/pbc\_minmem.py}), which calls the exact same controller and planner without subprocess parsing:
 \begin{Cmd}
-from python.pbc_minmem import PbcSession
-with PbcSession() as pbc:
-    hw = pbc.hw_report("examples/large/tfim1d_100_3.qasm", reorder=True, pivot="oldest")
-    est = pbc.task2_cap("tests/cap/e2e_ising6x3.qasm", cap=2, precision=0.05, seed=7)
+from pathlib import Path
+from python.pbc_minmem import PbcMinMem
+pbc = PbcMinMem()
+hw = pbc.profile(Path("examples/large/tfim1d_100_3.qasm").read_text(),
+                 group_mode="reorder", pivot_policy="oldest")
+est = pbc.hybrid_cap(Path("tests/cap/e2e_ising6x3.qasm").read_text(),
+                     cap=2, precision=0.05, seed=7)
 \end{Cmd}
 On the CLI, add \flag{hw-report} to emit a five-platform timing and $\mathrm{MaxAge}/T_2$ scorecard in one pass, or \flag{target-arch ion-qccd|neutral-atom|sc-heavyhex|ftqc-lattice} (or \flag{hw-profile FILE}) to attach declarative topology routing and architecture defaults (Section~\ref{sec:latency}).
 
@@ -408,10 +411,11 @@ Running \code{make paper-check} verifies both the four-spin chain profiles ($W_{
 Native blocks reduce total magic-state consumption ($\CS$: $2$ vs.\ $3$; $\CCZ$: $3$ vs.\ $7$; mixed parity: $6$ vs.\ $9$), but because a $\CCZ$ block arrives on three wires simultaneously, the native mixed circuit peaks at $5$ live slots versus $4$ for its sequential $T$ synthesis.
 Indeed, the seven axes of a standard $7$-$T$ $\CCZ$ synthesis span only a rank-$3$ commuting subspace, so $7$-$T$ already inherits rank-$3$ cut scaling while keeping the deep-circuit ceiling $n+1$ rather than $n+3$; likewise, greedily merging consecutive commuting $T$ gates into multi-qubit blocks on unstructured circuits offers no parity compression and raises peak width~\cite{paper}.
 Checking both consumption and peak live width is therefore essential when choosing a gate encoding.
+For the accompanying Task~2 mixed-parity checks ($p_{\mathrm{exact}}=0.588388$, $\langle Z_0 Z_1 Z_2\rangle=-0.176777$, $\varepsilon=0.05$, $99\%$ confidence, seed~7), see Table~\ref{tab:hybrid}.
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Shared Task~1 and Task~2 checks from \code{make paper-check}.} Top: Task~1 sampling ($8{,}192$ shots; the 4-spin forward row uses \flag{mbqc} alone, and all remaining rows use \flag{mbqc} \flag{two-sided}; TV distance $<0.020$ against direct statevector evolution, matching Table~6 / Appendix~G.2 of~\cite{paper}). Bottom: Task~2 parity estimation on the mixed circuit ($p_{\mathrm{exact}}=0.588388$, $\langle Z_0 Z_1 Z_2\rangle=-0.176777$, $\varepsilon=0.05$, $99\%$ confidence, seed~7).}\label{tab:native}
+\caption{\textbf{Shared Task~1 checks from \code{make paper-check}.} Sampling uses $8{,}192$ shots (the 4-spin forward row uses \flag{mbqc} alone, and all remaining rows use \flag{mbqc} \flag{two-sided}; TV distance $<0.020$ against direct statevector evolution, matching Table~6 / Appendix~F.2 of~\cite{paper}).}\label{tab:native}
 \smallskip
 \small
 \begin{tabularx}{\linewidth}{@{}L r r r r@{}}
@@ -424,32 +428,20 @@ $\CCZ$ block & 3 & 7 & 3 & 4\\
 Mixed ($\CS+\CCZ+3R_X$, parity) & 6 & 9 & 5 & 4\\
 \bottomrule
 \end{tabularx}
-
-\vspace{4pt}
-\begin{tabularx}{\linewidth}{@{}L l r r r r@{}}
-\toprule
-\textbf{Task~2 encoding (Mixed parity)} & \textbf{Selected plan} & \textbf{Cap $C$} & \textbf{Peak live} & \textbf{Samples $N$} & \textbf{Estimate $\hat{p}$}\\
-\midrule
-Native $\CS+\CCZ$ & Fixed & 3 & 3 & 4,247 & 0.5886\\
-$T$-synthesized & Fixed & 3 & 3 & 1,383 & 0.5936\\
-Native $\CS+\CCZ$ & Fixed & 2 & 2 & 5,128 & 0.5906\\
-$T$-synthesized & Adaptive tree & 2 & 2 & 7,871 & 0.5701\\
-\bottomrule
-\end{tabularx}
 \end{table}
 
 \subsection{Task 2: Hybrid estimation with virtual qubits and live-memory caps}
 
-When a circuit's required live register exceeds the available QPU capacity~$C$, Task~2 estimates the probability $p = \Pr(b=1)$ of a single designated readout bit (or equivalently a Pauli sign expectation $\langle Z_R\rangle = 1 - 2p$, at twice the probability tolerance, by routing the desired parity onto the measured wire with final $\CX$ gates).
+When a circuit's required live register exceeds the available QPU capacity~$C$, Task~2 estimates the probability $p = \Pr(o=1)$ of a single designated readout bit (or equivalently a Pauli sign expectation $\langle Z_R\rangle = 1 - 2p$, at twice the probability tolerance, by routing the desired parity onto the measured wire with final $\CX$ gates).
 It replaces selected non-Clifford gates with signed quasiprobability mixtures of unitary Clifford channels—for a $T$ gate,
 \begin{equation}
 \mathcal{T} \;=\; \tfrac{1}{2}\,\mathcal{I} \;-\; \tfrac{\sqrt{2}-1}{2}\,\mathcal{Z} \;+\; \tfrac{\sqrt{2}}{2}\,\mathcal{S},
 \qquad \|\mathcal{T}\|_1 = \sqrt{2},
 \end{equation}
-and analogously optimal diagonal-Clifford $7$-term ($\|\cdot\|_1 = 5/2$) and $15$-term ($\|\cdot\|_1 = 11/4$) decompositions for native $\CS$ and $\CCZ$ (Theorem~4.1 and Appendix~F of~\cite{paper}).
-Drawing Clifford substitutions with importance weights $w_i$ and collecting QPU readout bits $b_i \in \{0,1\}$ yields the unbiased estimator
+and analogously optimal diagonal-Clifford $7$-term ($\|\cdot\|_1 = 5/2$) and $15$-term ($\|\cdot\|_1 = 11/4$) decompositions for native $\CS$ and $\CCZ$ (Theorem~4.1 and Appendix~E of~\cite{paper}).
+Drawing Clifford substitutions with importance weights $w_i$ and collecting QPU readout bits $o_i \in \{0,1\}$ yields the unbiased estimator
 \begin{equation}
-\widehat{p} \;=\; \frac{1}{2}\!\left(1 - \frac{1}{N}\sum_{i=1}^{N} w_i(-1)^{b_i}\right).
+\widehat{p} \;=\; \frac{1}{2}\!\left(1 - \frac{1}{N}\sum_{i=1}^{N} w_i(-1)^{o_i}\right).
 \end{equation}
 Because negative terms are essential for unbiasedness, a finite-sample estimate $\widehat{p}$ may occasionally fall slightly outside $[0,1]$; users should retain raw values without clipping when evaluating bias.
 
@@ -458,7 +450,7 @@ Because negative terms are essential for unbiasedness, a finite-sample estimate 
 ./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling \
   --precision 0.05 --confidence 0.99 --threads 1 --seed 7 --reference-backend
 \end{Cmd}
-Here \flag{adaptive} builds a decision tree that stops virtualizing a branch as soon as its remaining live width fits within~$C$, while \flag{opt-sampling} applies optimal subtree-$\ell_1$ importance sampling (making every sample magnitude constant, $|w_i| = Z$) together with the tight Alfers--Dinges / Zubkov--Serov Binomial sample bound~\cite{ad84,zs13,paper}.
+Here \flag{adaptive} builds a decision tree that stops virtualizing a branch as soon as its remaining live width fits within~$C$, while \flag{opt-sampling} applies optimal subtree-$\ell_1$ importance sampling (making every sample magnitude constant, $|w_i| = \Lambda$) together with the tight Alfers--Dinges / Zubkov--Serov Binomial sample bound~\cite{ad84,zs13,paper}.
 By default, \flag{cap} applies Theorem~3.2 optimal \code{joint} completion once on the post-closure base circuit (synthesizing the unread-wire Clifford only when it strictly improves width or area, achieving the $\lfloor(t+1)/3\rfloor+1$ bound and lowering the worst-case sufficient count to $v=\max\{0,t-3C+2\}$; legacy $Z$ completion remains available via \flag{complete-readouts z}).
 With \flag{cap 0}, every sample is purely Clifford and no quantum session is opened.
 
@@ -503,6 +495,8 @@ Inspect shot-0 dynamic gate stream & Add \code{--trace-shot shot0.jsonl} (with \
 \end{table}
 
 \callout{Known practical constraints}{The core CPU compressed simulator supports up to $26$ simultaneous live magic qubits (\code{--null-backend} up to $63$; \code{--dummy} unlimited; opt-in \code{backends/mpi} and \code{backends/gpu} extend exact simulation to distributed/GPU memory). Single-observable Task~2 \code{--cap} requires one measured bit (use \code{--observables FILE} for QWC-grouped multi-observable Hamiltonians); its precision guarantee covers ideal Monte Carlo sampling error and excludes physical device noise. Continuous-angle \code{rz}/\code{p}/\code{u1} gates use repeat-until-success ladders bounded by \code{--rus-cap} (default $20$); monitor reported ladder failures before treating truncated ladders as exact. Legacy diagnostic flags \code{--lc} and \code{--h-gadget} are not valid sampling paths and print explicit warnings on \code{stderr}.}
+
+\FloatBarrier
 
 %% ============================================================================
 \section{Performance Benchmarks and Ecosystem Comparisons}\label{sec:bench}
@@ -595,7 +589,8 @@ Three clear regimes emerge from Table~\ref{tab:lineage}:
 
 \subsection{Comparison against C++ Qiskit Aer, Clifft, and PennyLane/Catalyst PBC}\label{sec:ext-bench}
 
-To compare \tool{} against widely deployed compiled-backend alternatives rather than Python PBC scripts alone, we benchmarked the same single-thread Apple~M4 workstation (AC power, $1{,}000$ shots) across the Table~\ref{tab:lineage} suite plus the $100$-qubit Ising chain and published IBM~Eagle, Google~Sycamore, and Harvard--QuEra circuits analyzed in Section~\ref{sec:hero-case}, testing three production stacks: (i)~Qiskit Aer~0.18.4~\cite{qiskit_aer} across all three C++ exact/near-Clifford simulators---\code{statevector}, \code{extended\_stabilizer}~\cite{bbcgh} (default $5\%$ approximation error, $5{,}000$-step resampled Metropolis), and exact \code{matrix\_product\_state} (MPS, untruncated bond dimension); (ii)~Unitary Foundation's \code{Clifft~0.15.0}~\cite{clifft}, a C++/Python exact active-width near-Clifford simulator; and (iii)~PennyLane~0.45.1 / Catalyst~0.15.0~\cite{pennylane_pbc} using its MLIR \code{ppm\_compilation} pass (default \code{decompose\_method="pauli-corrected"}, Litinski data-qubit PPR/PPM lowering~\cite{litinski}) paired with \code{null.qubit} for compilation/resource inspection and C++ \code{lightning.qubit} for execution.
+To compare \tool{} against deployed compiled backends, we ran the same single-thread Apple~M4 harness (AC power, $1{,}000$ shots) on the Table~\ref{tab:lineage} suite, the $100$-qubit Ising chain, and the published IBM~Eagle, Google~Sycamore, and Harvard--QuEra circuits of Section~\ref{sec:hero-case}.
+We tested three stacks: (i)~Qiskit Aer~0.18.4~\cite{qiskit_aer} (\code{statevector}, default $5\%$-error \code{extended\_stabilizer}~\cite{bbcgh}, and untruncated exact \code{matrix\_product\_state}); (ii)~Unitary Foundation's \code{Clifft~0.15.0}~\cite{clifft}, an exact active-width near-Clifford simulator; and (iii)~PennyLane~0.45.1 / Catalyst~0.15.0~\cite{pennylane_pbc} using MLIR \code{ppm\_compilation} (Litinski data-qubit PPR/PPM lowering~\cite{litinski}) with \code{null.qubit} and C++ \code{lightning.qubit}.
 
 \paragraph{C++ Qiskit Aer (\code{statevector}, \code{extended\_stabilizer}, and \code{matrix\_product\_state}).}
 Table~\ref{tab:aer} separates Qiskit Aer's pure C++ \code{sim.run()} kernel time from Python \code{transpile()} overhead ($\sim 16\text{--}37\;\mathrm{ms}$) for a strictly fair comparison against \tool{}'s full process wall time (including compilation); for $n>63$, Aer is invoked directly without Qiskit's default $63$-qubit transpiler coupling map so that \code{matrix\_product\_state} can execute $100$- and $127$-qubit circuits unhindered.
@@ -604,12 +599,12 @@ Four distinct regimes emerge cleanly:
   \item \textbf{Cache-resident dense circuits ($n \le 12$):} On \code{Toy2}, \code{Toffoli0}, \code{Grover}, \code{Chain4}, and \code{Heis-1D}, Aer's C++ \code{statevector} kernel finishes in $0.9\text{--}4.7\;\mathrm{ms}$ ($27\text{--}42\;\mathrm{ms}$ with \code{transpile()}), beating \tool{}'s $5.6\text{--}19.0\;\mathrm{ms}$ full wall time because a $2^{12}$-amplitude vector fits in L1 cache.
   \item \textbf{Pure 1D chains vs.\ MPS:} On shallow 1D chains, exact C++ Aer \code{matrix\_product\_state} matches \tool{} at $n=24$ ($39.6$ vs.\ $43.1\;\mathrm{ms}$) and beats \tool{} by $4.4\times$ at $n=100$ (\code{Ising-1D 100q}: $182.4$ vs.\ $798.0\;\mathrm{ms}$), as expected for low-bond-dimension 1D area-law states.
   \item \textbf{Width crossover vs.\ dense SV ($n=19\text{--}25$):} By $n=19$ (\code{Eagle Z62}, $44\,T$), \tool{} ($38.0\;\mathrm{ms}$, $W_{\mathrm{peak}}=7$) beats Aer \code{statevector} ($62.6\;\mathrm{ms}$) and beats Aer MPS by $>1{,}500\times$ ($>60\;\mathrm{s}$). At $n=24\text{--}25$, \tool{} outperforms Aer \code{statevector} by \textbf{$97\times$} on \code{Ising-1D (24q)}, \textbf{$224\times$} on \code{RQC 5x5 (10T)}, and \textbf{$307\times$} on \code{RQC 5x5 (16T)} (and beats Aer MPS by $2.0\times\text{--}2.4\times$ on \code{RQC 5x5}).
-  \item \textbf{2D/4D and deep-scrambling hardware circuits ($n=30\text{--}127$):} Aer \code{statevector} is OOM ($2^{30}$--$2^{127}$), Aer \code{extended\_stabilizer} takes $13.6\text{--}53.6\;\mathrm{s}$ even at $2\text{--}7\,T$ and aborts requesting $1.33\;\mathrm{TiB}$ to $>4\times 10^4\;\mathrm{EiB}$ on $24$- to $100$-qubit benchmarks, and exact Aer \code{matrix\_product\_state} times out past $60\;\mathrm{s}$ on \emph{every} 2D heavy-hex circuit (\code{Z62}, \code{O10}, \code{O17}, and full 127q $d=5$), every 53-qubit depth-40 Sycamore OTOC, and 48-qubit 4D-hypercube \code{hIQP}. In every case, \tool{} draws exact unbiased shots on one CPU core in $0.04\text{--}25.3\;\mathrm{s}$ ($7.39\;\mathrm{s}$ for a full 127-bit Eagle $d=5$ sample).
+  \item \textbf{2D/4D and deep-scrambling hardware circuits ($n=30$--$127$):} Aer \code{statevector} hits OOM ($2^{30}$--$2^{127}$), \code{extended\_stabilizer} takes $13.6$--$53.6\;\mathrm{s}$ at $2$--$7\,T$ and requests $1.33\;\mathrm{TiB}$ to $>4\times 10^4\;\mathrm{EiB}$ on $24$--$100$-qubit inputs, and exact \code{matrix\_product\_state} times out past $60\;\mathrm{s}$ on every 2D heavy-hex, depth-40 Sycamore, and 4D-hypercube circuit. \tool{} draws exact unbiased shots on one CPU core in $0.04$--$25.3\;\mathrm{s}$ ($7.39\;\mathrm{s}$ for full $127$-qubit Eagle~$d=5$).
 \end{itemize}
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Controlled C++ simulator benchmark: Qiskit Aer~0.18.4 (\code{statevector}, \code{extended\_stabilizer}, and exact \code{matrix\_product\_state}) vs.\ \tool{} ($1{,}000$ shots, 1 thread, Apple~M4 on AC power, $60\;\mathrm{s}$ timeout).} Aer \code{statevector} and \code{MPS} report pure C++ \code{run\_ms} excluding Python \code{transpile()} overhead (bypassing Qiskit's $63$-qubit default transpiler map for $n>63$); \code{extended\_stabilizer} uses its default $5\%$ approximation error and reports required RAM in binary MiB (converted to TiB/PiB/EiB); \tool{} reports exact full process wall time including compilation (subscripts give $W_{\mathrm{peak}}$). Eagle rows use exact Pauli lightcones ($19,30,59$ qubits) plus full 127-qubit $d=5$ ($1$ shot); Sycamore rows use ensemble-median seeds ($2028$ and $2021$); Harvard \code{hIQP} uses Hangleiter's 48q circuit with in-block $\CX$s ($T$-synthesized for Aer).}\label{tab:aer}
+\caption{\textbf{Qiskit Aer~0.18.4 vs.\ \tool{} ($1{,}000$ shots, 1 thread, Apple~M4 AC, $60\;\mathrm{s}$ timeout).} Aer \code{statevector} and exact \code{MPS} report pure C++ \code{run\_ms} excluding Python \code{transpile()} ($n>63$ bypasses the default $63$-qubit map); \code{extended\_stabilizer} uses default $5\%$ error (RAM from binary MiB). \tool{} reports full process wall time including compilation (subscripts: $W_{\mathrm{peak}}$). Eagle uses Pauli lightcones ($19,30,59$q) plus full $127$q $d=5$ ($1$ shot); Sycamore uses median seeds ($2028$, $2021$); Harvard \code{hIQP} uses Hangleiter's $48$q circuit ($T$-synthesized for Aer).}\label{tab:aer}
 \smallskip
 \scriptsize\setlength{\tabcolsep}{3.3pt}
 \begin{tabular}{@{}l r r r r@{}}
@@ -642,7 +637,7 @@ Any width difference exceeding one qubit therefore reflects genuine algorithmic 
 The results cleanly separate \emph{kernel engineering} from \emph{algorithmic width reduction}:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{Equal-width 1D and full-readout circuits (\code{Clifft} SIMD kernel wins):} On \code{Chain4}, \code{Heis-1D}, \code{Ising-1D} ($24$q and $100$q), \code{RQC 5x5}, and \code{Eagle full d=5} ($127$q, $1$ shot, equal retained width~$22$), both engines discover equivalent retained widths, and \code{Clifft}'s SIMD-vectorized C++ active-state kernel and shared-trajectory sampling execute $9.6\times$--$43\times$ faster in-process ($18.7$ vs.\ $796.8\;\mathrm{ms}$ on \code{Ising-1D 100q}; $357.2\;\mathrm{ms}$ vs.\ $6.79\;\mathrm{s}$ on \code{Eagle full d=5}).
-  \item \textbf{Partial-readout, scrambling, and $\CCZ$ hardware circuits (\tool{} dominates):} On all seven remaining published-hardware benchmarks, \tool{}'s two-sided early readouts, \flag{complete-readouts xyz}, beam-search \flag{reorder}, and native $\CCZ$ blocks compress the live register by $5$ to $8$ qubits on completed runs and $>15$ qubits on \code{Eagle O17} (where \code{Clifft} exhausts $32\;\mathrm{GB}$ RAM): \tool{} beats \code{Clifft} by $4.1\times$ in compute ($5.6\times$ wall) on \code{Eagle Z62} ($W=7$ vs.\ $r=14$, $\ge 128\times$ smaller statevector) and $5.6\times$ on \code{Sycamore K20/nd24} ($W=13$ vs.\ $r=18$, $\ge 32\times$ smaller statevector), solves \code{Eagle O17} in $1.12\;\mathrm{s}$ ($W=12$) where \code{Clifft} aborts with \code{MemoryError: std::bad\_alloc}, and completes \code{Eagle O10} ($210.5\;\mathrm{ms}$), \code{Sycamore K18 N\_D=40/50} ($0.89\text{--}4.92\;\mathrm{s}$), and \code{Harvard hIQP 48q} ($24.3\;\mathrm{s}$ on 1 thread / $9.0\;\mathrm{s}$ on 4 threads) where \code{Clifft} times out past $60\;\mathrm{s}$.
+  \item \textbf{Partial-readout, scrambling, and $\CCZ$ hardware circuits (\tool{} dominates):} On the seven remaining published-hardware benchmarks, \tool{}'s early readouts, \flag{complete-readouts xyz}, beam-search \flag{reorder}, and native $\CCZ$ blocks cut live width by $6$--$8$ qubits on completed runs (under consistent $(r+1)$-vs.-$W_{\mathrm{peak}}$ accounting) and $>15$ qubits on \code{Eagle O17}. Thus \tool{} beats \code{Clifft} by $4.1\times$ in compute ($5.6\times$ wall, $\ge 128\times$ less RAM) on \code{Eagle Z62} and $5.6\times$ ($\ge 32\times$ less RAM) on \code{Sycamore K20/nd24}, avoids \code{Clifft}'s \code{bad\_alloc} on \code{Eagle O17}, and solves the four remaining timeout cases (Table~\ref{tab:clifft}; \code{hIQP} runs in $9.0\;\mathrm{s}$ on $4$ threads).
 \end{itemize}
 Beyond raw simulation speed, the two packages are functionally complementary: \code{Clifft} targets Stim-format noisy QEC, detector/observable sampling, and postselection, whereas \tool{} provides native $\CS$/$\CCZ$ magic blocks, exact continuous-angle RUS rotations, Task~2 live-cap hybrid estimation, and hardware \code{LiveBackend}/FIFO lifetime profiling.
 
@@ -665,7 +660,7 @@ Ising-1D ($100, 597$) & 3 & \textbf{18.7\,ms} & 75.3\,ms & 4 & 796.8\,ms & \code
 Eagle full $d{=}5$ ($127$, 1\,sh) & 22 & \textbf{357.2\,ms} & 412.8\,ms & 23 & 6,791\,ms & \code{Clifft} SIMD $19.0\times$\\
 \midrule
 Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 14 & 152.0\,ms & 207.8\,ms & \textbf{7} & \textbf{36.9\,ms} & \tool{} $4.1\times$ ($128\times$ RAM)\\
-Eagle $O_{10}$ $d{=}5$ ($30, 105$) & --- & $>60$\,s & $>60$\,s & \textbf{10} & \textbf{210.5\,ms} & \tool{} $>285\times$ (timeout)\\
+Eagle $O_{10}$ $d{=}5$ ($30, 105$) & --- & $>60$\,s & $>60$\,s & \textbf{10} & \textbf{210.5\,ms} & \tool{} $>284\times$ (timeout)\\
 Eagle $O_{17}$ $d{=}5$ ($59, 200$) & --- & OOM & crash & \textbf{12} & \textbf{1,121\,ms} & \code{Clifft} \code{bad\_alloc}\\
 Sycamore $K{=}20, N_D{=}24$ & 18 & 2,860\,ms & 2,958\,ms & \textbf{13} & \textbf{511.5\,ms} & \tool{} $5.6\times$ ($32\times$ RAM)\\
 Sycamore $K{=}18, N_D{=}40$ & --- & $>60$\,s & $>60$\,s & \textbf{15} & \textbf{894.3\,ms} & \tool{} $>67\times$ (timeout)\\
@@ -678,11 +673,12 @@ Harvard hIQP ($48$, 44 $\CCZ$) & --- & $>60$\,s & $>60$\,s & \textbf{20} & \text
 \paragraph{PennyLane/Catalyst MLIR \code{ppm\_compilation}.}
 Table~\ref{tab:pennylane} contrasts two distinct PBC paradigms on the same circuits: Catalyst's \code{ppm\_compilation} lowers Clifford+$T$ circuits into Litinski-style data-qubit PPRs and reactive PPMs~\cite{litinski} (preserving all $n$ logical data wires plus one auxiliary allocation, and optionally capping Pauli weight via \code{max\_pauli\_size} for surface-code lattice surgery), whereas \tool{} eliminates data qubits entirely via Bravyi--Smith--Smolin magic-only PBC and compresses the live magic register to $W_{\mathrm{peak}}$.
 To compare compilation fairly without charging Catalyst for LLVM native codegen, we report Catalyst's pure MLIR pipeline time (\code{mlir\_trace} + \code{mlir\_opt}) alongside warm $1{,}000$-shot \code{lightning.qubit} execution where $n\le 12$.
-Across all ten circuits (including \code{Toy2}, \code{Toffoli0}, and \code{Grover}, where Catalyst compiles in $71\text{--}90\;\mathrm{ms}$ for $3\text{--}4$ wires and $22\text{--}112$ PPMs, with $5.5\text{--}6.0\;\mathrm{ms}$ warm \code{lightning} runs vs.\ $0.3\text{--}1.2\;\mathrm{ms}$ compile and $5.6\text{--}11.5\;\mathrm{ms}$ full wall time in \tool{}), \tool{} compiles \textbf{$3.0\times$ to $>780\times$ faster} (Catalyst times out above $90\;\mathrm{s}$ in MLIR on the $5{,}844$-gate Sycamore circuit), requires \textbf{$4.3\times$--$25.3\times$ fewer live wires} and \textbf{$17\times$--$285\times$ fewer Pauli measurements} on $12$- to $100$-qubit circuits, and beats warm C++ \code{lightning.qubit} by $5.7\times$ already at $n=12$ (\code{Heis-1D}: $19.2\;\mathrm{ms}$ full wall time vs.\ $109.7\;\mathrm{ms}$ warm / $609.6\;\mathrm{ms}$ cold JIT).
+Across all ten circuits (including \code{Toy2}, \code{Toffoli0}, and \code{Grover}: $71$--$90\;\mathrm{ms}$ MLIR and $5.5$--$6.0\;\mathrm{ms}$ warm \code{lightning} vs.\ $0.3$--$1.2\;\mathrm{ms}$ compile and $5.6$--$11.5\;\mathrm{ms}$ full wall time in \tool{}), \tool{} compiles \textbf{$3.0\times$ to $>780\times$ faster} (Catalyst times out past $90\;\mathrm{s}$ on the $5{,}844$-gate Sycamore circuit).
+On $12$--$100$-qubit circuits it uses \textbf{$4.3\times$--$25.3\times$ fewer live wires} and \textbf{$17\times$--$285\times$ fewer Pauli measurements}, beating warm \code{lightning.qubit} by $5.7\times$ already at $n=12$ (\code{Heis-1D}, vs.\ $609.6\;\mathrm{ms}$ cold JIT).
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Litinski data-qubit PBC (PennyLane~0.45.1 / Catalyst~0.15.0 \code{ppm\_compilation}) vs.\ magic-only adaptive PBC (\tool{}, 1 thread, Apple~M4 on AC power, $90\;\mathrm{s}$ timeout).} Catalyst MLIR compile time sums Python tracing and \code{mlir\_opt} lowering (excluding LLVM JIT codegen); \code{lightning.qubit} shows warm $1{,}000$-shot simulation time (infeasible beyond $2^n$ for $n\ge 24$). \tool{} reports paired runs from the same harness (live register width $W_{\mathrm{peak}}$, measured Paulis, offline compile time, and exact $1{,}000$-shot process wall time). Input \code{cz} gates in \code{Eagle} and \code{Sycamore} are expanded to exact \code{h;cx;h} for Catalyst.}\label{tab:pennylane}
+\caption{\textbf{Litinski data-qubit PBC (PennyLane~0.45.1 / Catalyst~0.15.0 \code{ppm\_compilation}) vs.\ \tool{} (1 thread, Apple~M4 AC, $90\;\mathrm{s}$ timeout).} Catalyst MLIR time sums tracing and \code{mlir\_opt} (excluding LLVM codegen); \code{lightning.qubit} gives warm $1{,}000$-shot simulation time. \tool{} reports full $1{,}000$-shot wall time including compilation. Input \code{cz} gates are expanded to \code{h;cx;h} for Catalyst.}\label{tab:pennylane}
 \smallskip
 \scriptsize\setlength{\tabcolsep}{3.4pt}
 \begin{tabular}{@{}l rrrr rrrr@{}}
@@ -708,7 +704,7 @@ Ising-1D ($100, 597$) & 101 & 8,358 & 1,898 & OOM ($2^{100}$) & \textbf{4} & \te
 On legacy virtual-qubit (\flag{vq}) inputs at $\varepsilon=0.05$, $99\%$ confidence, \tool{} is $22\times$ faster than Python \code{CompHybPBC} on \code{Toy2-hybrid} ($19.6\;\mathrm{ms}$ vs.\ $431.7\;\mathrm{ms}$ internal / $655.9\;\mathrm{ms}$ wall for $2{,}120$ samples) and $54\times$ faster on \code{Toffoli0-hybrid} ($139.0\;\mathrm{ms}$ vs.\ $7{,}560\;\mathrm{ms}$ internal for $4{,}239$ samples).
 
 Table~\ref{tab:hybrid} evaluates the live-register cap (\flag{cap}) planner (with default optimal \code{joint} completion) across six fixtures at $\varepsilon=0.05$ and $99\%$ confidence (seed~7, 1 thread).
-Switching from static Hoeffding to static Binomial (\flag{opt-sampling}) uniformly reduces sample budgets by $1.51\times$--$1.59\times$ with the same compiled circuits.
+Switching from static Hoeffding to static Binomial (\flag{opt-sampling}) uniformly reduces sample budgets by $1.51\times$--$1.58\times$ with the same compiled circuits.
 Enabling adaptive decision-tree virtualization (\flag{adaptive} \flag{opt-sampling}) yields a further $1.37\times$ to $5.61\times$ sample reduction and shrinks the number of distinct compiled sample circuits dramatically (e.g., from $243$ to $15$ on $6$-spin Ising at cap~$2$, cutting wall time from $148.8\;\mathrm{ms}$ to $27.2\;\mathrm{ms}$; and from $243$ to $57$ on $T$-synthesized mixed parity at cap~$2$, down from $2{,}124$ under legacy $Z$ completion).
 Notice that when the cap already accommodates the reduced circuit ($C=3$ on $6$-spin Ising in Table~\ref{tab:hybrid}; likewise $C=2$ on $8$-spin Ising and $C=5$ on $8$-spin Heisenberg, archived in \code{results/software-paper-bench.json}), the planner automatically selects zero substitutions ($1$ compiled circuit, $703$ samples).
 Conversely, tightening the cap to $C=1$ on $6$-spin Ising raises the budget $30.6\times$ ($3{,}826 \to 117{,}047$ samples across $2{,}743$ circuits, $829.6\;\mathrm{ms}$), quantifying the steep classical sampling price of giving up one live quantum slot.
@@ -716,7 +712,7 @@ For hero-scale Task~2 live-cap sweeps under default \code{joint} completion---in
 
 \paragraph{Version~2.0 Task~2 extensions (AC power, \code{results/v2-curation-bench.json}).}
 Batching a $15$-term $6$-qubit TFIM Hamiltonian ($6\,X_i + 5\,Z_i Z_{i+1} + 4\,Z_i$) via \flag{observables} at \flag{cap 2} (\flag{adaptive} \flag{opt-sampling}, $\varepsilon=0.05$, $99\%$ confidence, seed~7) automatically packs all terms into \textbf{$2$ QWC groups}, compiling $22$ sample circuits and executing $5{,}896$ total shots to estimate the weighted sum ($1.0108 \pm 0.0544$) in \textbf{$29.7\;\mathrm{ms}$}.
-On an asymmetric $8$-qubit heavy-hex test circuit whose unvirtualized width already fits inside \flag{cap 10} (with a degraded qubit~$7$ at $T_2=20\,\mu\mathrm{s}$, $\epsilon_{\mathrm{RO}}=6\%$), enabling \flag{hw-virt} with noise-driven \flag{over-cap} ($\lambda_{\mathrm{var}}=1.0, w_{\CX}=0.8, w_{\mathrm{age}}=0.5, w_{\mathrm{fb}}=1.0$) lowers the composite hardware cost $J(V)$ from $26.94$ (\flag{over-cap 0}, $\ell_1=1.000$) to $21.24$ ($-21.1\%$, \flag{over-cap 1}, $\ell_1=1.414$) and $17.17$ ($-36.3\%$, \flag{over-cap 2}, $\ell_1=2.000$).
+On an asymmetric $8$-qubit heavy-hex test circuit whose unvirtualized width already fits inside \flag{cap 10} (with a degraded qubit~$7$ at $T_2=20\,\mu\mathrm{s}$, $\epsilon_{\mathrm{RO}}=6\%$), enabling \flag{hw-virt} with noise-driven \flag{over-cap} ($\lambda_{\mathrm{var}}=1.0, w_{\CX}=0.8, w_{\mathrm{age}}=0.5, w_{\mathrm{fb}}=1.0$) lowers the composite hardware cost $J(V)$ from $26.94$ (\flag{over-cap 0}, $\Lambda=1.000$) to $21.24$ ($-21.1\%$, \flag{over-cap 1}, $\Lambda=1.414$) and $17.17$ ($-36.3\%$, \flag{over-cap 2}, $\Lambda=2.000$).
 
 \begin{table}[htb]
 \centering
@@ -749,12 +745,12 @@ Mirroring Section~6 of~\cite{paper}, Table~\ref{tab:large} prioritizes large pub
 Across the published circuits, live width drops by $1.8\times$--$12.7\times$ while enabling exact unbiased laptop sampling whenever $W_{\mathrm{peak}}\le 24$.
 
 \paragraph{Version~2.0 CPU kernel speedups and multi-core scaling.}
-While Tables~\ref{tab:lineage}--\ref{tab:hybrid} record the archived v1.0 baseline used for controlled cross-tool comparisons, Version~2.0 preserves the identical exact algorithm while adding auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or portable C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries), and dynamic atomic work-stealing across threads (\code{results/v2-curation-bench.json}, fresh AC-power runs, seed~7):
+While Tables~\ref{tab:lineage}--\ref{tab:pennylane} record the archived v1.0 baseline used for controlled cross-tool comparisons (and Table~\ref{tab:hybrid} reports Task~2 under default \code{joint} completion), Version~2.0 preserves the identical exact algorithm while adding auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or portable C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries), and dynamic atomic work-stealing across threads (\code{results/v2-curation-bench.json}, fresh AC-power runs, seed~7):
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{IBM Eagle full $d=5$ ($127$q, $W=23$, $1$ shot):} simulation time drops from $6.79\text{--}7.39\;\mathrm{s}$ (v1.0) to \textbf{$1.19\;\mathrm{s}$} on $1$ thread ($5.8\times$--$6.2\times$ faster; $0.90\;\mathrm{s}$ on $4$ threads).
+  \item \textbf{IBM Eagle full $d=5$ ($127$q, $W=23$, $1$ shot):} simulation time drops from $6.79\text{--}7.39\;\mathrm{s}$ (v1.0) to \textbf{$1.19\;\mathrm{s}$} on $1$ thread ($5.7\times$--$6.2\times$ faster; $0.90\;\mathrm{s}$ on $4$ threads).
   \item \textbf{Harvard hIQP ($48$q, $W=20$, $1{,}000$ shots):} total wall time drops from $24.3\text{--}25.3\;\mathrm{s}$ (v1.0) to \textbf{$14.39\;\mathrm{s}$} on $1$ thread and \textbf{$9.81\;\mathrm{s}$} on $4$ threads ($100$ shots: $1.67 \to 0.93\;\mathrm{s}$ shot time at $8$ threads).
   \item \textbf{Sycamore $K=18, N_D=40$ ($152$-$T$ instance, \code{joint}, $W=14$, $1{,}000$ shots):} shot wall time scales \textbf{$5.26\times$} from $400.8\;\mathrm{ms}$ ($1$T) $\to 107.1\;\mathrm{ms}$ ($4$T) $\to 76.2\;\mathrm{ms}$ ($8$T).
-  \item \textbf{Ising-1D $100$q $3$-step ($W=4$):} $1{,}000$-shot simulation scales \textbf{$4.69\times$} ($443.5 \to 126.6 \to 94.5\;\mathrm{ms}$ at $1/4/8$T), and $10{,}000$-shot simulation drops from $5.21 \to 1.90\;\mathrm{s}$ (v1.0) to \textbf{$4.39 \to 1.71 \to 1.33\;\mathrm{s}$} ($3.31\times$ at $8$T).
+  \item \textbf{Ising-1D $100$q $3$-step ($W=4$):} $1{,}000$-shot simulation scales \textbf{$4.69\times$} ($443.5 \to 126.6 \to 94.5\;\mathrm{ms}$ at $1/4/8$T), and $10{,}000$-shot simulation drops from $5.21 \to 2.71 \to 1.90\;\mathrm{s}$ (v1.0, $1/4/8$T) to \textbf{$4.39 \to 1.71 \to 1.33\;\mathrm{s}$} ($3.31\times$ at $8$T).
 \end{itemize}
 Because dedicated compute nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) still gives linear shot throughput at scale.
 
@@ -768,7 +764,7 @@ Because dedicated compute nodes avoid Apple~M4's asymmetric performance/efficien
 \textbf{Circuit} & $n$ & \textbf{Magic in} & \textbf{Consumed} & $W_{\mathrm{peak}}$ & \textbf{Exact run} & \textbf{Notes}\\
 \midrule
 Sycamore OTOC ($K{=}20, N_D{=}24$) & 53 & 96 & 43 & \textbf{13} & \textbf{$4.55\;\mathrm{s}$} (100k sh)$^\ddagger$ & $4.1\times$ width, $2.4\times$ $\CX$\\
-Sycamore OTOC ($K{=}18, N_D{=}40$) & 53 & 160 & --- & \textbf{15} & \textbf{$6.64\;\mathrm{s}$} (100k sh)$^\ddagger$ & $3.5\times$ width ($\le 32$\,KB SV)\\
+Sycamore OTOC ($K{=}18, N_D{=}40$) & 53 & 156 & 69.5 & \textbf{15.5} & \textbf{$6.64\;\mathrm{s}$} (100k sh)$^\ddagger$ & $3.4\times$ width ($\le 32$\,KB SV)\\
 IBM Eagle $O_{17}$ ($d{=}5$, $\pi/4$) & 127 & 200 & 158 & \textbf{12} & \textbf{$1.02\;\mathrm{s}$} (1k sh, 1T) & $10$ in Task~2 / RUS\\
 IBM Eagle full ($d{=}5$, $\pi/4$) & 127 & 635 & 635 & \textbf{23} & \textbf{$14.8\;\mathrm{s}$} (16 sh, 4T) & $5.5\times$ width ($0.92$\,s/sh)\\
 IBM Heron full ($d{=}5$, $\pi/4$) & 156 & 780 & 780 & \textbf{24} & \textbf{$21.0\;\mathrm{s}$} (8 sh, 4T) & $6.5\times$ width ($2.63$\,s/sh)\\
@@ -782,7 +778,7 @@ Ising $10\times 10$ grid, 4 steps & 100 & 1,120 & 940 & 32 & ---$^\dagger$ & $77
 \bottomrule
 \end{tabular}
 \begin{flushleft}
-{\scriptsize $^\ddagger$v2.0 exact runs (\code{results/v2\_laptop\_sim.json}) use default \code{joint} completion, lowering representative-seed widths to $W=7$ ($K{=}20, N_D{=}24$, $2\;\mathrm{KB}$ SV) and $W=11$ ($K{=}18, N_D{=}40$, $32\;\mathrm{KB}$ SV); $W_{\mathrm{peak}}$ lists the $10$-seed \code{xyz} medians from Table~2 of~\cite{paper}. $^\ast$Hangleiter \emph{et al.} in-block $\CX$ variant~\cite{Hangleiter2025} ($W_{\mathrm{peak}}=20$, $1{,}000$ exact shots, v2.0 4 threads; Bluvstein native $\CCZ$ variant peaks at $W_{\mathrm{peak}}=27$). $^\dagger$Width $26$ sits at the dense CPU simulator ceiling ($\sim 1\;\mathrm{GB}$/shot); width $32$ exceeds it. Both are probed cleanly via \flag{dummy} (and $W=26$ is latency-profiled via \flag{null-backend} in Table~\ref{tab:latency}).}
+{\scriptsize $^\ddagger$v2.0 exact runs (\code{benchmarks/hero/results/v2\_laptop\_sim.json}) use default \code{joint} completion ($W=7$, $2\;\mathrm{KB}$ SV at $K{=}20, N_D{=}24$; $W=11$, $32\;\mathrm{KB}$ SV at $K{=}18, N_D{=}40$); $W_{\mathrm{peak}}$ lists $10$-seed \code{xyz} medians from Table~2 and Fig.~3 of~\cite{paper} (\code{benchmarks/hero/results/session3\_h3\_ensemble.json}). $^\ast$Hangleiter \emph{et al.} in-block $\CX$ variant~\cite{Hangleiter2025} ($W_{\mathrm{peak}}=20$, $1{,}000$ shots, 4T; Bluvstein native $\CCZ$ peaks at $27$). $^\dagger$Probed via \flag{dummy} ($\sim 1\;\mathrm{GB}$/shot at $W=26$, latency-profiled in Table~\ref{tab:latency}; $W=32$ exceeds dense CPU RAM).}
 \end{flushleft}
 \end{table}
 
@@ -791,7 +787,7 @@ Ising $10\times 10$ grid, 4 steps & 100 & 1,120 & 940 & 32 & ---$^\dagger$ & $77
 %% ============================================================================
 
 End-to-end CPU simulation times tell a user how fast a classical emulator runs, but they do \emph{not} tell an HPC--QPU architect whether a physical quantum processor can execute the adaptive protocol before its qubits decohere.
-To answer that question directly, \tool{} provides four hardware-oriented capabilities: controller-latency and causal-feedback-depth profiling (\flag{profile-latency} + \flag{null-backend}), FIFO and lifetime--$\CX$ Pareto pivot retirement (\flag{pivot-policy oldest|deadline|weighted|hw-aware}), declarative hardware profiles with exact Steiner-tree routing (\flag{target-arch} / \flag{hw-profile}), and modular closed-loop noisy-trajectory and MCMR blast-radius diagnostics (\flag{noisy-backend}, \flag{blast-radius}).
+To answer that question directly, \tool{} provides four hardware-oriented capabilities: controller-latency and causal-feedback-depth profiling (\flag{profile-latency} + \flag{null-backend}), FIFO and lifetime--$\CX$ Pareto pivot retirement (\flag{pivot-policy oldest|deadline|weighted|lookahead|hw-aware}), declarative hardware profiles with exact Steiner-tree routing (\flag{target-arch} / \flag{hw-profile}), and modular closed-loop noisy-trajectory and MCMR blast-radius diagnostics (\flag{noisy-backend}, \flag{blast-radius}).
 
 \subsection{Measuring pure in-shot classical latency}
 
@@ -800,7 +796,7 @@ When paired with \code{NullBackend} (\flag{null-backend}), all $O(2^L)$ statevec
 \begin{enumerate}[leftmargin=*,nosep]
   \item \textbf{Offline compile/plan time (\code{offline\_compile\_ms}):} QASM parsing, reductions, reordering, and pattern setup before any qubit is prepared.
   \item \textbf{In-shot inter-step classical latency (\code{inter\_step\_ctrl\_us}):} Elapsed classical compute time from the return of \code{measure\_release}$(k-1)$ to the dispatch of \code{measure\_release}$(k)$ (excluding backend execution) on every step where at least one magic qubit remained live across the window. The profiler also isolates \code{feedback\_step\_ctrl\_us}—the subset immediately following a \emph{feedback-gating} measurement whose outcome controls a downstream conditional Clifford correction ($S$, $H$, or $\CX$), as opposed to a \emph{frame-only} readout (early output parities or final readouts) that only updates classical signs and never changes future quantum bases.
-  \item \textbf{Post-shot classical reconstruction (\code{post\_shot\_ctrl\_us}):} Output assembly after the final qubit release (zero coherence pressure).
+  \item \textbf{Post-shot classical reconstruction (\code{post\_shot\_ctrl\_us}):} Output assembly and optional Scheme-1 resource statistics (\code{compute\_stats}, skipped in Task~2 \flag{cap}) after the final qubit release (zero coherence pressure; $0.13$--$2.71\,\mu\mathrm{s}$ median on $10/11$ rows of Table~\ref{tab:latency}, rising to $121.2\,\mu\mathrm{s}$, $p95=124.4\,\mu\mathrm{s}$, on the $592$-measurement $8\times 8$ $4$-step grid).
 \end{enumerate}
 A planted-sleep unit test (\code{tests/test\_latency\_and\_pivot.cpp}) injects a $2\;\mathrm{ms}$ delay inside every mock \code{measure\_release} call and verifies that the sleep is captured solely in \code{backend\_sim\_ms} and excluded from \code{inter\_step\_ctrl\_us}.
 As shown in Section~3.1 and Appendix~B.1 of~\cite{paper}, maintaining an incremental Clifford tableau on the $n$ data qubits and at most $W$ live magic qubits gives $O((n+W)^2)$ bit operations per online inter-step update—independent of total circuit length~$t$; in \tool{}, the bit-packed incremental controller achieves the sub-$4\,\mu\mathrm{s}$ measured medians below.
@@ -888,7 +884,7 @@ Table~\ref{tab:latency} and Figure~\ref{fig:lifetime} reveal three practical les
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Sub-$3\,\mu\mathrm{s}$ classical controller compute:} Even on a $100$-qubit, $498$-$T$-gate Ising chain or a $26$-live-qubit $4$-step 2D grid, median in-shot classical step latency stays between $0.17\;\mu\mathrm{s}$ and $2.79\;\mu\mathrm{s}$ ($p95 \le 6.6\;\mu\mathrm{s}$; rising to $3.1\text{--}3.6\,\mu\mathrm{s}$ on $127$- and $156$-qubit Eagle/Heron in Section~\ref{sec:hero-case}). On a modern CPU core, the PBC Pauli-frame update itself is rarely the latency bottleneck—physical readout time and controller--QPU communication round-trip dominate.
   \item \textbf{Large worst-case dwell-time reductions via \flag{pivot-policy oldest}:} Under \code{newest} (LIFO), a single qubit in \code{qaoa\_ring\_100\_1} stays live for all $200$ measurement steps; FIFO retirement collapses $\max\tau_q$ to $4$ steps (matching $W_{\mathrm{peak}}=4$). On the $64$-qubit native $\CS+\CCZ$ chain, \code{oldest} simultaneously cuts $\max\tau_q$ by $34\times$ ($168\to 5$) \emph{and} reduces parity $\CX$ gates by $16\%$ ($369\to 309$/shot). In Task~2 (\code{e2e\_ising6x3}, cap~$2$), \code{oldest} cuts $\max\tau_q$ from $7\to 3$ with zero extra $\CX$ gates.
-  \item \textbf{Honest parity-$\CX$ trade-off on 2D grids:} Choosing a different pivot changes the Clifford frame conjugation of subsequent Paulis. While 1D chains pay only $0\%$--$19\%$ extra $\CX$ gates (or save $\CX$ on $\CS+\CCZ$), 2D grids pay $+51\%$--$55\%$ parity $\CX$ gates ($394\to 597$ on $8\times 8$ 2-step) in exchange for cutting max dwell time by $2.2\times$--$3.6\times$ and $p95$ dwell time nearly in half ($43\to 23$). Both policies should therefore be evaluated against a device's specific two-qubit gate error vs.\ $T_2$ idle-error balance.
+  \item \textbf{Honest parity-$\CX$ trade-off on 2D grids:} Choosing a different pivot changes the Clifford frame conjugation of subsequent Paulis. While 1D chains pay $7\%$--$28\%$ extra $\CX$ gates (or save $15\%$--$16\%$ on \code{Chain 4q} and native $\CS+\CCZ$), 2D grids pay $+51\%$--$55\%$ parity $\CX$ gates ($394\to 597$ on $8\times 8$ 2-step) in exchange for cutting max dwell time by $2.2\times$--$3.6\times$ and $p95$ dwell time nearly in half ($43\to 23$). Both policies should therefore be evaluated against a device's specific two-qubit gate error vs.\ $T_2$ idle-error balance.
 \end{enumerate}
 
 \paragraph{Lifetime--$\CX$ Pareto frontier and causal feedback depth.}
@@ -968,11 +964,11 @@ The platform message is concrete and actionable:
   \item \textbf{Trapped ions} are immediately well matched to HPC-hosted adaptive PBC: our measured $0.3$--$3\,\mu\mathrm{s}$ classical step latency is three orders of magnitude smaller than millisecond-scale gates and coherence times, and FIFO retirement keeps $\mathrm{MaxAge}/T_2 < 0.08$ even on a $64$-qubit 2D grid.
   \item \textbf{Neutral atoms} also easily absorb classical controller latency, though slow mid-circuit readout makes FIFO retirement essential ($\mathrm{MaxAge}/T_2$ drops from $2.22$ to $0.043$ on the $100$-qubit QAOA ring).
   \item \textbf{Superconducting NISQ chips} face a tight coherence window: the $5\,\mu\mathrm{s}$ controller-link round-trip alone dominates the $2.64\;\mathrm{ms}$ shot time, and 2D grids remain above $T_2$ even under FIFO retirement ($\mathrm{MaxAge}/T_2 \approx 5.0$). However, on shallow 1D chains, FIFO retirement reduces $\mathrm{MaxAge}/T_2$ from $3.1$--$8.4$ down to $0.22$--$0.31$—pointing toward near-QPU FPGA/controller placement~\cite{fpga} for superconducting pilots.
-  \item \textbf{Fault-tolerant logical QPUs} are the natural long-term home for adaptive PBC: logical cycle times ($\sim 17\,\mu\mathrm{s}$ at $d=17$) comfortably amortize microsecond classical Pauli-frame updates, while $\mathrm{MaxAge}/T_L \le 10^{-3}$ across all workloads.
+  \item \textbf{Fault-tolerant logical QPUs} are the natural long-term home for adaptive PBC: logical cycle times ($\sim 17\,\mu\mathrm{s}$ at $d=17$) comfortably amortize microsecond classical Pauli-frame updates, while $\mathrm{MaxAge}/T_L \le 1.2\times 10^{-3}$ under \code{oldest} ($\le 2.1\times 10^{-3}$ under \code{newest}) across all workloads.
 \end{itemize}
 
 \paragraph{Declarative hardware profiles and exact Steiner-tree routing.}
-Beyond abstract all-to-all gate counts, Version~2.0 adds a zero-dependency JSON device-profile loader (\code{src/hw\_profile.h}, four presets in \code{profiles/}) and \code{RoutedLiveBackend} (\code{src/routed\_backend.h}), which wraps any \code{LiveBackend} to map logical magic slots onto a physical coupling graph with \textbf{zero-SWAP classical slot recycling}, calibration-aware birth placement, and an exact $4$-pass unitary Steiner-tree parity fan-in (leaving live bystander and idle ancilla qubits strictly unentangled).
+Beyond abstract all-to-all gate counts, \tool{} provides a zero-dependency JSON device-profile loader (\code{src/hw\_profile.h}, four presets in \code{profiles/}, supplying coupling graphs and calibration parameters that extend the illustrative timing-only budgets of Table~\ref{tab:platforms}) and \code{RoutedLiveBackend} (\code{src/routed\_backend.h}), which wraps any \code{LiveBackend} to map logical magic slots onto a physical coupling graph with \textbf{zero-SWAP classical slot recycling}, calibration-aware birth placement, and an exact $4$-pass unitary Steiner-tree parity fan-in (leaving live bystander and idle ancilla qubits strictly unentangled).
 Table~\ref{tab:routing} reports the resulting routing overhead and online compute time across all four preset architectures (\code{results/v2-curation-bench.json}).
 All-to-all \code{ion-qccd} incurs exactly $1.00\times$ $\CX$ overhead ($0.14\text{--}0.23\,\mu\mathrm{s}$/step), whereas constrained connectivity raises parity $\CX$ by $1.4\times$--$1.9\times$ on 1D chains and $2.8\times$--$5.2\times$ on 2D/heavy-hex grids—all computed online in $0.5\text{--}2.3\,\mu\mathrm{s}$/step, still well inside classical controller budgets.
 
@@ -983,22 +979,22 @@ All-to-all \code{ion-qccd} incurs exactly $1.00\times$ $\CX$ overhead ($0.14\tex
 \scriptsize\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{@{}l l l r r r r r@{}}
 \toprule
-\textbf{Workload} & \textbf{Preset} & \textbf{Policy} & $W_{\mathrm{pk}}$ & \textbf{Log.\ $\CX$} & \textbf{Rout.\ $\CX$} & \textbf{Overh.} & \textbf{Route ($\mu$s)}\\
+\textbf{Workload} & \textbf{Preset} & \textbf{Policy} & $W_{\mathrm{pk}}$ & \textbf{Log.\ $\CX$/sh} & \textbf{Rout.\ $\CX$/sh} & \textbf{Overh.} & \textbf{Route ($\mu$s)}\\
 \midrule
-Ising 100q, 3s ($10$ sh) & \code{ion-qccd} & \code{weighted} & 4 & 857 & 857 & \textbf{1.00$\times$} & 0.14\\
- & \code{ftqc-lattice} & \code{lookahead} & 4 & 858 & 1,181 & 1.38$\times$ & 0.52\\
- & \code{neutral-atom} & \code{deadline} & 4 & 863 & 1,423 & 1.65$\times$ & 0.58\\
- & \code{sc-heavyhex} & \code{hw-aware} & 4 & 873 & 1,616 & 1.85$\times$ & 0.59\\
+Ising 100q, 3s ($10$ sh) & \code{ion-qccd} & \code{weighted} & 4 & 796 & 796 & \textbf{1.00$\times$} & 0.14\\
+ & \code{ftqc-lattice} & \code{lookahead} & 4 & 841 & 1,158 & 1.38$\times$ & 0.52\\
+ & \code{neutral-atom} & \code{deadline} & 4 & 870 & 1,434 & 1.65$\times$ & 0.58\\
+ & \code{sc-heavyhex} & \code{hw-aware} & 4 & 853 & 1,579 & 1.85$\times$ & 0.59\\
 \midrule
-Ising $8\times 8$, 2s ($10$ sh) & \code{ion-qccd} & \code{weighted} & 10 & 504 & 504 & \textbf{1.00$\times$} & 0.18\\
- & \code{ftqc-lattice} & \code{lookahead} & 10 & 489 & 1,369 & 2.80$\times$ & 0.83\\
- & \code{neutral-atom} & \code{deadline} & 10 & 502 & 1,548 & 3.08$\times$ & 0.99\\
- & \code{sc-heavyhex} & \code{hw-aware} & 10 & 528 & 2,216 & 4.20$\times$ & 1.24\\
+Ising $8\times 8$, 2s ($10$ sh) & \code{ion-qccd} & \code{weighted} & 10 & 474 & 474 & \textbf{1.00$\times$} & 0.18\\
+ & \code{ftqc-lattice} & \code{lookahead} & 10 & 439 & 1,228 & 2.80$\times$ & 0.83\\
+ & \code{neutral-atom} & \code{deadline} & 10 & 500 & 1,543 & 3.08$\times$ & 0.99\\
+ & \code{sc-heavyhex} & \code{hw-aware} & 10 & 603 & 2,532 & 4.20$\times$ & 1.24\\
 \midrule
-Eagle full $d{=}5$ ($3$ sh) & \code{ion-qccd} & \code{weighted} & 23 & 1,859 & 1,859 & \textbf{1.00$\times$} & 0.23\\
- & \code{ftqc-lattice} & \code{lookahead} & 23 & 2,135 & 10,536 & 4.93$\times$ & 1.62\\
- & \code{neutral-atom} & \code{deadline} & 23 & 2,400 & 9,551 & 3.98$\times$ & 2.08\\
- & \code{sc-heavyhex} & \code{hw-aware} & 23 & 2,299 & 11,940 & 5.19$\times$ & 2.32\\
+Eagle full $d{=}5$ ($3$ sh) & \code{ion-qccd} & \code{weighted} & 23 & 1,678 & 1,678 & \textbf{1.00$\times$} & 0.23\\
+ & \code{ftqc-lattice} & \code{lookahead} & 23 & 1,790 & 8,833 & 4.93$\times$ & 1.62\\
+ & \code{neutral-atom} & \code{deadline} & 23 & 2,900 & 11,540 & 3.98$\times$ & 2.08\\
+ & \code{sc-heavyhex} & \code{hw-aware} & 23 & 3,178 & 16,508 & 5.19$\times$ & 2.32\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1015,40 +1011,9 @@ up to $W_{\mathrm{peak}}=16$ against exact \flag{reference-backend} shots:
 identical $W_{\mathrm{peak}}$ and dwell times, and parity $\CX$ within
 $\pm 1.1\%$):
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Google 53-qubit Sycamore OTOC}~\cite{Mi2021} ($K=20$, $N_D=24$,
-  $395$ native two-qubit gates ($393$ lightcone-filtered $\mathrm{iSWAP}$s plus
-  boundary couplings), $42$ cycles): across $10$
-  random seeds, \tool{} compiles the circuit in $\sim 0.12\;\mathrm{s}$ to a
-  median of \textbf{$13$ live qubits} ($4.1\times$ reduction), \textbf{$162.9$
-  parity $\CX$} ($2.4\times$ fewer than native $\mathrm{iSWAP}$s, $10/10$
-  seeds), \textbf{$19.5$ max dwell steps} ($2.2\times$ fewer than $42$ cycles,
-  $10/10$ seeds), and $1.9\;\mu\mathrm{s}$ median controller step latency.
-  Under our timing budgets, $\mathrm{MaxAge}/T_2$ is $0.041$ on trapped ions,
-  $0.0007$ on $d=17$ logical FTQC, and drops from $1.20$ (remote $5\,\mu\mathrm{s}$
-  HPC link) to $0.25\text{--}0.33$ with near-QPU FPGA feedback
-  ($0.2\,\mu\mathrm{s}$ link). Exact two-$T$ Clifford+$T$ synthesis of
-  $\sqrt{\mathrm{iSWAP}}$ (Fig.~2B of Ref.~\cite{Mi2021}) also compresses
-  53-qubit circuits ($W_{\mathrm{peak}}=16$ at $K=8$, $27$ at $K=10$).
-  \item \textbf{IBM 127-qubit Eagle and 156-qubit Heron kicked Ising}~\cite{Kim2023}:
-  at $\theta_h=\pi/4$ and at \emph{arbitrary continuous} $\theta_h\in(0,\pi/2)$
-  via native RUS \code{rz($\theta_h$)} (\flag{rus-cap 24}, $0$ failures),
-  full-chip $5$-step sampling compiles in $0.37\text{--}0.61\;\mathrm{s}$ to
-  \textbf{$23$ live qubits} on Eagle ($5.5\times$) and \textbf{$24$ live qubits}
-  on Heron ($6.5\times$, $3.1\text{--}3.6\,\mu\mathrm{s}$ controller latency;
-  $\mathrm{MaxAge}/T_2\approx 0.12$ on trapped ions, $0.002$ on FTQC), while
-  the weight-17 observable $O_{17}$ (68-qubit graph lightcone; 59-qubit exact Pauli lightcone) drops to \textbf{$12$
-  live qubits} in Task~1 at $\pi/4$ and \textbf{$10$ live qubits} both in
-  Task~2 (zero virtualization) and under continuous-angle RUS ($412.7$ parity
-  $\CX$ vs.\ $3{,}283$ for $k=10$ Ross--Selinger synthesis, an $8.0\times$ gate
-  and $64\times$ compile-time advantage). At $d=8$--$20$, \flag{dummy} probes
-  beyond-statevector widths ($156\to 41$ at $d=8$; $127\to 69$ at $d=20$) in
-  under $1.2\;\mathrm{s}$.
-  \item \textbf{Harvard--QuEra 48-logical-qubit hypercube IQP}~\cite{Bluvstein2024,Hangleiter2025}
-  ($48$ $\CCZ$, $228$ logical two-qubit gates): native $\CCZ$ compilation runs
-  in $42\;\mathrm{ms}$, reduces the live register to \textbf{$27$ logical qubits}
-  ($1.8\times$, $1.75\,\mu\mathrm{s}$ step latency, $\mathrm{MaxAge}/T_L=0.0018$),
-  and makes \flag{pivot-policy oldest} a strict win-win over \code{newest}
-  ($1{,}018$ vs.\ $1{,}224$ parity $\CX$, $46$ vs.\ $144$ max dwell steps).
+  \item \textbf{Google 53-qubit Sycamore OTOC}~\cite{Mi2021} ($K=20, N_D=24$, $42$ cycles; Table~\ref{tab:large}): across $10$ seeds, compilation takes $\sim 0.10\;\mathrm{s}$ (medians: $162.9$ parity $\CX$, $2.4\times$ fewer than $393$ lightcone-filtered native $\mathrm{iSWAP}$s; $19.5$ max dwell steps, $2.2\times$ fewer than $42$ cycles; $10/10$ seeds; $1.9\,\mu\mathrm{s}$ median step latency). Under our timing budgets, $\mathrm{MaxAge}/T_2$ is $0.041$ on trapped ions, $0.0007$ on $d=17$ logical FTQC, and drops from $1.20$ ($5\,\mu\mathrm{s}$ remote HPC link) to $0.25$--$0.33$ with $0.2\,\mu\mathrm{s}$ FPGA feedback. Exact two-$T$ synthesis of $\sqrt{\mathrm{iSWAP}}$ (Fig.~2B of~\cite{Mi2021}) gives $W_{\mathrm{peak}}=16$ ($K=8$) and $27$ ($K=10$).
+  \item \textbf{IBM 127-qubit Eagle and 156-qubit Heron kicked Ising}~\cite{Kim2023} (Table~\ref{tab:large}): at $\theta_h=\pi/4$ and tested continuous angles $\theta_h\in(0,\pi/2)$ via native RUS \code{rz($\theta_h$)} (\flag{rus-cap 24}, $0$ failures), full-chip $5$-step sampling compiles in $0.37$--$0.61\;\mathrm{s}$ ($3.1$--$3.6\,\mu\mathrm{s}$ step latency; $\mathrm{MaxAge}/T_2\approx 0.12$ on trapped ions, $0.002$ on FTQC). Observable $O_{17}$ drops to $10$ live qubits under both Task~2 and continuous-angle RUS ($412.7$ parity $\CX$ vs.\ $3{,}283$ for $k=10$ Ross--Selinger, an $8.0\times$ gate and $64\times$ compile-time gain). Beyond-statevector \flag{dummy} probes ($156\to 41$ at $d=8$; $127\to 69$ at $d=20$) run in $<1.2\;\mathrm{s}$.
+  \item \textbf{Harvard--QuEra 48-logical-qubit hypercube IQP}~\cite{Bluvstein2024,Hangleiter2025} ($48$ $\CCZ$, $228$ logical two-qubit gates; Table~\ref{tab:large}): native compilation runs in $42\;\mathrm{ms}$ ($1.75\,\mu\mathrm{s}$ step latency, $\mathrm{MaxAge}/T_L=0.0018$), making \flag{pivot-policy oldest} a strict win-win over \code{newest} ($1{,}018$ vs.\ $1{,}224$ parity $\CX$, $46$ vs.\ $144$ max dwell steps).
 \end{itemize}
 For the full published-circuit compression tables, hero-scale Task~2 live-cap
 sweeps, and stand-alone exact laptop Born-rule simulations ($W_{\mathrm{peak}}\le 24$,
@@ -1068,7 +1033,7 @@ lightcone, versus $7$ and $19$ at $\varphi=0$) before the parasitic
 $\mathrm{CPHASE}(0.35)$ drives width toward saturation at deeper experimental
 cycles. On Quantinuum Helios 98-qubit Haar-1Q RCS~\cite{Helios2025}, native RUS
 matches Clifford+$T$ across shallow-to-moderate depths ($W_{\mathrm{peak}} = 3,
-11, 29, 57$ for $l=1,2,3,4$, and $93$ vs.\ $94$ at $l=6$ after reordering;
+11, 29, 57$ for $l=1,2,3,4$, and $94$ vs.\ $93$ at $l=6$ after reordering;
 both $99$ before reordering), isolating expander-graph pathwidth as the
 scaling limit rather than the continuous gate set.
 
@@ -1080,7 +1045,7 @@ Even at $K=16, N_D=40$ ($W=16$, $181.1$ $\CX$, $60$ MCMRs), Helios retains a \te
 On $d=17$ logical FTQC ($\epsilon_{2\mathrm{q}}=\epsilon_M=10^{-6}$), adaptive PBC wins simultaneously on fidelity ($0.9972$ vs.\ $0.9920$ at $K=20, N_D=24$; $0.9953$ vs.\ $0.9935$ at $K=16, N_D=40$) and logical qubit count ($3.3\times$--$4.1\times$ fewer qubits).
 By contrast, on superconducting NISQ processors (Sycamore~2021 and Willow~2025 with FPGA feedback, where idle decoherence during $43\text{--}60$ sequential MCMRs dominates) and on workloads where adaptive PBC increases two-qubit gate count (IBM Eagle $O_{17}$ and Harvard 48-qubit \code{hIQP}), the fixed circuit retains higher raw fidelity—confirming trapped-ion QCCD processors and fault-tolerant logical QPUs as the immediate fidelity-winning targets for adaptive PBC.
 To validate this analytical survival proxy against real closed-loop adaptivity, we implemented a standalone noisy \code{LiveBackend} trajectory simulator applying $2\mathrm{q}$ depolarizing ($\epsilon_{2\mathrm{q}}=0.20\%$), $1\mathrm{q}$ depolarizing ($\epsilon_{1\mathrm{q}}=0.005\%$), per-step $T_2=2\;\mathrm{s}$ dephasing, and physical MCMR bit-flips ($\epsilon_M=0.18\%$) fed back directly into \tool{}'s classical controller—observing zero projection faults across $>700{,}000$ closed-loop trajectories (including sweeps up to $\epsilon_M=2\%$--$3\%$ with $>30{,}000$ real controller flips).
-In Version~2.0, this modular trajectory simulator is integrated directly behind \code{LiveBackend} as \flag{noisy-backend} (\code{src/noisy\_backend.h}), keeping the exact core untouched.
+This modular trajectory simulator is integrated directly behind \code{LiveBackend} as \flag{noisy-backend} (\code{src/noisy\_backend.h}), keeping the exact core untouched.
 Running $50{,}000$ closed-loop Helios trajectories per completion mode on IBM Eagle~$Z_{62}$ ($d=5$, ideal $\langle Z_{62}\rangle=+0.5178$, \code{results/v2-curation-bench.json}, \textbf{$0$ projection faults} across all $150{,}000$ shots) directly demonstrates that \emph{memory compression improves noisy fidelity}:
 \begin{itemize}[leftmargin=*,nosep]
   \item \flag{complete-readouts off} ($W_{\mathrm{peak}}=14$, $64.5$ $\CX$, $20.8$ feedback reads, $14.15\;\mathrm{s}$): $\langle Z_{62}\rangle = 0.4719 \pm 0.0039$ (\textbf{$0.911$} retention).
@@ -1088,11 +1053,10 @@ Running $50{,}000$ closed-loop Helios trajectories per completion mode on IBM Ea
   \item \flag{complete-readouts joint} ($W_{\mathrm{peak}}=5$, $38.2$ $\CX$, $16.0$ feedback reads, $1.08\;\mathrm{s}$): $\langle Z_{62}\rangle = \mathbf{0.4899 \pm 0.0039}$ (\textbf{$0.946$} retention—cutting $W$ from $14\to 5$ simultaneously lowers $\CX$ by $41\%$, drops feedback reads by $23\%$, lifts retention by $+3.5$ percentage points, and runs $13.1\times$ faster).
 \end{itemize}
 To keep noise modeling focused and avoid over-promising a general error-mitigation library, \tool{} exposes \flag{blast-radius} (identifying which individual MCMR flips stay silent in the classical frame vs.\ cause destructive wrong-basis projections) alongside opt-in diagnostic hooks (\flag{mitigate rem|protect-k|zne|pec}).
-A key caveat revealed by \flag{blast-radius} on Eagle~$Z_{62}$ ($10{,}000$ shots) is that even readouts marked \code{gates\_feedback=false} can still steer downstream \code{backward\_v} branches when anticommuted with later measurements (\code{frame\_max\_div} $=20$ under \code{xyz}, $5$ under \code{joint})—meaning naive frame-only readout error mitigation (\flag{mitigate rem}) is only approximate under full adaptive circuit noise and should be validated per circuit rather than assumed exact.
+A key caveat revealed by \flag{blast-radius} on Eagle~$Z_{62}$ ($10{,}000$ shots) is that even readouts marked \code{gates\_feedback=false} can still steer downstream adaptive tableau branches when anticommuted with later measurements (\code{frame\_max\_div} $=20$ under \code{xyz}, $5$ under \code{joint})—meaning naive frame-only readout error mitigation (\flag{mitigate rem}) is only approximate under full adaptive circuit noise and should be validated per circuit rather than assumed exact.
 In the archived $12$-qubit ($3\times 4$) Sycamore OTOC patch under identical Helios noise, closed-loop adaptive PBC retains $0.963$ of the ideal signal ($W=4$, $13.5$ $\CX$) versus $0.705$ for the fixed $12$-qubit circuit ($106$ native two-qubit gates), confirming that the analytical survival proxy above is conservative.
 
 \FloatBarrier
-\newpage
 %% ============================================================================
 \section{Integrating \tool{} into a Classical--Quantum Stack}\label{sec:hpc}
 %% ============================================================================
@@ -1106,7 +1070,7 @@ struct LiveBackend {
     virtual void begin_shot() = 0;                       // open empty register
     virtual void prepare(const MagicBlock& block) = 0;   // append D|+>^size block
     virtual int  measure_release(const LiveRead& r) = 0; // basis, parity CX, read & retire pivot
-    virtual int  choose_pivot(uint64_t live_sup, const int* ages, int width) { return -1; }
+    virtual int  choose_pivot(uint64_t live_sup, const int* slot_ages, int width) { return -1; }
     virtual void end_shot() noexcept = 0;                // release residual resources
 };
 \end{Cmd}
@@ -1128,8 +1092,8 @@ Before connecting to hardware, developers can inspect the exact dynamic instruct
 Because the core \code{pbc} binary stays strictly exact and zero-dependency, three optional \code{LiveBackend} simulation plug-ins live separately under \code{backends/}:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{\code{backends/mpi/} (exact distributed CPU):} splits the $2^W$-amplitude live register across $P=2^r$ MPI ranks via non-blocking slice exchanges and single-scalar \code{MPI\_Allreduce} readouts (\code{make pbc-mpi \&\& make test\_mpi\_backend}, verified exact on $2$ and $4$ ranks).
-  \item \textbf{\code{backends/gpu/} (exact CUDA GPU):} targets single- and multi-GPU nodes (e.g., H100/A100 accelerators; header syntax verified via \code{make check-gpu-headers}).
-  \item \textbf{\code{backends/mps/} (experimental approximate prototype):} runs an online compressed-window 1D MPS strictly on the $W_{\mathrm{peak}}$ magic slots while keeping all Clifford entanglement exact in the classical frame (\code{make pbc-mps \&\& make test\_mps\_backend}). It matches the exact statevector on low-entanglement circuits (including a $W=30$ smoke test) but truncates on volume-law 2D grids with raw birth ordering; it is intentionally kept outside the core exact \code{pbc} binary.
+  \item \textbf{\code{backends/gpu/} (exact CUDA GPU):} implements a single-GPU \code{CudaLiveBackend} (e.g., H100/A100, default $W\le 31$; header syntax verified via \code{make check-gpu-headers}; multi-GPU scaling pairs \code{cuStateVec} or \code{backends/mpi/} with CUDA-aware MPI).
+  \item \textbf{\code{backends/mps/} (experimental approximate prototype):} runs an online compressed-window 1D MPS strictly on the $W_{\mathrm{peak}}$ magic slots while keeping all Clifford entanglement exact in the classical frame (\code{make pbc-mps \&\& make test\_mps\_backend}). It matches \code{ReferenceBackend} exactly on small test circuits (\code{five\_t}, \code{cs\_ccz}, and four $8$-qubit random circuits) and passes a capped-$\chi$ ($\chi=4$) $W=30$ (\code{peak\_live=31}) smoke test, but truncates on volume-law 2D grids with raw birth ordering; it is intentionally kept outside the core exact \code{pbc} binary.
 \end{itemize}
 
 \subsection{Where parallelism belongs in a classical--quantum stack}
@@ -1158,7 +1122,6 @@ Before running application circuits on a real or emulated QPU, validate a new \c
 To make adoption straightforward for HPC centers and research groups, the \tool{} repository is structured as a self-contained bundle:
 \begin{itemize}[leftmargin=*,nosep]
   \item \code{docs/PBC-MinMem.pdf} and \code{docs/report/main.tex}: this software paper and its editable LaTeX source.
-  \item \code{docs/PBC-paper1.pdf}: the bundled companion theory manuscript~\cite{paper} (proofs of Eq.~\eqref{eq:bound}, fixed-order optimality, native $\CS$/$\CCZ$ $\ell_1$ minima, and hybrid variance bounds).
   \item \code{src/}, \code{python/}, \code{profiles/}, \code{backends/\{mpi,gpu,mps\}/}, \code{tests/}, \code{examples/}, \code{benchmarks/}, \code{results/}: zero-dependency C++17 core, C ABI + Python wrapper, four declarative hardware presets, opt-in HPC/experimental plug-ins, 33 unit/CLI regression suites (plus standalone MPI and MPS self-tests), hardware-adapter demo, Slurm template, and recorded JSON benchmarks (including \code{results/v2-curation-bench.json}).
   \item \code{LICENSE}, \code{THIRD\_PARTY\_NOTICES.md}, \code{CITATION.cff}: MIT license, preserved \code{CompHybPBC} upstream notice, and citation metadata.
 \end{itemize}
@@ -1193,7 +1156,7 @@ Additional support is acknowledged from the National Council for Scientific and 
 AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/Antigravity (Google) were used to assist in developing and testing the software, running numerical benchmarks, and drafting and revising this manual; the author takes full responsibility for the software, results, and presentation.
 
 %% ============================================================================
-\begin{thebibliography}{25}
+\begin{thebibliography}{28}
 \setlength{\itemsep}{3pt}
 \small
 \bibitem{bss} S.~Bravyi, G.~Smith, and J.~A.~Smolin,
@@ -1219,7 +1182,7 @@ AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/An
   Theory Probab.\ Appl.\ \textbf{57}(3), 539--544 (2013).
 \bibitem{paper} E.~F.~Galv\~ao,
   \emph{Reducing quantum memory in Pauli-based computation},
-  companion theory manuscript (bundled in \code{docs/PBC-paper1.pdf}, December 2026).
+  companion theory manuscript (forthcoming on arXiv, December 2026).
 \bibitem{bk} S.~Bravyi and A.~Kitaev,
   \href{https://doi.org/10.1103/PhysRevA.71.022316}{Universal quantum computation with ideal Clifford gates and noisy ancillas},
   \emph{Phys.\ Rev.\ A} \textbf{71}, 022316 (2005).

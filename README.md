@@ -9,14 +9,14 @@ PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classic
 ## Self-contained documentation bundle
 
 - **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 2.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage, controlled benchmarks against `CompHybPBC`, `PACTS`, C++ Qiskit Aer (`statevector`, `extended_stabilizer`, and `matrix_product_state`), Unitary Foundation's `Clifft 0.15.0`, and PennyLane/Catalyst (`ppm_compilation`), v2 SIMD/deferred-top CPU speedups, lifetime–CNOT Pareto pivoting and causal feedback depth, exact Steiner-tree routing across four preset architectures, published hardware-circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy fidelity & blast-radius findings, and HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins. Editable source: [docs/report/main.tex](docs/report/main.tex).
-- **[Companion theory paper (`docs/PBC-paper1.pdf`)](docs/PBC-paper1.pdf)** — *Reducing quantum memory in Pauli-based computation.* Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound (single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion (Theorem 3.2), native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and published hardware-circuit benchmarks.
+- **Companion theory paper** (*Reducing quantum memory in Pauli-based computation*, forthcoming on arXiv) — Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound ($t>0$; single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion (Theorem 3.2), native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and published hardware-circuit benchmarks.
 
 The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126). Version 2.0 adds:
 
 - Free-group reductions, early output-parity readouts, heuristic gate reordering (with `--target-width` / `--opt` slack control and direct $L_*$-scored partial-readout search), and native `--complete-readouts joint` completion (Paper 1 Thm. 3.2; default in Task 2 `--cap`).
 - Native CS and CCZ resources, continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic atomic work-stealing.
 - Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and 60-gate beam/DP scaling.
-- 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `hw-aware`), causal feedback depth, `--hw-report` scorecards, declarative 4-platform profiles (`profiles/`) with exact zero-SWAP / Steiner-tree routing (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
+- 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware`), causal feedback depth, `--hw-report` scorecards, declarative 4-platform profiles (`profiles/`) with exact zero-SWAP / Steiner-tree routing (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
 - Thin C ABI + zero-dependency Python wrapper (`libpbc`, [`python/pbc_minmem.py`](python/pbc_minmem.py)) and separate opt-in simulation plug-ins under [`backends/mpi/`](backends/mpi/), [`backends/gpu/`](backends/gpu/), and [`backends/mps/`](backends/mps/).
 
 ## Try it in three minutes
@@ -76,7 +76,7 @@ make paper-check              # 9 sampling schedules and 4 capped estimates (Pyt
 | Goal | Material |
 | --- | --- |
 | PBC primer, v2 benchmarks, routing & latency guide | [Software paper](docs/PBC-MinMem.pdf) and [LaTeX](docs/report/main.tex) |
-| Theoretical bounds & proofs | [Companion theory paper](docs/PBC-paper1.pdf) |
+| Theoretical bounds & proofs | Companion theory paper (forthcoming on arXiv) |
 | Run circuits, `--complete-readouts joint`, `--pivot-policy`, `--observables`, `--json` | [User guide](docs/usage.md) and [option reference](docs/cli.md) |
 | Implement a QPU adapter, routing profile, or noisy diagnostic | [Device contract](docs/backend.md), [C++ interface](src/live_backend.h), [`profiles/`](profiles/), and [adapter demo](examples/custom_backend_demo.cpp) |
 | Run batch jobs, MPI, CUDA, and site evaluations on HPC | [HPC guide](docs/hpc.md), [`backends/`](backends/), and [Slurm example](examples/run-array.sh) |

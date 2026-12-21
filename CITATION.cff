@@ -24,7 +24,7 @@ references:
       - family-names: "Galvão"
         given-names: "Ernesto F."
     year: 2026
-    notes: "Companion theory manuscript (bundled as docs/PBC-paper1.pdf)"
+    notes: "Companion theory manuscript (forthcoming on arXiv)"
   - type: article
     title: "Quantum circuit compilation and hybrid computation using Pauli-based computation"
     authors:

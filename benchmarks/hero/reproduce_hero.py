@@ -44,8 +44,8 @@ def run_smoke_hero() -> None:
         (
             "IBM Eagle O17 d=5 (59q Pauli LC, 200T, 100 exact shots)",
             generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0],
-            ["--reorder", "--complete-readouts", "xyz"],
-            12,
+            ["--reorder", "--complete-readouts", "joint"],
+            10,
         ),
         (
             "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, 100 exact shots)",

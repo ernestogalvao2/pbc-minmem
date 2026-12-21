@@ -1,0 +1,471 @@
+{
+  "schema": 2,
+  "generated_with": "build/pbc (v2.0)",
+  "task2_params": {
+    "precision": 0.05,
+    "confidence": 0.99,
+    "threads": 4,
+    "seed": 7,
+    "opt_sampling": true
+  },
+  "task2_table3": [
+    {
+      "circuit": "Sycamore 53q K=20 N_D=24 (s=2028)",
+      "cap": 6,
+      "adaptive_joint": {
+        "cap": 6,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 6,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.473684,
+        "expectation_z": 0.052632,
+        "wall_s": 0.1344
+      },
+      "static_joint": {
+        "cap": 6,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 6,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.473684,
+        "expectation_z": 0.052632,
+        "wall_s": 0.131
+      }
+    },
+    {
+      "circuit": "Sycamore 53q K=20 N_D=24 (s=2028)",
+      "cap": 5,
+      "adaptive_joint": {
+        "cap": 5,
+        "adaptive": true,
+        "used_adaptive": true,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 5,
+        "n_over_cap": 0,
+        "n_compiled": 5,
+        "samples": 2002,
+        "l1_norm": 1.707107,
+        "probability": 0.517054,
+        "expectation_z": -0.034108,
+        "wall_s": 0.2263
+      },
+      "static_joint": {
+        "cap": 5,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 5,
+        "n_over_cap": 0,
+        "n_compiled": 9,
+        "samples": 2734,
+        "l1_norm": 2.0,
+        "probability": 0.502926,
+        "expectation_z": -0.005852,
+        "wall_s": 0.2973
+      }
+    },
+    {
+      "circuit": "Sycamore 53q K=20 N_D=24 (s=2028)",
+      "cap": 4,
+      "adaptive_joint": {
+        "cap": 4,
+        "adaptive": true,
+        "used_adaptive": true,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 4,
+        "n_over_cap": 0,
+        "n_compiled": 35,
+        "samples": 7216,
+        "l1_norm": 3.267767,
+        "probability": 0.529435,
+        "expectation_z": -0.058871,
+        "wall_s": 0.693
+      },
+      "static_joint": {
+        "cap": 4,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 96,
+        "t_red": 37,
+        "reg_base": 6,
+        "live_max": 4,
+        "n_over_cap": 0,
+        "n_compiled": 243,
+        "samples": 21458,
+        "l1_norm": 5.656854,
+        "probability": 0.4942,
+        "expectation_z": 0.011599,
+        "wall_s": 2.1868
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=8 (54q LC)",
+      "cap": 11,
+      "adaptive_joint": {
+        "cap": 11,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 169,
+        "t_red": 169,
+        "reg_base": 11,
+        "live_max": 11,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.301565,
+        "expectation_z": 0.396871,
+        "wall_s": 0.3882
+      },
+      "static_joint": {
+        "cap": 11,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 169,
+        "t_red": 169,
+        "reg_base": 11,
+        "live_max": 11,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.301565,
+        "expectation_z": 0.396871,
+        "wall_s": 0.3852
+      }
+    },
+    {
+      "circuit": "Eagle O17 d=5 (68q LC)",
+      "cap": 9,
+      "adaptive_joint": {
+        "cap": 9,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 200,
+        "t_red": 146,
+        "reg_base": 10,
+        "live_max": 9,
+        "n_over_cap": 0,
+        "n_compiled": 3,
+        "samples": 1383,
+        "l1_norm": 1.414214,
+        "probability": 0.528121,
+        "expectation_z": -0.056241,
+        "wall_s": 0.3509
+      },
+      "static_joint": {
+        "cap": 9,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 200,
+        "t_red": 146,
+        "reg_base": 10,
+        "live_max": 9,
+        "n_over_cap": 0,
+        "n_compiled": 3,
+        "samples": 1383,
+        "l1_norm": 1.414214,
+        "probability": 0.528121,
+        "expectation_z": -0.056241,
+        "wall_s": 0.343
+      }
+    },
+    {
+      "circuit": "Eagle O10 d=5 (37q LC)",
+      "cap": 7,
+      "adaptive_joint": {
+        "cap": 7,
+        "adaptive": true,
+        "used_adaptive": true,
+        "complete": "joint",
+        "t_in": 105,
+        "t_red": 75,
+        "reg_base": 8,
+        "live_max": 7,
+        "n_over_cap": 0,
+        "n_compiled": 41,
+        "samples": 4505,
+        "l1_norm": 2.575825,
+        "probability": 0.483133,
+        "expectation_z": 0.033734,
+        "wall_s": 0.2584
+      },
+      "static_joint": {
+        "cap": 7,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 105,
+        "t_red": 75,
+        "reg_base": 8,
+        "live_max": 7,
+        "n_over_cap": 0,
+        "n_compiled": 243,
+        "samples": 21458,
+        "l1_norm": 5.656854,
+        "probability": 0.524781,
+        "expectation_z": -0.049561,
+        "wall_s": 0.7084
+      },
+      "adaptive_legacy_z": {
+        "cap": 7,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "z",
+        "t_in": 105,
+        "t_red": 75,
+        "reg_base": 8,
+        "live_max": 7,
+        "n_over_cap": 0,
+        "n_compiled": 718,
+        "samples": 42783,
+        "l1_norm": 8.0,
+        "probability": 0.507573,
+        "expectation_z": -0.015146,
+        "wall_s": 1.3927
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=5 (19q LC)",
+      "cap": 5,
+      "adaptive_joint": {
+        "cap": 5,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 44,
+        "t_red": 44,
+        "reg_base": 5,
+        "live_max": 5,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.229018,
+        "expectation_z": 0.541963,
+        "wall_s": 0.0538
+      },
+      "static_joint": {
+        "cap": 5,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 44,
+        "t_red": 44,
+        "reg_base": 5,
+        "live_max": 5,
+        "n_over_cap": 0,
+        "n_compiled": 1,
+        "samples": 703,
+        "l1_norm": 1.0,
+        "probability": 0.229018,
+        "expectation_z": 0.541963,
+        "wall_s": 0.0507
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=5 (19q LC)",
+      "cap": 4,
+      "adaptive_joint": {
+        "cap": 4,
+        "adaptive": true,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 44,
+        "t_red": 44,
+        "reg_base": 5,
+        "live_max": 4,
+        "n_over_cap": 0,
+        "n_compiled": 9,
+        "samples": 2734,
+        "l1_norm": 2.0,
+        "probability": 0.257132,
+        "expectation_z": 0.485735,
+        "wall_s": 0.0697
+      },
+      "static_joint": {
+        "cap": 4,
+        "adaptive": false,
+        "used_adaptive": false,
+        "complete": "joint",
+        "t_in": 44,
+        "t_red": 44,
+        "reg_base": 5,
+        "live_max": 4,
+        "n_over_cap": 0,
+        "n_compiled": 9,
+        "samples": 2734,
+        "l1_norm": 2.0,
+        "probability": 0.257132,
+        "expectation_z": 0.485735,
+        "wall_s": 0.0631
+      }
+    }
+  ],
+  "task1_joint_vs_xyz": [
+    {
+      "circuit": "five_t (3q, 5T, App. B.2)",
+      "input_xyz": {
+        "w_peak": 3,
+        "live_probe": 3,
+        "magic_out": 5,
+        "compile_ms": 0.367
+      },
+      "input_joint": {
+        "w_peak": 2,
+        "live_probe": 2,
+        "magic_out": 5,
+        "compile_ms": 0.293
+      },
+      "reorder_xyz": {
+        "w_peak": 3,
+        "live_probe": 3,
+        "magic_out": 5,
+        "compile_ms": 0.344
+      },
+      "reorder_joint": {
+        "w_peak": 2,
+        "live_probe": 2,
+        "magic_out": 5,
+        "compile_ms": 0.476
+      }
+    },
+    {
+      "circuit": "Eagle O17 d=5 (68q LC)",
+      "input_xyz": {
+        "w_peak": 32,
+        "live_probe": 32,
+        "magic_out": 114,
+        "compile_ms": 295.894
+      },
+      "input_joint": {
+        "w_peak": 24,
+        "live_probe": 24,
+        "magic_out": 114,
+        "compile_ms": 9.934
+      },
+      "reorder_xyz": {
+        "w_peak": 14,
+        "live_probe": 14,
+        "magic_out": 114,
+        "compile_ms": 363.565
+      },
+      "reorder_joint": {
+        "w_peak": 10,
+        "live_probe": 10,
+        "magic_out": 114,
+        "compile_ms": 614.88
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=5 (19q LC)",
+      "input_xyz": {
+        "w_peak": 8,
+        "live_probe": 8,
+        "magic_out": 30,
+        "compile_ms": 9.0
+      },
+      "input_joint": {
+        "w_peak": 7,
+        "live_probe": 7,
+        "magic_out": 30,
+        "compile_ms": 1.296
+      },
+      "reorder_xyz": {
+        "w_peak": 7,
+        "live_probe": 6,
+        "magic_out": 30,
+        "compile_ms": 12.457
+      },
+      "reorder_joint": {
+        "w_peak": 5,
+        "live_probe": 5,
+        "magic_out": 30,
+        "compile_ms": 26.661
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=8 (54q LC)",
+      "input_xyz": {
+        "w_peak": 29,
+        "live_probe": 29,
+        "magic_out": 139,
+        "compile_ms": 378.037
+      },
+      "input_joint": {
+        "w_peak": 24,
+        "live_probe": 24,
+        "magic_out": 139,
+        "compile_ms": 8.187
+      },
+      "reorder_xyz": {
+        "w_peak": 12,
+        "live_probe": 12,
+        "magic_out": 139,
+        "compile_ms": 445.383
+      },
+      "reorder_joint": {
+        "w_peak": 11,
+        "live_probe": 11,
+        "magic_out": 139,
+        "compile_ms": 763.601
+      }
+    },
+    {
+      "circuit": "Sycamore 53q K=20 N_D=24 (s=2028)",
+      "input_xyz": {
+        "w_peak": 16,
+        "live_probe": 16,
+        "magic_out": 47,
+        "compile_ms": 83.108
+      },
+      "input_joint": {
+        "w_peak": 11,
+        "live_probe": 11,
+        "magic_out": 47,
+        "compile_ms": 23.107
+      },
+      "reorder_xyz": {
+        "w_peak": 13,
+        "live_probe": 13,
+        "magic_out": 47,
+        "compile_ms": 94.073
+      },
+      "reorder_joint": {
+        "w_peak": 7,
+        "live_probe": 7,
+        "magic_out": 47,
+        "compile_ms": 119.77
+      }
+    }
+  ]
+}

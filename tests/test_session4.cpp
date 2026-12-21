@@ -390,8 +390,7 @@ int main() {
                              "--json - | grep -q '\"task\":\"task2_batch\"'").c_str()) == 0,
                 "CLI --observables failed");
         // Verify sc-heavyhex preset fix runs cleanly on Ising 8x8 s2 without overflowing 63q
-        const std::string ising8 =
-            "/Users/ernesto/.gemini/antigravity/brain/442aeecc-40db-45f2-89e7-d345f7eb1aec/scratch/s2_bench/ising8x8_s2.qasm";
+        const std::string ising8 = "examples/large/tfim2d_8x8_2.qasm";
         if (std::filesystem::exists(ising8)) {
             require(std::system(("./build/pbc --task1 " + ising8 +
                                  " --reorder --target-arch sc-heavyhex --shots 1 --seed 7 --json - > /dev/null").c_str()) == 0,
