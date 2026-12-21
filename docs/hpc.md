@@ -38,7 +38,7 @@ When exact single-shot simulation exceeds a single workstation's RAM (`W_peak > 
 
 ## Where to place the classical controller
 
-In a live PBC shot the quantum processor retains the state while the classical controller updates a table of Pauli operators and chooses the next gates. A reserved supercomputer node can perform those updates if it can receive each readout and dispatch the next operation within the device's timing budget. Otherwise, run the time-critical decisions on a local controller and use the supercomputer to plan schedules, distribute independent work and combine results. Section 2 (Table 1 and Figure 1) of the [software report](PBC-MinMem.pdf) shows a one-bit example and the three-phase control loop.
+In a live PBC shot the quantum processor retains the state while the classical controller updates a table of Pauli operators and chooses the next gates. A reserved supercomputer node can perform those updates if it can receive each readout and dispatch the next operation within the device's timing budget. Otherwise, run the time-critical decisions on a local controller and use the supercomputer to plan schedules, distribute independent work and combine results. Section 2 (Figures 1 and 3) of the [software report](PBC-MinMem.pdf) shows a one-bit example and the three-phase control loop.
 
 Measure latency from the end of readout to the first dependent gate. Include data transfer in both directions and classical processing. Record the median, high percentiles, maximum and missed deadlines. The number of calls to `measure_release` counts returned bits. Only the dependency structure tells you which delays must add in sequence.
 

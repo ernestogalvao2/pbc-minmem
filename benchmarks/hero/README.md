@@ -23,7 +23,8 @@ This verifies:
 - `bench_option2_pennylane.json`: Controlled single-thread comparison against PennyLane 0.45.1 / Catalyst 0.15.0 `ppm_compilation`.
 - `session3_h3_ensemble.json`: 10-seed ensemble profiles for Google 53q Sycamore OTOC.
 - `session5_synthesis.json`: Continuous-angle RUS vs. Ross–Selinger $k$-$T$ synthesis, $\sqrt{\mathrm{iSWAP}}$, Willow $\varphi$-ablation, and Helios expander scaling.
-- `session6_laptop_sim.json`: Stand-alone exact unbiased Born-rule laptop simulations across all four hardware families (including full-chip 127q Eagle and 156q Heron $d=5$ sampling and 8-angle IBM continuous-$\theta_h$ curves).
+- `session6_laptop_sim.json`: Archived v1.0 stand-alone exact unbiased Born-rule laptop simulations across all four hardware families (including full-chip 127q Eagle and 156q Heron $d=5$ sampling and 8-angle IBM continuous-$\theta_h$ curves).
+- `v2_laptop_sim.json`: Refreshed v2.0 SIMD + default `joint`-completion exact laptop simulations backing Paper 1 Table 4 / Fig. 6 and software paper Table `tab:large` (2m16s total on Apple M4, 0 RUS failures, all `Z62` angles within $0.04\text{--}2.51\sigma$ of exact 19q SV).
 - `e2_hero_task2.json`: Hero-scale Task 2 live-cap hybrid estimation on 53q Sycamore OTOC and 127q IBM Eagle circuits.
 - `e4_fidelity_breakeven.json`: End-to-end hardware fidelity break-even analysis across published device error models (Sycamore, Willow, Eagle, Quantinuum Helios, and $d=17$ FTQC).
 - `e5_bench_clifft.json`: Controlled single-thread head-to-head benchmark against Unitary Foundation's `Clifft 0.15.0`.

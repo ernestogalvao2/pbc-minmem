@@ -17,7 +17,7 @@
 \usepackage{xcolor}
 \usepackage{fancyvrb}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,calc}
+\usetikzlibrary{arrows.meta,positioning,calc,plotmarks}
 
 %% Publication palette matching companion theory paper
 \definecolor{qnavy}{HTML}{14365D}
@@ -82,7 +82,7 @@
 \hypersetup{
   pdftitle={PBC-MinMem: Adaptive Pauli-Based Computation, Hybrid Estimation, and Controller-Latency Profiling},
   pdfauthor={Ernesto F. Galvão},
-  pdfsubject={Software paper and HPC-QPU integration guide (EuroQHPC-I)}
+  pdfsubject={Software paper and classical-quantum integration guide}
 }
 
 \begin{document}
@@ -100,8 +100,8 @@ $^{2}$Instituto de F\'isica, Universidade Federal Fluminense, 24210-346 Niter\'o
 
 \begin{abstract}
 \noindent
-Integrating quantum processing units (QPUs) into high-performance computing (HPC) centers calls for compilation methods that trade scarce live quantum memory for fast classical control.
-\tool{} is a standalone, zero-dependency C++17 compiler, simulator, and controller-profiling suite for adaptive Pauli-based computation (PBC), developed within the EuroQHPC-Integration (EuroQHPC-I) project.
+Tightly coupling quantum processing units (QPUs) with classical compute infrastructure calls for compilation methods that trade scarce live quantum memory for fast classical control.
+\tool{} is a standalone, zero-dependency C++17 compiler, simulator, and controller-profiling suite for adaptive Pauli-based computation (PBC).
 It compiles a fixed Clifford+$T$ (or native $\CS$/$\CCZ$ or continuous-angle) quantum circuit into a narrower \emph{adaptive quantum circuit} whose gate layers are chosen on the fly from mid-circuit measurement outcomes—implementing commuting multi-qubit Pauli measurements on prepared magic states via basis rotations, parity $\CX$ ladders, destructive readout, and qubit reuse—and supports two core workflows: \textbf{Task~1}, exact output sampling with qubit reuse under the live-register envelope $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ for $m$ commuting readouts; and \textbf{Task~2}, hybrid observable estimation via virtualized gates subject to an explicit live magic-qubit cap~$C$.
 We provide a self-contained primer on PBC, an overview of the public PBC software ecosystem, a practical guide to both tasks (including dummy-outcome structural probing for circuits beyond dense simulation width), and controlled single-thread benchmarks on Apple~M4 comparing \tool{} against public Python PBC packages (\code{CompHybPBC} and \code{PACTS}), all three C++ Qiskit Aer simulators (\code{statevector}, \code{extended\_stabilizer}, and \code{matrix\_product\_state}), Unitary Foundation's C++ active-width near-Clifford simulator (\code{Clifft~0.15.0}), and Xanadu's PennyLane/Catalyst MLIR \code{ppm\_compilation} pass.
 \tool{} achieves $108\times$ to $>6{,}000\times$ speedups over \code{CompHybPBC} and $4.6\times$ to $9.4\times$ over \code{PACTS} on small Clifford+$T$ circuits, while its sweep reordering yields a $>1{,}300\times$ internal speedup on a $24$-qubit Ising chain.
@@ -117,20 +117,20 @@ This manual is distributed alongside the companion theory manuscript (\code{docs
 \vspace{0.5em}
 
 %% ============================================================================
-\section{Introduction and the EuroQHPC-I Context}\label{sec:intro}
+\section{Introduction}\label{sec:intro}
 %% ============================================================================
 
-Supercomputing centers across Europe are actively integrating quantum processing units alongside classical compute partitions—for example, coupling the MareNostrum~Ona quantum partition with the MareNostrum~5 supercomputer within the EuroQHPC-Integration (EuroQHPC-I) initiative.
-A central practical obstacle in these hybrid environments is \emph{quantum register scarcity}: near-term and early fault-tolerant QPUs offer far fewer simultaneous high-fidelity qubits than the width~$n$ or non-Clifford gate count~$t$ of textbook quantum algorithms, whereas the co-located classical supercomputer provides abundant, microsecond-scale linear-algebra throughput.
+High-performance computing (HPC) centers worldwide are actively integrating quantum processing units alongside classical compute resources across numerous national and international initiatives~\cite{hpc}.
+A central practical obstacle in these coupled environments is \emph{quantum register scarcity}: the \emph{circuit width}---the number~$n$ of simultaneously active qubits required to execute a quantum circuit~\cite{nc,decross}---and the non-Clifford gate count~$t$ of textbook quantum algorithms routinely exceed the simultaneous high-fidelity qubit capacity of near-term and early fault-tolerant QPUs, whereas co-located classical processors provide abundant, microsecond-scale linear-algebra throughput.
 
 \emph{Pauli-based computation} (PBC)~\cite{bss,pg} turns this asymmetry into an advantage.
 Rather than executing a static unitary gate circuit on $n$ data qubits, PBC compiles the computation into a narrower \emph{adaptive quantum circuit} whose subsequent gate layers are chosen on the fly from mid-circuit measurement outcomes: a classical controller tracks all Clifford operations in a compact binary tableau and instructs the QPU to execute each commuting multi-qubit Pauli measurement on prepared magic states via single-qubit basis rotations, a parity $\CX$ ladder, destructive readout, and immediate qubit reset and reuse.
 In the original PBC formulation~\cite{bss,pg}, all $t$ magic qubits were treated as simultaneously live, causing memory to grow with non-Clifford gate consumption rather than circuit width.
-Recent theoretical advances~\cite{paper} show that measuring conserved output parities early, commuting compatible rotations, and reusing released magic qubits shrinks the peak live magic register for $n$-qubit Clifford+$T$ sampling with $m$ commuting readouts to at most $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$—and often to just $3\text{--}5$ qubits on $100$-qubit local circuits—while hybrid estimation under a live-qubit cap~$C$ replaces only the specific gates that exceed hardware capacity.
+Recent theoretical advances~\cite{paper} show that measuring conserved output parities early, commuting compatible rotations, and reusing released magic qubits shrinks the peak live magic register for $n$-qubit Clifford+$T$ sampling with $m$ commuting readouts to at most $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$—and often to just $3\text{--}5$ qubits on $100$-qubit local circuits—and when available quantum memory is narrower still, selected non-Clifford gates can be simulated classically via signed Clifford mixtures—a technique known as \emph{hybrid quantum--classical estimation}~\cite{pg,pwb}—trading extra circuit repetitions for an explicit cap~$C$ on simultaneous live qubits.
 
 \tool{} turns these results into a practical, self-contained C++17 software package designed for three audiences:
 \begin{enumerate}[leftmargin=*]
-  \item \textbf{HPC system engineers and QPU hardware developers} evaluating whether adaptive PBC fits a given platform's mid-circuit readout, reset, communication, and coherence ($T_2$) budgets.
+  \item \textbf{System engineers and QPU hardware developers} evaluating whether adaptive PBC fits a given physical quantum computing platform's mid-circuit readout, reset, communication, and coherence ($T_2$) budgets.
   \item \textbf{Quantum algorithm researchers} who read the companion theory paper~\cite{paper} (bundled as \code{docs/PBC-paper1.pdf}) and want to compile, inspect, sample, or estimate observables on their own OpenQASM~2 circuits.
   \item \textbf{Existing users of \code{CompHybPBC}~\cite{pg,comphyb} and \code{PACTS}~\cite{pacts}} seeking high-throughput C++17 execution, native $\CS$/$\CCZ$ magic-block support, live-memory-capped hybrid estimation, and hardware-facing profiling.
 \end{enumerate}
@@ -154,22 +154,45 @@ Non-Clifford gates cannot be absorbed this way; instead, each $T$ gate is implem
 Prepare one auxiliary qubit in the magic state $\ket{T} = T\ket{+} = (\ket{0} + e^{i\pi/4}\ket{1})/\sqrt{2}$, apply $\CX$ from the data wire to the magic wire, and measure the magic wire in the $Z$ basis.
 If the classical outcome is $b=0$, the data state is $T\ket{\psi}$; if $b=1$, it is $T^\dagger\ket{\psi}$, which is corrected to $T\ket{\psi}$ by applying $S$ (since $ST^\dagger = T$).
 Crucially, the controller does not need to apply $S$ physically: it absorbs $S$ into the classical Pauli tableau, transforming any subsequent Pauli measurement on that wire (for instance, mapping $X \mapsto S^\dagger X S = -Y$).
-Table~\ref{tab:onebit} summarizes this single-bit feedback step.
+Figure~\ref{fig:tinj} illustrates this magic-state injection gadget and the resulting single-bit classical frame update.
 
-\begin{table}[htb]
+\begin{figure}[htb]
 \centering
-\caption{\textbf{Origin of adaptivity in PBC.} Injecting one $T$ gate via a magic state $\ket{T}=T\ket{+}$ leaves the data qubit in $T\ket{\psi}$ or $T^\dagger\ket{\psi}$ depending on the returned bit~$b$. To measure $X$ after the $T$ gate, the classical controller selects either $X$ or $-Y$ on the fly.}\label{tab:onebit}
-\smallskip
-\small
-\begin{tabularx}{\linewidth}{@{}c l L@{}}
-\toprule
-\textbf{Returned bit $b$} & \textbf{Post-injection state} & \textbf{Classical controller action for a subsequent $X$ readout}\\
-\midrule
-$0$ & $T\ket{\psi}$ & Measure $+X$ (apply $H$, then $Z$ readout).\\
-$1$ & $T^\dagger\ket{\psi} = S^\dagger T\ket{\psi}$ & Absorb $S$ into the frame: measure $-Y$ (apply $S$ then $H$, then $Z$ readout; flip sign classically).\\
-\bottomrule
-\end{tabularx}
-\end{table}
+\begin{tikzpicture}[font=\sffamily\footnotesize,>=Stealth]
+  %% Panel (a): Injection circuit
+  \node[anchor=west,text=qnavy,font=\small\bfseries] at (0,1.88) {(a) $T$-state injection gadget};
+  \draw[qslate,thick] (0.9,0.75) -- (5.55,0.75);
+  \draw[qslate,thick] (0.9,-0.45) -- (4.05,-0.45);
+  \node[anchor=east,font=\small] at (0.85,0.75) {$\ket{\psi}$};
+  \node[anchor=east,font=\small,text=qteal] at (0.85,-0.45) {$\ket{T}$};
+  \node[anchor=west,font=\small,text=qnavy] at (5.60,0.75) {$T\ket{\psi}$};
+
+  %% CNOT
+  \fill[qnavy] (2.15,0.75) circle (2.2pt);
+  \draw[qnavy,thick] (2.15,0.75) -- (2.15,-0.45);
+  \draw[qnavy,thick,fill=white] (2.15,-0.45) circle (6.5pt);
+  \draw[qnavy,thick] (2.15,-0.62) -- (2.15,-0.28) (1.98,-0.45) -- (2.32,-0.45);
+
+  %% Z measurement
+  \node[draw=qnavy,fill=qbg,thick,minimum width=8.5mm,minimum height=6.5mm,inner sep=1pt] (mz) at (3.45,-0.45) {$M_Z$};
+  \draw[qamber,thick,dashed] (4.05,-0.45) -- (4.45,-0.45);
+  \draw[qamber,thick,dashed,->] (4.45,-0.45) -- (4.45,0.40);
+  \node[anchor=west,text=qamber,font=\scriptsize\bfseries] at (4.52,-0.45) {$b\in\{0,1\}$};
+
+  %% Conditional S^b box (dashed to indicate virtual/frame-absorbed)
+  \node[draw=qteal,fill=qteal!8,thick,dashed,rounded corners=2pt,minimum width=9mm,minimum height=7mm] (sb) at (4.45,0.75) {$S^b$};
+  \node[anchor=south,text=qslate,font=\scriptsize] at (4.45,1.16) {frame-absorbed};
+
+  %% Panel (b): Branch update for subsequent X readout
+  \node[anchor=west,text=qnavy,font=\small\bfseries] at (6.80,1.88) {(b) Subsequent $X$ readout by outcome $b$};
+  \node[draw=qborder,fill=qbg,rounded corners=3pt,text width=7.95cm,align=left,inner sep=6pt] (b0) at (10.90,0.88)
+    {\textbf{\color{qnavy}$b=0$:}\enspace state $T\ket{\psi}$ $\longrightarrow$ measure $+X$ ($H$, then $M_Z$)};
+  \node[draw=qborder,fill=qamber!7,rounded corners=3pt,text width=7.95cm,align=left,inner sep=6pt] (b1) at (10.90,-0.22)
+    {\textbf{\color{qamber}$b=1$:}\enspace state $T^\dagger\ket{\psi}=S^\dagger T\ket{\psi}$ $\longrightarrow$ absorb $S$ in frame;\\
+     \phantom{\textbf{$b=1$:}\enspace} measure $-Y$ ($S$, $H$, $M_Z$; flip sign classically)};
+\end{tikzpicture}
+\caption{\textbf{Magic-state injection and origin of adaptivity in PBC.} (a) Consuming $\ket{T}=T\ket{+}$ applies $T$ when $b=0$ or $T^\dagger$ when $b=1$; the conditional $S^b$ correction is tracked in the classical Pauli frame rather than applied physically. (b) For a subsequent $X$ readout, the controller dynamically selects either $+X$ or $-Y$ ($S^\dagger X S = -Y$).}\label{fig:tinj}
+\end{figure}
 
 Eliminating the known input stabilizer state $\ket{0}^{\otimes n}$ reduces the entire circuit to at most $t$ independent commuting Pauli measurements acting solely on the magic register~\cite{bss,pg}.
 Importantly, this compiled program is itself executed on hardware as a dynamic quantum circuit: each measurement of a Pauli product $Q$ on $w$ live magic wires is realized on the fly by applying single-qubit basis rotations ($H$ on $X$ positions, $S$ then $H$ on $Y$ positions), fanning parity into one chosen \emph{pivot} wire via $w-1$ $\CX$ gates, reading the pivot in the $Z$ basis, and immediately \emph{retiring} that wire for reset and reuse~\cite{weight,paper}.
@@ -187,10 +210,75 @@ Let $L_k$ denote the number of live magic qubits retained after $k$ arrivals.
 Under forward compilation alone, the register stays bounded by $n+1$ (at most $n$ independent surviving data stabilizers plus one incoming magic qubit)~\cite{pacts,paper}.
 Looking ahead to the final readout operators unlocks a second mechanism: whenever a product of output observables commutes with all remaining non-Clifford gates, that parity is already conserved and can be measured \emph{immediately}, releasing a magic qubit early without altering the output distribution.
 
-Consider the four-spin transverse-field Ising example shared with the companion theory paper~\cite{paper} (\code{examples/paper/chain\_layers.qasm} and \code{chain\_sweep.qasm}): four $\pi/4$ rotations about $X_i$ followed by three nearest-neighbor $\pi/4$ rotations about $Z_i Z_{i+1}$ and $X$-basis readouts ($n=4, t=7$).
+Consider the four-spin transverse-field Ising example shared with the companion theory paper~\cite{paper} (Figure~\ref{fig:chain-primer}; \code{examples/paper/chain\_layers.qasm} and \code{chain\_sweep.qasm}): four $\pi/4$ rotations about $X_i$ followed by three nearest-neighbor $\pi/4$ rotations about $Z_i Z_{i+1}$ and $X$-basis readouts ($n=4, t=7$).
 In layered order without early readouts, the retained register reaches $4$ qubits (peak $5$ including the incoming state).
 Enabling early output-parity readouts (\flag{two-sided}) detects that $X_0 X_1 X_2 X_3$ commutes with all bonds and measures parities as soon as their incident bonds finish, lowering the peak to $4$.
 Sweeping along the chain (\flag{reorder}) schedules bond $Z_0 Z_1$ ahead of rotations on spins $2$ and $3$, releasing spin~$0$ earlier and cutting the peak to~$3$ live magic qubits while consuming the exact same $7$ magic states.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[font=\sffamily\footnotesize]
+  %% Panel (a): Compact circuit schematic (adapted from Paper 1 Fig. 1)
+  \node[anchor=west,text=qnavy,font=\small\bfseries] at (0,1.12) {(a) Four-spin Ising circuit ($n=4, t=7$)};
+  \begin{scope}[x=0.82cm,y=0.62cm,
+    gate/.style={draw=qnavy,fill=white,minimum size=3.8mm,inner sep=.4pt,font=\scriptsize},
+    magic/.style={gate,draw=qteal,text=qteal,fill=qteal!9,font=\scriptsize\bfseries}]
+    \foreach \x/\bn/\bl/\br in {3.9/a/1/2, 5.7/b/2/3, 7.5/c/3/4}{
+      \fill[qbg,rounded corners=2pt] (\x-0.78,0.52) rectangle (\x+0.78,-3.52);
+      \node[text=qnavy,font=\scriptsize] at (\x,0.88) {$\bn{=}Z_{\bl}Z_{\br}$};
+    }
+    \foreach \i in {1,...,4}{
+      \pgfmathsetmacro{\yy}{1-\i}
+      \node[text=qnavy,anchor=east,font=\scriptsize] at (0.35,\yy) {$q_\i$};
+      \node[font=\scriptsize] at (0.75,\yy) {$\ket0$};
+      \draw[qslate] (1.05,\yy) -- (9.35,\yy);
+      \node[gate] at (1.55,\yy) {$H$};
+      \node[magic] at (2.15,\yy) {$T$};
+      \node[gate] at (2.75,\yy) {$H$};
+      \node[gate] at (8.75,\yy) {$H$};
+      \node[gate,fill=qbg,minimum width=5.6mm] at (9.45,\yy) {$M_Z$};
+    }
+    \foreach \x/\i in {3.9/1, 5.7/2, 7.5/3}{
+      \pgfmathsetmacro{\yup}{1-\i}
+      \pgfmathsetmacro{\ydn}{-\i}
+      \node[magic] at (\x,\ydn) {$T$};
+      \foreach \dx in {-0.48,0.48}{
+        \draw[qnavy,thick] (\x+\dx,\yup) -- (\x+\dx,\ydn);
+        \fill[qnavy] (\x+\dx,\yup) circle (1.5pt);
+        \draw[qnavy,thick,fill=white] (\x+\dx,\ydn) circle (3.4pt);
+        \draw[qnavy] (\x+\dx-.12,\ydn)--(\x+\dx+.12,\ydn)
+                     (\x+\dx,\ydn-.12)--(\x+\dx,\ydn+.12);
+      }
+    }
+  \end{scope}
+
+  %% Panel (b): Retained magic-qubit profiles
+  \node[anchor=west,text=qnavy,font=\small\bfseries] at (8.55,1.12) {(b) Retained qubits (peak = max + 1)};
+  \begin{scope}[shift={(9.15,-2.02)},x=0.68cm,y=0.55cm]
+    \foreach \i in {0,...,7}{
+      \draw[qborder!65] (\i,0) -- (\i,4.15);
+      \node[below,font=\scriptsize,color=qslate] at (\i,-0.06) {\i};
+    }
+    \foreach \i in {0,...,4}{
+      \draw[qborder] (0,\i) -- (7,\i);
+      \node[left,font=\scriptsize,color=qslate] at (-0.06,\i) {\i};
+    }
+    \node[rotate=90,font=\scriptsize,color=qslate] at (-0.82,2) {Retained};
+    \node[font=\scriptsize,color=qslate] at (3.5,-0.92) {Rotations completed};
+    \draw[qslate,dashed,thick] plot[mark=square*,mark size=1.7pt] coordinates
+      {(0,0)(1,1)(2,2)(3,3)(4,4)(5,4)(6,4)(7,0)};
+    \draw[qamber,line width=0.95pt] plot[mark=triangle*,mark size=2.2pt] coordinates
+      {(0,0)(1,1)(2,2)(3,3)(4,3)(5,2)(6,1)(7,0)};
+    \draw[qteal,line width=1.25pt] plot[mark=*,mark size=1.7pt] coordinates
+      {(0,0)(1,1)(2,2)(3,1)(4,2)(5,1)(6,1)(7,0)};
+    %% Clean non-overlapping inline legend above plot
+    \node[anchor=west,font=\scriptsize,text=qslate] at (-0.55,4.68) {$\blacksquare$ Fwd (5)};
+    \node[anchor=west,font=\scriptsize,text=qamber] at (2.15,4.68) {$\blacktriangle$ Early (4)};
+    \node[anchor=west,font=\scriptsize,text=qteal] at (4.95,4.68) {$\bullet$ Sweep (3)};
+  \end{scope}
+\end{tikzpicture}
+\caption{\textbf{Four-spin transverse-field Ising example (adapted from Fig.~1 of~\cite{paper}).} (a) Single-site $X_i$ rotations ($1,\dots,4$) followed by bond rotations $a,b,c$ and $X$ readouts. (b) Retained magic qubits after each arrival: forward layered order ($1234abc$, peak~$5$), early output-parity readouts ($1234abc$, peak~$4$), and sweep reordering ($12a3b4c$, peak~$3$). All three schedules consume $7$ magic states.}\label{fig:chain-primer}
+\end{figure}
 For any $n$-qubit Clifford+$T$ circuit with $t>0$ unmerged single-qubit injections and $m$ commuting readouts, two-sided scheduling with optimal completion (\flag{complete-readouts joint}) guarantees~\cite{paper}
 \begin{equation}\label{eq:bound}
 W_{\mathrm{peak}} \;=\; 1 + \max_{0\le k < t} L_k \;\le\; \min\bigl\{n+1,\; \lfloor t/2\rfloor + 1,\; \lfloor(t+m)/3\rfloor + 1\bigr\},
@@ -198,9 +286,9 @@ W_{\mathrm{peak}} \;=\; 1 + \max_{0\le k < t} L_k \;\le\; \min\bigl\{n+1,\; \lfl
 dropping the single-readout ($m=1$) worst-case slope from $t/2$ to $t/3$.
 Native two-qubit $\CS$ and three-qubit $\CCZ$ magic states follow the same accounting, except an arriving block of size $b \in \{1,2,3\}$ occupies $L_{j-1} + b$ live slots upon preparation (giving $\lfloor(g+m)/3\rfloor+b_{\max}$ for total resource qubits $g$ and largest block $b_{\max}$).
 
-\subsection{Three timing phases of an HPC--QPU PBC workflow}
+\subsection{Three timing phases of a coupled classical--quantum PBC workflow}
 
-For HPC and QPU architects, the single most important operational distinction in PBC is \emph{when} classical computation occurs relative to quantum coherence (Figure~\ref{fig:loop}).
+For system architects, the single most important operational distinction in PBC is \emph{when} classical computation occurs relative to quantum coherence (Figure~\ref{fig:loop}).
 
 \begin{figure}[htb]
 \centering
@@ -209,7 +297,7 @@ For HPC and QPU architects, the single most important operational distinction in
     {\bfseries\color{qnavy}Phase 1: Offline}\\[5pt]
     Parse OpenQASM, free-group closure, reorder gates, plan cap-$C$ tree.\\[6pt]
     {\scriptsize\color{qteal}\emph{Zero qubits allocated}}\\
-    {\scriptsize\color{qslate}(ms--s on HPC node)}%
+    {\scriptsize\color{qslate}(ms--s on classical host)}%
   };
   \node[fill=white,draw=qteal,very thick,rounded corners=4pt,minimum width=7.5cm,minimum height=4.15cm] (livebox) at (6.0,0) {};
   \node[anchor=north,font=\sffamily\scriptsize\bfseries,color=qteal] at ([yshift=-6pt]livebox.north) {Phase 2: In-Shot Real-Time Loop (Coherence-Critical)};
@@ -239,7 +327,7 @@ For HPC and QPU architects, the single most important operational distinction in
   \draw[->,thick,qnavy] (off.east) -- (livebox.west);
   \draw[->,thick,qslate] (livebox.east) -- (post.west);
 \end{tikzpicture}
-\caption{\textbf{Three execution phases of adaptive PBC in an HPC--QPU center.} Only Phase~2 (the inner controller--QPU feedback loop) occurs while magic qubits are live and subject to decoherence. Offline compilation (Phase~1) and output reconstruction/aggregation (Phase~3) impose zero coherence pressure and parallelize cleanly across HPC nodes.}\label{fig:loop}
+\caption{\textbf{Three execution phases of adaptive PBC in a coupled classical--quantum workflow.} Only Phase~2 (the inner controller--QPU feedback loop) occurs while magic qubits are live and subject to decoherence. Offline compilation (Phase~1) and output reconstruction/aggregation (Phase~3) impose zero coherence pressure and parallelize cleanly across classical workers.}\label{fig:loop}
 \end{figure}
 
 \subsection{Public software ecosystem for Pauli-based computation}\label{sec:ecosystem}
@@ -655,47 +743,46 @@ Mixed $\CS+\CCZ$ ($T$-synth) & 2 & 33,910 (243) & 21,458 (243) & \textbf{7,871 (
 \end{tabular}
 \end{table}
 
-\subsection{Large-scale structured sampling and dummy-outcome probes}\label{sec:large}
+\subsection{Published hardware workloads, v2.0 SIMD scaling, and structured probes}\label{sec:large}
 
-Table~\ref{tab:large} reports full-output sampling on seven $64$- to $100$-qubit workloads matching Table~1 of the companion theory paper~\cite{paper} ($1{,}000$ exact shots, median of seeds 7, 17, 37, 1 thread), together with two wide $4$-step 2D Ising grids evaluated via \flag{dummy} ($100$ probe shots).
-All seven exact workloads complete $1{,}000$ full-output shots in $0.12\text{--}0.81\;\mathrm{s}$ on a single CPU core, with offline compilation accounting for $26\%\text{--}46\%$ of total wall time.
-Comparing the two-step $100$-spin chain ($W_{\mathrm{peak}}=3$) with the two-step $8\times 8$ grid ($W_{\mathrm{peak}}=10$) illustrates the decisive role of interaction geometry: a sweep across a 1D chain cuts only one bond at a time, whereas a cut across a 2D lattice crosses $O(\sqrt{n})$ bonds.
-At four steps on an $8\times 8$ or $10\times 10$ grid, the live width reaches $26$ and $32$ qubits, respectively; \flag{dummy} reports both resource profiles in under $0.8\;\mathrm{s}$ without dense amplitude allocation.
+Mirroring Section~6 of~\cite{paper}, Table~\ref{tab:large} prioritizes large published hardware demonstrations—Google 53-qubit Sycamore OTOCs~\cite{Mi2021}, IBM 127-qubit Eagle and 156-qubit Heron kicked-Ising circuits~\cite{Kim2023} (at $\theta_h=\pi/4$ and continuous $\theta_h$ via native RUS), and Harvard--QuEra 48-logical-qubit hypercube IQP~\cite{Bluvstein2024,Hangleiter2025}—followed by representative $64$- to $100$-qubit structured lattices and wide \flag{dummy} structural probes ($W_{\mathrm{peak}}=26, 32$; the full seven-row structured table appears in Table~1 of~\cite{paper}).
+Across the published circuits, live width drops by $1.8\times$--$12.7\times$ while enabling exact unbiased laptop sampling whenever $W_{\mathrm{peak}}\le 24$.
 
 \paragraph{Version~2.0 CPU kernel speedups and multi-core scaling.}
-Tables~\ref{tab:lineage}--\ref{tab:large} record the archived v1.0 baseline used for controlled cross-tool comparisons.
-Version~2.0 keeps the identical exact algorithm and adds auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or portable C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries), and dynamic atomic work-stealing across threads (\code{results/v2-curation-bench.json}, fresh AC-power runs, seed~7):
+While Tables~\ref{tab:lineage}--\ref{tab:hybrid} record the archived v1.0 baseline used for controlled cross-tool comparisons, Version~2.0 preserves the identical exact algorithm while adding auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or portable C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries), and dynamic atomic work-stealing across threads (\code{results/v2-curation-bench.json}, fresh AC-power runs, seed~7):
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{IBM Eagle full $d=5$ ($127$q, $W=23$, $1$ shot):} simulation time drops from $6.79\text{--}7.39\;\mathrm{s}$ (v1.0) to \textbf{$1.19\;\mathrm{s}$} on $1$ thread ($5.8\times$--$6.2\times$ faster; $0.90\;\mathrm{s}$ on $4$ threads).
   \item \textbf{Harvard hIQP ($48$q, $W=20$, $1{,}000$ shots):} total wall time drops from $24.3\text{--}25.3\;\mathrm{s}$ (v1.0) to \textbf{$14.39\;\mathrm{s}$} on $1$ thread and \textbf{$9.81\;\mathrm{s}$} on $4$ threads ($100$ shots: $1.67 \to 0.93\;\mathrm{s}$ shot time at $8$ threads).
   \item \textbf{Sycamore $K=18, N_D=40$ ($152$-$T$ instance, \code{joint}, $W=14$, $1{,}000$ shots):} shot wall time scales \textbf{$5.26\times$} from $400.8\;\mathrm{ms}$ ($1$T) $\to 107.1\;\mathrm{ms}$ ($4$T) $\to 76.2\;\mathrm{ms}$ ($8$T).
   \item \textbf{Ising-1D $100$q $3$-step ($W=4$):} $1{,}000$-shot simulation scales \textbf{$4.69\times$} ($443.5 \to 126.6 \to 94.5\;\mathrm{ms}$ at $1/4/8$T), and $10{,}000$-shot simulation drops from $5.21 \to 1.90\;\mathrm{s}$ (v1.0) to \textbf{$4.39 \to 1.71 \to 1.33\;\mathrm{s}$} ($3.31\times$ at $8$T).
 \end{itemize}
-Because HPC nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) still gives full linear shot throughput on large clusters.
+Because dedicated compute nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) still gives linear shot throughput at scale.
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Large-scale Task~1 sampling ($1{,}000$ exact shots, 1 thread) and \flag{dummy} structural probes ($100$ shots) on Apple~M4 (AC power).} All seven exact rows match Table~1 of~\cite{paper}. Offline compile time includes \flag{reorder} beam search and MBQC pattern/prefix construction.}\label{tab:large}
+\caption{\textbf{Published hardware workloads (top) and representative structured lattices / \flag{dummy} probes (bottom) on Apple~M4 (AC power).} Top rows summarize exact compiled peaks and stand-alone exact sampling runs from Tables~2 and~4 of~\cite{paper} (Sycamore shows $10$-seed medians; Eagle/Heron show $d=5$); bottom rows summarize Table~1 of~\cite{paper} ($1{,}000$ exact shots, 1 thread) and $100$-shot \flag{dummy} probes.}\label{tab:large}
 \smallskip
-\scriptsize\setlength{\tabcolsep}{4.0pt}
-\begin{tabular}{@{}l r r r r r r r@{}}
+\scriptsize\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{@{}l r r r r r r@{}}
 \toprule
-\textbf{Circuit} & $n$ & \textbf{Magic in} & \textbf{Consumed} & $W_{\mathrm{peak}}$ & \textbf{Compile (ms)} & \textbf{Exact 1k (ms)} & \textbf{Dummy 100 (ms)}\\
+\textbf{Circuit} & $n$ & \textbf{Magic in} & \textbf{Consumed} & $W_{\mathrm{peak}}$ & \textbf{Exact run} & \textbf{Notes}\\
 \midrule
-Ising chain, 2 steps & 100 & 398 & 299 & 3 & 225.9 & 459.9 & 253.6\\
-Ising chain, 3 steps & 100 & 597 & 498 & 4 & 369.6 & 806.0 & 376.7\\
-Ising $8\times 8$ grid, 2 steps & 64 & 352 & 240 & 10 & 137.9 & 521.7 & 156.2\\
-Heisenberg chain, 1 step & 80 & 237 & 120 & 3 & 119.0 & 287.7 & 132.1\\
-QAOA ring, 1 layer & 100 & 200 & 200 & 4 & 137.7 & 435.1 & 163.8\\
-Random Clifford+$T$ chain & 64 & 136 & 76 & 5 & 31.8 & 118.9 & 43.4\\
-Native $\CS+\CCZ$ chain & 64 & 312 & 312 & 5 & 153.6 & 391.0 & 166.1\\
+Sycamore OTOC ($K{=}20, N_D{=}24$) & 53 & 96 & 43 & \textbf{13} & \textbf{$4.55\;\mathrm{s}$} (100k sh)$^\ddagger$ & $4.1\times$ width, $2.4\times$ $\CX$\\
+Sycamore OTOC ($K{=}18, N_D{=}40$) & 53 & 160 & --- & \textbf{15} & \textbf{$6.64\;\mathrm{s}$} (100k sh)$^\ddagger$ & $3.5\times$ width ($\le 32$\,KB SV)\\
+IBM Eagle $O_{17}$ ($d{=}5$, $\pi/4$) & 127 & 200 & 158 & \textbf{12} & \textbf{$1.02\;\mathrm{s}$} (1k sh, 1T) & $10$ in Task~2 / RUS\\
+IBM Eagle full ($d{=}5$, $\pi/4$) & 127 & 635 & 635 & \textbf{23} & \textbf{$14.8\;\mathrm{s}$} (16 sh, 4T) & $5.5\times$ width ($0.92$\,s/sh)\\
+IBM Heron full ($d{=}5$, $\pi/4$) & 156 & 780 & 780 & \textbf{24} & \textbf{$21.0\;\mathrm{s}$} (8 sh, 4T) & $6.5\times$ width ($2.63$\,s/sh)\\
+Harvard hIQP ($48$q, native $\CCZ$) & 48 & 144 & 144 & \textbf{27} & \textbf{$7.06\;\mathrm{s}$} (4T, $W{=}20$)$^\ast$ & $44\;\mathrm{ms}$ compile (native)\\
 \midrule
-Ising $8\times 8$ grid, 4 steps & 64 & 704 & 592 & 26 & 328.6 & ---$^\dagger$ & 408.9\\
-Ising $10\times 10$ grid, 4 steps & 100 & 1,120 & 940 & 32 & 558.7 & ---$^\dagger$ & 779.5\\
+Ising chain, 3 steps & 100 & 597 & 498 & 4 & $806.0\;\mathrm{ms}$ (1k sh) & $369.6\;\mathrm{ms}$ comp.; 1D\\
+Ising $8\times 8$ grid, 2 steps & 64 & 352 & 240 & 10 & $521.7\;\mathrm{ms}$ (1k sh) & $137.9\;\mathrm{ms}$ comp.; 2D\\
+Native $\CS+\CCZ$ chain & 64 & 312 & 312 & 5 & $391.0\;\mathrm{ms}$ (1k sh) & $153.6\;\mathrm{ms}$ comp.\\
+Ising $8\times 8$ grid, 4 steps & 64 & 704 & 592 & 26 & ---$^\dagger$ & $408.9\;\mathrm{ms}$ \flag{dummy}\\
+Ising $10\times 10$ grid, 4 steps & 100 & 1,120 & 940 & 32 & ---$^\dagger$ & $779.5\;\mathrm{ms}$ \flag{dummy}\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
-{\scriptsize $^\dagger$Width $26$ sits at the dense CPU simulator ceiling ($\sim 1\;\mathrm{GB}$/shot); width $32$ exceeds it. Both are probed cleanly via \flag{dummy} (and $W=26$ is latency-profiled via \flag{null-backend} in Table~\ref{tab:latency}).}
+{\scriptsize $^\ddagger$v2.0 exact runs (\code{results/v2\_laptop\_sim.json}) use default \code{joint} completion, lowering representative-seed widths to $W=7$ ($K{=}20, N_D{=}24$, $2\;\mathrm{KB}$ SV) and $W=11$ ($K{=}18, N_D{=}40$, $32\;\mathrm{KB}$ SV); $W_{\mathrm{peak}}$ lists the $10$-seed \code{xyz} medians from Table~2 of~\cite{paper}. $^\ast$Hangleiter \emph{et al.} in-block $\CX$ variant~\cite{Hangleiter2025} ($W_{\mathrm{peak}}=20$, $1{,}000$ exact shots, v2.0 4 threads; Bluvstein native $\CCZ$ variant peaks at $W_{\mathrm{peak}}=27$). $^\dagger$Width $26$ sits at the dense CPU simulator ceiling ($\sim 1\;\mathrm{GB}$/shot); width $32$ exceeds it. Both are probed cleanly via \flag{dummy} (and $W=26$ is latency-profiled via \flag{null-backend} in Table~\ref{tab:latency}).}
 \end{flushleft}
 \end{table}
 
@@ -716,7 +803,7 @@ When paired with \code{NullBackend} (\flag{null-backend}), all $O(2^L)$ statevec
   \item \textbf{Post-shot classical reconstruction (\code{post\_shot\_ctrl\_us}):} Output assembly after the final qubit release (zero coherence pressure).
 \end{enumerate}
 A planted-sleep unit test (\code{tests/test\_latency\_and\_pivot.cpp}) injects a $2\;\mathrm{ms}$ delay inside every mock \code{measure\_release} call and verifies that the sleep is captured solely in \code{backend\_sim\_ms} and excluded from \code{inter\_step\_ctrl\_us}.
-As shown in Section~3.1 and Appendix~B.1 of~\cite{paper}, maintaining the incremental Clifford tableau on the $n$ data qubits and at most $W$ live magic qubits gives $O((n+W)^2)$ bit operations per online inter-step update—independent of total circuit length~$t$—matching the sub-$4\,\mu\mathrm{s}$ measured medians below.
+As shown in Section~3.1 and Appendix~B.1 of~\cite{paper}, maintaining an incremental Clifford tableau on the $n$ data qubits and at most $W$ live magic qubits gives $O((n+W)^2)$ bit operations per online inter-step update—independent of total circuit length~$t$; in \tool{}, the bit-packed incremental controller achieves the sub-$4\,\mu\mathrm{s}$ measured medians below.
 
 \subsection{Keeping qubits young: Little's Law and oldest-first pivot retirement}\label{sec:lifetime}
 
@@ -1007,7 +1094,7 @@ In the archived $12$-qubit ($3\times 4$) Sycamore OTOC patch under identical Hel
 \FloatBarrier
 \newpage
 %% ============================================================================
-\section{Integrating \tool{} into an HPC--QPU Stack}\label{sec:hpc}
+\section{Integrating \tool{} into a Classical--Quantum Stack}\label{sec:hpc}
 %% ============================================================================
 
 \subsection{The \code{LiveBackend} contract and opt-in HPC plug-ins}
@@ -1041,11 +1128,11 @@ Before connecting to hardware, developers can inspect the exact dynamic instruct
 Because the core \code{pbc} binary stays strictly exact and zero-dependency, three optional \code{LiveBackend} simulation plug-ins live separately under \code{backends/}:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{\code{backends/mpi/} (exact distributed CPU):} splits the $2^W$-amplitude live register across $P=2^r$ MPI ranks via non-blocking slice exchanges and single-scalar \code{MPI\_Allreduce} readouts (\code{make pbc-mpi \&\& make test\_mpi\_backend}, verified exact on $2$ and $4$ ranks).
-  \item \textbf{\code{backends/gpu/} (exact CUDA GPU):} targets single- and multi-GPU HPC partitions (e.g., H100/A100 nodes on MareNostrum~5; header syntax verified via \code{make check-gpu-headers}).
+  \item \textbf{\code{backends/gpu/} (exact CUDA GPU):} targets single- and multi-GPU nodes (e.g., H100/A100 accelerators; header syntax verified via \code{make check-gpu-headers}).
   \item \textbf{\code{backends/mps/} (experimental approximate prototype):} runs an online compressed-window 1D MPS strictly on the $W_{\mathrm{peak}}$ magic slots while keeping all Clifford entanglement exact in the classical frame (\code{make pbc-mps \&\& make test\_mps\_backend}). It matches the exact statevector on low-entanglement circuits (including a $W=30$ smoke test) but truncates on volume-law 2D grids with raw birth ordering; it is intentionally kept outside the core exact \code{pbc} binary.
 \end{itemize}
 
-\subsection{Where parallelism belongs on a supercomputer}
+\subsection{Where parallelism belongs in a classical--quantum stack}
 
 Within a single shot, unmeasured magic qubits remain entangled across measurements; an HPC workload manager must \emph{never} submit a new batch job per measurement step~\cite{hpc}.
 Instead, \tool{} cleanly separates two orthogonal concurrency levels:
@@ -1184,6 +1271,14 @@ AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/An
 \bibitem{litinski} D.~Litinski,
   \href{https://doi.org/10.22331/q-2019-03-05-128}{A game of surface codes: large-scale quantum computing with lattice surgery},
   \emph{Quantum} \textbf{3}, 128 (2019).
+\bibitem{nc} M.~A.~Nielsen and I.~L.~Chuang,
+  \emph{Quantum Computation and Quantum Information} (Cambridge University Press, 2010).
+\bibitem{decross} M.~DeCross, E.~Chertkov, M.~Kohagen, and M.~Foss-Feig,
+  \href{https://doi.org/10.1103/PhysRevX.13.041057}{Qubit-reuse compilation with mid-circuit measurement and reset},
+  \emph{Phys.\ Rev.\ X} \textbf{13}, 041057 (2023).
+\bibitem{pwb} H.~Pashayan, J.~J.~Wallman, and S.~D.~Bartlett,
+  \href{https://doi.org/10.1103/PhysRevLett.115.070501}{Estimating outcome probabilities of quantum circuits using quasiprobabilities},
+  \emph{Phys.\ Rev.\ Lett.} \textbf{115}, 070501 (2015).
 \end{thebibliography}
 
 \end{document}
