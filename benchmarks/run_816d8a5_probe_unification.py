@@ -20,12 +20,12 @@ import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-ROOT = "/Users/ernesto/Documents/Antigravity/Projects/PBC"
+ROOT = os.environ["PBC_LINEAGE_ROOT"]
 CORE = os.path.join(ROOT, "core")
 PBC = os.path.join(CORE, "PBC_cpp_magic_2b", "build", "pbc")
 GEN_SETS = os.path.join(CORE, "review_fixes_2026-12-05", "gen_circuit_sets.py")
 NUM_DATA = os.path.join(CORE, "consolidation_2026-12", "checks", "numerics", "data")
-SCRATCH = "/Users/ernesto/.gemini/antigravity/brain/55fd1abc-8dbb-4175-84de-c85c592a02f1/scratch/probe_816d8a5"
+SCRATCH = os.path.join(ROOT, "benchmarks", "overnight_2026-12-06", "_work", "probe_816d8a5")
 OUT_JSON = os.path.join(ROOT, "benchmarks", "overnight_2026-12-06", "probe_816d8a5_unification.json")
 
 

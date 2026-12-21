@@ -72,8 +72,11 @@ struct MbqcMeasurement {
     // bits in `cond` are 1; otherwise skipped and its bit set to 0.
     std::vector<int> cond;
     // [item 1] The classical target is in c_stab (an output bit of the circuit).
-    // Last member: from_msi builds entries by positional aggregate initialization.
+    // Last members default-initialized: from_msi uses positional initialization.
     bool output = false;
+    // True when this measurement gates a conditional Clifford correction or a
+    // later conditional measurement (real-time adaptive feed-forward).
+    bool gates_feedback = false;
 };
 
 // [P2.1, 2026-12-05] One pre-parsed unconditional Clifford gate in circuit_list

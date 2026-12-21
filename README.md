@@ -1,81 +1,94 @@
-# `pbc-minmem`: Minimal-Memory Adaptive Compilation & Register-Capped Hybrid PBC
+# PBC-MinMem
 
-Standalone, dependency-free C++17 compiler and simulator for **minimal-memory adaptive Pauli-based computation (PBC)** and **register-capped hybrid PBC** across $T/T^\dagger$, $\mathrm{CS}/\mathrm{CS}^\dagger$, $\mathrm{CCZ}/\mathrm{CCX}$, and continuous-angle phase rotations $P(\theta)$.
+By **Ernesto F. Galvão**
 
-Companion software repository to:
-> E. F. Galvão and F. C. R. Peres, *Minimal-Memory Adaptive Compilation and Register-Capped Hybrid Pauli-Based Computation* (working draft, 2026).
+**Adaptive Pauli-based computation and hybrid estimation with a limited quantum register**
 
-*(Repository status: private during coauthor review; intended for public release with archived version tag upon arXiv submission. See sibling repository `pbc-aot` for the companion paper on OpenQASM 3.0 AOT compilation, distributed 2-QPU PBC, and small-server / hybrid blind PBC.)*
+PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classically controlled Pauli measurements. Use it for **Task 1** (exact sampling from the circuit's output distribution with qubit reuse), **Task 2** (hybrid estimation of an output probability or QWC-grouped multi-observable Hamiltonian under a live magic-qubit cap), or **controller latency, topology routing, qubit-lifetime, and MCMR blast-radius profiling** for HPC–QPU integration. The compiler, SIMD deferred-top compressed CPU simulator, C/Python API (`libpbc`), reference adapter, declarative hardware profiles, and profiling tools have zero external dependencies beyond a C++17 compiler and Make.
 
----
+## Self-contained documentation bundle
 
-## Key Capabilities
+- **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 2.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage, controlled benchmarks against `CompHybPBC`, `PACTS`, C++ Qiskit Aer (`statevector`, `extended_stabilizer`, and `matrix_product_state`), Unitary Foundation's `Clifft 0.15.0`, and PennyLane/Catalyst (`ppm_compilation`), v2 SIMD/deferred-top CPU speedups, lifetime–CNOT Pareto pivoting and causal feedback depth, exact Steiner-tree routing across four preset architectures, published hardware-circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy fidelity & blast-radius findings, and HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins. Editable source: [docs/report/main.tex](docs/report/main.tex).
+- **[Companion theory paper (`docs/PBC-paper1.pdf`)](docs/PBC-paper1.pdf)** — *Reducing quantum memory in Pauli-based computation.* Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound (single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion (Theorem 3.2), native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and published hardware-circuit benchmarks.
 
-1. **Confluent Free-Subgroup Closure (`--free-groups`)** *(Paper Section 3)*
-   - Generalizes single-gate free-$T$ deletion (`--free-gadgets`) to arbitrary free subgroups of multi-qubit magic blocks ($\mathrm{CS}/\mathrm{CS}^\dagger$, $\mathrm{CCZ}/\mathrm{CCX}$) and commuting rotation groups, collapsing rank-$1$ $\mathrm{CS}/\mathrm{CCZ}$ to Clifford ($S^{\pm 1}/\mathrm{CZ}$), rank-$2$ $\mathrm{CCZ}$ to Pauli, and all-free blocks to identity.
-2. **Two-Sided Early Readouts, Cut-Entropy Reordering, and Partial-Readout Completion (`--two-sided`, `--reorder`, `--complete-readouts`)** *(Paper Section 4)*
-   - Inserts commuting products of final readouts as early as legal, minimizing live quantum memory to the exact cut-entropy floor $L(D)=S_{\Gamma_o}(D)$ via a commuting qubit-reuse-seeded beam search (`GammaCut`).
-   - Eliminates the $n-m$ partial-readout cut penalty via post-closure stabilizer completion (`--complete-readouts z|xyz`).
-3. **Compressed Live Statevector Engine (`--mbqc`, `--sv-mode compressed`)** *(Paper Sections 2 & 6)*
-   - Lazily activates magic blocks only when touched by a quantum Pauli measurement and projects them out immediately afterward, keeping memory exponential only in the live register ($\le L_{\max}+k_{\max} \le \min(g,n+1)$) rather than $t$ or $n$.
-4. **Register-Capped Hybrid PBC (`--cap C --adaptive`)** *(Paper Section 5)*
-   - Virtualizes only the entanglement bottleneck of $|\Gamma_o\rangle$ needed to enforce any fixed hardware qubit cap $C \ge 0$, combining exact all-pattern cut profiles (Lemma V), adaptive type-branching decision trees with Bernstein/Bennett concentration, provably optimal unitary Clifford QPDs for $\mathrm{CS}$ ($\ell_1 = 5/2$) and $\mathrm{CCZ}$ ($\ell_1 = 11/4$), per-block hybrid physical lowering, and partial free-subgroup cascades with $2^{|R_{\mathrm{pre}}|}$ branch-tableau certification.
+The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126). Version 2.0 adds:
 
----
+- Free-group reductions, early output-parity readouts, heuristic gate reordering (with `--target-width` / `--opt` slack control and direct $L_*$-scored partial-readout search), and native `--complete-readouts joint` completion (Paper 1 Thm. 3.2; default in Task 2 `--cap`).
+- Native CS and CCZ resources, continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic atomic work-stealing.
+- Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and 60-gate beam/DP scaling.
+- 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `hw-aware`), causal feedback depth, `--hw-report` scorecards, declarative 4-platform profiles (`profiles/`) with exact zero-SWAP / Steiner-tree routing (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
+- Thin C ABI + zero-dependency Python wrapper (`libpbc`, [`python/pbc_minmem.py`](python/pbc_minmem.py)) and separate opt-in simulation plug-ins under [`backends/mpi/`](backends/mpi/), [`backends/gpu/`](backends/gpu/), and [`backends/mps/`](backends/mps/).
 
-## Build & Verification
+## Try it in three minutes
 
-Requires only a C++17 compiler (`g++` or `clang++`) and `make` (zero external libraries).
+Build with a C++17 compiler and Make from this directory. Pass a `.qasm` path directly (intermediates are staged automatically in a cleaned temp directory; legacy `<dir> <circuit>` mode is also supported).
 
-```bash
-# Build compiler binary (build/pbc) with -Wall -Wextra (0 warnings)
-make -j4
-
-# Run all 25 automated C++ unit & integration test suites (848 tests)
-make -j4 test
+```sh
+make -j4 pbc libpbc
+./build/pbc --task1 examples/interference.qasm --mbqc --reorder --shots 1024 --seed 7 --reference-backend
+./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling \
+  --precision 0.05 --confidence 0.99 --threads 1 --seed 7 --reference-backend
+python3 python/pbc_minmem.py   # optional C/Python ctypes wrapper self-test
 ```
 
-### Independent Theory Verification (Python 3 + NumPy)
+The first command returns a two-bit histogram. The second estimates a single probability near 0.3923 (15 distinct compiled circuits, 3,826 samples, at most two live magic qubits). Remove `--reference-backend` for the fast SIMD compressed CPU simulator.
 
-All theorems, propositions, and planted-error controls are independently verified under [`verification/`](verification/README.md):
+## Profile controller latency, lifetimes, routing, and large-scale structure
 
-```bash
-python3 verification/check_counting.py
-python3 verification/verify_lazy_invariance.py
-python3 verification/check_register.py
-python3 verification/check_partial_cap.py
+```sh
+# 1. Pure in-shot classical latency, qubit dwell times, and 5-platform scorecard (<=63 live qubits)
+./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --shots 10 --seed 7 \
+  --null-backend --profile-latency --hw-report --pivot-policy weighted --age-weight 2.0 \
+  --trace-shot /tmp/shot0.jsonl --json /tmp/summary.json
+
+# 2. Exact Steiner-tree routing overhead against a preset architecture profile
+./build/pbc --task1 examples/large/tfim2d_8x8_2.qasm --mbqc --reorder --shots 10 --seed 7 \
+  --target-arch sc-heavyhex --null-backend --profile-latency --json /tmp/routed.json
+
+# 3. Structural scaling probe on arbitrarily wide circuits (dummy-outcome simulation)
+./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --dummy --shots 10 --seed 7 --json /tmp/dummy.json
+
+# 4. Run the minimal LiveBackend hardware-budget example
+make demo-adapter
+./build/demo_adapter examples/large/ tfim1d_100_3 --pivot-policy oldest
 ```
 
----
+## Optional HPC and experimental backends
 
-## Quick Start
+The core `pbc` binary stays strictly exact and zero-dependency. Three optional `LiveBackend` plug-ins live under `backends/`:
 
-```bash
-# Minimal-memory adaptive compilation + exact compressed statevector sampling (1,000 shots)
-./build/pbc --task1 circuits/bench/cuccaro cuccaro_2_7t --mbqc --reorder --shots 1000 --seed 1
+- **`backends/mpi/` (exact distributed CPU):** `make pbc-mpi && make test_mpi_backend` (requires OpenMPI/MPICH).
+- **`backends/gpu/` (exact CUDA GPU):** `make check-gpu-headers` (build on CUDA nodes via `make -C backends/gpu`).
+- **`backends/mps/` (experimental online compressed-window MPS prototype):** `make pbc-mps && make test_mps_backend`.
 
-# Partial-readout circuit (m < n) with post-closure stabilizer completion
-./build/pbc --task1 <dir> <circuit> --mbqc --reorder --complete-readouts xyz --shots 100
+## Verify everything
 
-# Register-capped hybrid PBC with adaptive decision trees and partial CCZ cascades
-./build/pbc --task2 <dir> <circuit> --cap 3 --adaptive --precision 0.05 --confidence 0.99 --threads 4 --seed 7
-
-# Full CLI reference
-./build/pbc --help
+```sh
+make -j4 test                 # 33 core C++ and CLI regression suites
+make test_mps_backend         # experimental online MPS self-test
+make test_mpi_backend         # optional: distributed MPI exactness test (np=2, 4)
+python3 python/pbc_minmem.py  # C ABI + Python ctypes wrapper self-test
+make paper-check              # 9 sampling schedules and 4 capped estimates (Python 3.10+)
 ```
 
----
+## Choose a starting point
 
-## Repository Layout
+| Goal | Material |
+| --- | --- |
+| PBC primer, v2 benchmarks, routing & latency guide | [Software paper](docs/PBC-MinMem.pdf) and [LaTeX](docs/report/main.tex) |
+| Theoretical bounds & proofs | [Companion theory paper](docs/PBC-paper1.pdf) |
+| Run circuits, `--complete-readouts joint`, `--pivot-policy`, `--observables`, `--json` | [User guide](docs/usage.md) and [option reference](docs/cli.md) |
+| Implement a QPU adapter, routing profile, or noisy diagnostic | [Device contract](docs/backend.md), [C++ interface](src/live_backend.h), [`profiles/`](profiles/), and [adapter demo](examples/custom_backend_demo.cpp) |
+| Run batch jobs, MPI, CUDA, and site evaluations on HPC | [HPC guide](docs/hpc.md), [`backends/`](backends/), and [Slurm example](examples/run-array.sh) |
+| Reproduce CPU and baseline benchmarks | [Benchmark instructions](benchmarks/README.md) and [results](results/) |
+| Verify implementation | `make -j4 test`, `make paper-check`, and [additional numerical checks](verification/README.md) |
 
-- `src/` — Standalone C++17 implementation (`rot_reduce.cpp`, `hybrid_cap.cpp`, `pbc_compiler.cpp`, `clifford_tableau.cpp`, `statevector.cpp`, etc.).
-- `tests/` — 25 C++ test suites, CLI test script (`test_cli.sh`), hybrid-cap fixtures (`tests/cap/`), and golden regressions.
-- `circuits/` — Benchmark circuits (Toffoli families, structured Trotter/QAOA circuits, toy examples).
-- `verification/` — Independent Python verification scripts with planted-error controls for Paper Sections 2–5.
-- `benchmarks/` — Paper 1 benchmark drivers and archived JSON datasets (`benchmarks/data/`). Upstream comparison baselines (`CompHybPBC` and `PACTS`) are **not** bundled here; see `benchmarks/README.md` for upstream URLs and exact commit hashes.
+## Before using results
 
----
+A live register counts simultaneous logical magic qubits. A physical layout may also require state factories, reset, and error correction (use `--target-arch` / `--hw-profile` to include simplified coupling-graph Steiner routing). CPU simulator timings exclude QPU and queue time; use `--profile-latency` to isolate pure classical controller compute latency. The cap estimator's tolerance covers ideal sampling uncertainty; physical hardware requires a separate noise analysis (`--noisy-backend` and `--blast-radius` provide simplified trajectory diagnostics rather than a full device digital twin).
 
-## License
+## License and Acknowledgements
 
-To be finalized with coauthors prior to public release.
+Released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream `CompHybPBC` attribution and [CITATION.cff](CITATION.cff) for citation metadata.
+
+This software was developed at the International Iberian Nanotechnology Laboratory (INL) within the framework of the **EuroQHPC-Integration (EuroQHPC-I)** project (EuroQCS-Spain consortium), which is supported by the European High-Performance Computing Joint Undertaking (EuroHPC JU) and the Digital Europe Programme under Grant Agreement No. 101159808, as well as by participating national funding authorities. We acknowledge the EuroQCS-Spain consortium—led by the Barcelona Supercomputing Center (BSC-CNS) in partnership with the Institut de Física d'Altes Energies (IFAE) and INL—for collaboration and access to the MareNostrum Ona quantum computing partition integrated with the MareNostrum 5 supercomputer.

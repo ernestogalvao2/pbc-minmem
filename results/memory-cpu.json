@@ -1,0 +1,468 @@
+{
+  "schema": 1,
+  "binary_sha256": "a10cfc0cf6620b2d2de055878c2053288ec354b6258d19c464de8cec3e4d09d7",
+  "runs": [
+    {
+      "input": "examples/five_t.qasm",
+      "sha256": "bab9aaf6a407b03d6a0ab5d23c66b22a979ab1fdf7c374186b888a72b2607f72",
+      "args": [
+        "--task1",
+        "./",
+        "five_t",
+        "--mbqc",
+        "--two-sided",
+        "--complete-readouts",
+        "off",
+        "--shots",
+        "4096",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 4096,
+        "peak_live": 4,
+        "prepared_qubits": 20480,
+        "read_release": 12288,
+        "basis_h": 28672,
+        "basis_s": 16484,
+        "parity_cx": 28672
+      },
+      "histogram": {
+        "0": 2555,
+        "1": 1541
+      }
+    },
+    {
+      "input": "examples/five_t.qasm",
+      "sha256": "bab9aaf6a407b03d6a0ab5d23c66b22a979ab1fdf7c374186b888a72b2607f72",
+      "args": [
+        "--task1",
+        "./",
+        "five_t",
+        "--mbqc",
+        "--two-sided",
+        "--complete-readouts",
+        "z",
+        "--shots",
+        "4096",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 4096,
+        "peak_live": 3,
+        "prepared_qubits": 20480,
+        "read_release": 20480,
+        "basis_h": 28672,
+        "basis_s": 6152,
+        "parity_cx": 18470
+      },
+      "histogram": {
+        "0": 2530,
+        "1": 1566
+      }
+    },
+    {
+      "input": "examples/five_t.qasm",
+      "sha256": "bab9aaf6a407b03d6a0ab5d23c66b22a979ab1fdf7c374186b888a72b2607f72",
+      "args": [
+        "--task1",
+        "./",
+        "five_t",
+        "--mbqc",
+        "--two-sided",
+        "--complete-readouts",
+        "xyz",
+        "--shots",
+        "4096",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 4096,
+        "peak_live": 3,
+        "prepared_qubits": 20480,
+        "read_release": 20480,
+        "basis_h": 16384,
+        "basis_s": 10178,
+        "parity_cx": 18457
+      },
+      "histogram": {
+        "0": 2548,
+        "1": 1548
+      }
+    },
+    {
+      "input": "examples/five_t_joint.qasm",
+      "sha256": "8d53c336799b492d505d2cc71b041a088e19cf7e496403ecc50f664d7eeb860f",
+      "args": [
+        "--task1",
+        "./",
+        "five_t_joint",
+        "--mbqc",
+        "--two-sided",
+        "--complete-readouts",
+        "z",
+        "--shots",
+        "4096",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 4096,
+        "peak_live": 2,
+        "prepared_qubits": 20480,
+        "read_release": 20480,
+        "basis_h": 16384,
+        "basis_s": 8217,
+        "parity_cx": 16384
+      },
+      "histogram": {
+        "0": 2515,
+        "1": 1581
+      }
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task1",
+        "./",
+        "e2e_ising6x3",
+        "--mbqc",
+        "--reorder",
+        "--complete-readouts",
+        "off",
+        "--shots",
+        "256",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 256,
+        "peak_live": 6,
+        "prepared_qubits": 5888,
+        "read_release": 4608,
+        "basis_h": 5777,
+        "basis_s": 1903,
+        "parity_cx": 9080
+      },
+      "histogram": {
+        "0": 155,
+        "1": 101
+      }
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task1",
+        "./",
+        "e2e_ising6x3",
+        "--mbqc",
+        "--reorder",
+        "--complete-readouts",
+        "z",
+        "--shots",
+        "256",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 256,
+        "peak_live": 4,
+        "prepared_qubits": 5888,
+        "read_release": 5888,
+        "basis_h": 5120,
+        "basis_s": 1742,
+        "parity_cx": 5837
+      },
+      "histogram": {
+        "0": 149,
+        "1": 107
+      }
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task1",
+        "./",
+        "e2e_ising6x3",
+        "--mbqc",
+        "--reorder",
+        "--complete-readouts",
+        "xyz",
+        "--shots",
+        "256",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 256,
+        "peak_live": 4,
+        "prepared_qubits": 5888,
+        "read_release": 5888,
+        "basis_h": 5120,
+        "basis_s": 1742,
+        "parity_cx": 5837
+      },
+      "histogram": {
+        "0": 149,
+        "1": 107
+      }
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task2",
+        "./",
+        "e2e_ising6x3",
+        "--cap",
+        "3",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 703,
+        "peak_live": 3,
+        "prepared_qubits": 9139,
+        "read_release": 9139,
+        "basis_h": 8134,
+        "basis_s": 2204,
+        "parity_cx": 8049
+      },
+      "samples": 703,
+      "estimate": 0.391181,
+      "circuits": 1,
+      "live": 3,
+      "selected": "fixed",
+      "norm": 1.0
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task2",
+        "./",
+        "e2e_ising6x3",
+        "--cap",
+        "2",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 33910,
+        "peak_live": 2,
+        "prepared_qubits": 254333,
+        "read_release": 254333,
+        "basis_h": 243975,
+        "basis_s": 64687,
+        "parity_cx": 103931
+      },
+      "samples": 33910,
+      "estimate": 0.404746,
+      "circuits": 243,
+      "live": 2,
+      "selected": "fixed",
+      "norm": 5.65685
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task2",
+        "./",
+        "e2e_ising6x3",
+        "--cap",
+        "2",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 21458,
+        "peak_live": 2,
+        "prepared_qubits": 160938,
+        "read_release": 160938,
+        "basis_h": 154321,
+        "basis_s": 40874,
+        "parity_cx": 65793
+      },
+      "samples": 21458,
+      "estimate": 0.392441,
+      "circuits": 243,
+      "live": 2,
+      "selected": "fixed",
+      "norm": 5.65685
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task2",
+        "./",
+        "e2e_ising6x3",
+        "--cap",
+        "2",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 3826,
+        "peak_live": 2,
+        "prepared_qubits": 32913,
+        "read_release": 32913,
+        "basis_h": 30932,
+        "basis_s": 10127,
+        "parity_cx": 16646
+      },
+      "samples": 3826,
+      "estimate": 0.400833,
+      "circuits": 15,
+      "live": 2,
+      "selected": "tree",
+      "norm": 2.37132
+    },
+    {
+      "input": "tests/cap/e2e_ising6x3.qasm",
+      "sha256": "bea185ab80fa9235b56de44981c11fd48e9c34154ad9728caea34b62a534ed7b",
+      "args": [
+        "--task2",
+        "./",
+        "e2e_ising6x3",
+        "--cap",
+        "1",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 117047,
+        "peak_live": 1,
+        "prepared_qubits": 460564,
+        "read_release": 460564,
+        "basis_h": 460564,
+        "basis_s": 62127,
+        "parity_cx": 0
+      },
+      "samples": 117047,
+      "estimate": 0.368497,
+      "circuits": 2743,
+      "live": 1,
+      "selected": "tree",
+      "norm": 13.2519
+    },
+    {
+      "input": "examples/five_t.qasm",
+      "sha256": "bab9aaf6a407b03d6a0ab5d23c66b22a979ab1fdf7c374186b888a72b2607f72",
+      "args": [
+        "--task2",
+        "./",
+        "five_t",
+        "--cap",
+        "0",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 0,
+        "peak_live": 0,
+        "prepared_qubits": 0,
+        "read_release": 0,
+        "basis_h": 0,
+        "basis_s": 0,
+        "parity_cx": 0
+      },
+      "samples": 21458,
+      "estimate": 0.383742,
+      "circuits": 243,
+      "live": 0,
+      "selected": "fixed",
+      "norm": 5.65685
+    }
+  ]
+}

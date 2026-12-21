@@ -1,0 +1,195 @@
+// hw_report.h — Single-pass multi-platform hardware feasibility scorecard.
+//
+// Decorates any LiveBackend (typically ProfilingBackend over NullBackend or
+// ReferenceBackend) and tracks elapsed physical shot time and per-qubit dwell
+// time simultaneously across five representative hardware timing profiles.
+#pragma once
+
+#include "live_backend.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <iomanip>
+#include <ostream>
+#include <string>
+#include <vector>
+
+struct HardwareProfile {
+    const char* name;
+    double prep_us;       // magic-state preparation time per block
+    double gate_1q_us;    // single-qubit basis rotation (H / SH)
+    double gate_2q_us;    // two-qubit parity CX
+    double readout_us;    // mid-circuit Z measurement + reset
+    double link_rtt_us;   // round-trip communication controller <-> QPU
+    double t2_us;         // representative coherence / logical lifetime (us)
+};
+
+inline std::vector<HardwareProfile> default_hardware_profiles() {
+    return {
+        {"Trapped ion (NISQ)",             50.0, 10.0, 200.0,  300.0, 10.0, 1.0e6},
+        {"Neutral atom (NISQ)",           100.0,  2.0,   1.0, 1000.0, 10.0, 1.0e5},
+        {"Superconducting (NISQ, 5us)",     0.1,  0.03,  0.10,   1.0,  5.0, 1.5e2},
+        {"Superconducting (FPGA, 0.2us)",   0.1,  0.03,  0.10,   1.0,  0.2, 1.5e2},
+        {"Logical FTQC (d=17)",            17.0, 17.0,  34.0,   17.0,  5.0, 1.0e7},
+    };
+}
+
+class HwReportBackend final : public LiveBackend {
+    struct PlatformTracker {
+        HardwareProfile prof;
+        double shot_clock_us = 0.0;
+        std::vector<double> slot_birth_us;
+        double max_qubit_age_us = 0.0;
+        double sum_qubit_age_us = 0.0;
+        uint64_t retired_qubits = 0;
+        double sum_shot_time_us = 0.0;
+        double feedback_reads = 0.0;
+    };
+
+    LiveBackend& inner_;
+    std::vector<PlatformTracker> trackers_;
+    uint64_t shots_ = 0;
+    bool in_shot_ = false;
+
+public:
+    explicit HwReportBackend(LiveBackend& inner,
+                             std::vector<HardwareProfile> profiles = default_hardware_profiles())
+        : inner_(inner) {
+        trackers_.reserve(profiles.size());
+        for (const auto& p : profiles) {
+            PlatformTracker t;
+            t.prof = p;
+            trackers_.push_back(std::move(t));
+        }
+    }
+
+    int max_live_qubits() const override { return inner_.max_live_qubits(); }
+    int choose_pivot(uint64_t live_sup, const int* slot_ages, int width) override {
+        return inner_.choose_pivot(live_sup, slot_ages, width);
+    }
+
+    void begin_shot() override {
+        inner_.begin_shot();
+        in_shot_ = true;
+        ++shots_;
+        for (auto& t : trackers_) {
+            t.shot_clock_us = 0.0;
+            t.slot_birth_us.clear();
+        }
+    }
+
+    void prepare(const MagicBlock& block) override {
+        inner_.prepare(block);
+        for (auto& t : trackers_) {
+            t.shot_clock_us += t.prof.prep_us;
+            for (int u = 0; u < block.size; ++u)
+                t.slot_birth_us.push_back(t.shot_clock_us);
+        }
+    }
+
+    int measure_release(const LiveRead& r) override {
+        const int bit = inner_.measure_release(r);
+        const int n_1q = __builtin_popcountll(r.h | r.sh);
+        const int n_cx = __builtin_popcountll(r.controls);
+        for (auto& t : trackers_) {
+            if (n_1q > 0) t.shot_clock_us += t.prof.gate_1q_us;
+            t.shot_clock_us += static_cast<double>(n_cx) * t.prof.gate_2q_us;
+            t.shot_clock_us += t.prof.readout_us;
+            if (r.gates_feedback) {
+                t.shot_clock_us += t.prof.link_rtt_us;
+                t.feedback_reads += 1.0;
+            }
+            if (r.pivot >= 0 && r.pivot < static_cast<int>(t.slot_birth_us.size())) {
+                const double age_us =
+                    t.shot_clock_us - t.slot_birth_us[static_cast<size_t>(r.pivot)];
+                t.max_qubit_age_us = std::max(t.max_qubit_age_us, age_us);
+                t.sum_qubit_age_us += age_us;
+                ++t.retired_qubits;
+                t.slot_birth_us.erase(t.slot_birth_us.begin() + r.pivot);
+            }
+        }
+        return bit;
+    }
+
+    void end_shot() noexcept override {
+        if (in_shot_) {
+            for (auto& t : trackers_) {
+                t.sum_shot_time_us += t.shot_clock_us;
+                t.slot_birth_us.clear();
+            }
+            in_shot_ = false;
+        }
+        inner_.end_shot();
+    }
+
+    struct Row {
+        const char* name;
+        double shot_ms;
+        double mean_age_us;
+        double max_age_us;
+        double max_age_over_t2;
+        double t2_us;
+        double link_rtt_us;
+    };
+
+    std::vector<Row> rows(double ctrl_step_p50_us) const {
+        std::vector<Row> out;
+        out.reserve(trackers_.size());
+        const double denom_shots = static_cast<double>(std::max<uint64_t>(1, shots_));
+        for (const auto& t : trackers_) {
+            const double mean_shot_us = t.sum_shot_time_us / denom_shots;
+            const double mean_age_us =
+                t.retired_qubits ? (t.sum_qubit_age_us / static_cast<double>(t.retired_qubits)) : 0.0;
+            const double extra_ctrl_us = (t.feedback_reads / denom_shots) * ctrl_step_p50_us;
+            const double max_age_with_ctrl_us =
+                t.max_qubit_age_us +
+                (t.retired_qubits
+                     ? (t.max_qubit_age_us / std::max(1.0, mean_shot_us)) * extra_ctrl_us
+                     : 0.0);
+            const double t2_ratio =
+                (t.prof.t2_us > 0.0) ? (max_age_with_ctrl_us / t.prof.t2_us) : 0.0;
+            out.push_back({t.prof.name, mean_shot_us / 1e3, mean_age_us,
+                           max_age_with_ctrl_us, t2_ratio, t.prof.t2_us, t.prof.link_rtt_us});
+        }
+        return out;
+    }
+
+    void print_table(std::ostream& out, double ctrl_step_p50_us) const {
+        out << "\n=== Hardware Feasibility Scorecard (ctrl p50 = "
+            << std::fixed << std::setprecision(2) << ctrl_step_p50_us << " us) ===\n"
+            << std::left << std::setw(31) << "Platform profile"
+            << std::right
+            << std::setw(10) << "Shot(ms)"
+            << std::setw(12) << "MeanAge(us)"
+            << std::setw(12) << "MaxAge(us)"
+            << std::setw(12) << "MaxAge/T2" << "\n"
+            << std::string(77, '-') << "\n";
+        for (const auto& r : rows(ctrl_step_p50_us)) {
+            out << std::left << std::setw(31) << r.name
+                << std::right << std::fixed
+                << std::setw(10) << std::setprecision(2) << r.shot_ms
+                << std::setw(12) << std::setprecision(1) << r.mean_age_us
+                << std::setw(12) << std::setprecision(1) << r.max_age_us
+                << std::setw(12) << std::setprecision(4) << r.max_age_over_t2 << "\n";
+        }
+    }
+
+    void write_json(std::ostream& out, double ctrl_step_p50_us) const {
+        out << "[";
+        bool first = true;
+        for (const auto& r : rows(ctrl_step_p50_us)) {
+            if (!first) out << ",";
+            first = false;
+            out << std::fixed
+                << "{\"platform\":\"" << r.name << "\""
+                << ",\"shot_ms\":" << std::setprecision(4) << r.shot_ms
+                << ",\"mean_age_us\":" << std::setprecision(3) << r.mean_age_us
+                << ",\"max_age_us\":" << std::setprecision(3) << r.max_age_us
+                << ",\"max_age_over_t2\":" << std::setprecision(6) << r.max_age_over_t2
+                << ",\"t2_us\":" << std::setprecision(1) << r.t2_us
+                << ",\"link_rtt_us\":" << std::setprecision(3) << r.link_rtt_us
+                << "}";
+        }
+        out << "]";
+    }
+};

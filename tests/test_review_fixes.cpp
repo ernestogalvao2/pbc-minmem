@@ -721,7 +721,7 @@ static void group7() {
         CHECK(bad == 0, std::to_string(bad) + " indices not visited once");
     }
 
-    TEST("contiguous blocks of total/n items, the first total%n one more (the drivers' partition)");
+    TEST("dynamic atomic chunks (Session 6 work-stealing; inline on 1 thread)");
     {
         bool ok = true;
         for (int total : {1, 7, 100, 101, 103})
@@ -729,15 +729,15 @@ static void group7() {
                 std::vector<std::thread::id> who(total);
                 run_in_blocks(total, th, [&](int i) { who[i] = std::this_thread::get_id(); });
                 const int n = std::max(1, std::min(th, total));
-                int start = 0;
-                for (int t = 0; t < n; ++t) {
-                    const int end = start + total / n + (t < total % n ? 1 : 0);
-                    for (int i = start; i < end; ++i) ok = ok && who[i] == who[start];
-                    if (n > 1 && t > 0) ok = ok && who[start] != who[start - 1];
-                    start = end;
+                if (n == 1) {
+                    for (int i = 0; i < total; ++i) ok = ok && who[i] == std::this_thread::get_id();
+                } else {
+                    const int chunk = std::max(1, std::min(32, total / (n * 8)));
+                    for (int start = 0; start < total; start += chunk) {
+                        const int end = std::min(total, start + chunk);
+                        for (int i = start; i < end; ++i) ok = ok && who[i] == who[start];
+                    }
                 }
-                ok = ok && start == total;
-                if (n == 1) ok = ok && who[0] == std::this_thread::get_id();   // inline
             }
         CHECK(ok, "partition differs");
     }

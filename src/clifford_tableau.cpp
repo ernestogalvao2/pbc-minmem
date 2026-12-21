@@ -6,7 +6,9 @@
 
 #include "clifford_tableau.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -71,6 +73,56 @@ CliffordTableau::CliffordTableau(int n) : n(n), W_((n + 63) / 64) {
     pqx_.assign(W_, 0); pqz_.assign(W_, 0);
     // Row i   : X_i — set x_i = 1
     // Row n+i : Z_i — set z_i = 1
+    for (int i = 0; i < n; ++i) {
+        xs(i)[i >> 6]     |= uint64_t(1) << (i & 63);
+        zs(n + i)[i >> 6] |= uint64_t(1) << (i & 63);
+    }
+}
+
+void CliffordTableau::reset_from(const CliffordTableau& snap) {
+    n = snap.n;
+    W_ = snap.W_;
+    max_word_ = snap.max_word_;
+    bits_.resize(snap.bits_.size());
+    if (!snap.bits_.empty())
+        std::memcpy(bits_.data(), snap.bits_.data(), snap.bits_.size() * sizeof(uint64_t));
+    sign_.resize(snap.sign_.size());
+    if (!snap.sign_.empty())
+        std::memcpy(sign_.data(), snap.sign_.data(), snap.sign_.size());
+    slot_.resize(snap.slot_.size());
+    if (!snap.slot_.empty())
+        std::memcpy(slot_.data(), snap.slot_.data(), snap.slot_.size() * sizeof(int));
+    q_state_.resize(snap.q_state_.size());
+    if (!snap.q_state_.empty())
+        std::memcpy(q_state_.data(), snap.q_state_.data(), snap.q_state_.size());
+    active_pos_.resize(snap.active_pos_.size());
+    if (!snap.active_pos_.empty())
+        std::memcpy(active_pos_.data(), snap.active_pos_.data(), snap.active_pos_.size() * sizeof(int));
+    active_qubits_.assign(snap.active_qubits_.begin(), snap.active_qubits_.end());
+    if (static_cast<int>(px_.size()) != W_) {
+        px_.assign(W_, 0); pz_.assign(W_, 0);
+        qx_.assign(W_, 0); qz_.assign(W_, 0);
+        pqx_.assign(W_, 0); pqz_.assign(W_, 0);
+    }
+}
+
+void CliffordTableau::reset_identity(int new_n) {
+    n = new_n;
+    W_ = (new_n + 63) / 64;
+    max_word_ = 0;
+    const size_t nbits = static_cast<size_t>(2 * n) * 2 * W_;
+    bits_.resize(nbits);
+    if (nbits) std::memset(bits_.data(), 0, nbits * sizeof(uint64_t));
+    sign_.assign(2 * n, 0);
+    slot_.resize(2 * n);
+    for (int r = 0; r < 2 * n; ++r) slot_[r] = r;
+    q_state_.assign(n, 0);
+    active_pos_.assign(n, -1);
+    active_qubits_.clear();
+    if (static_cast<int>(active_qubits_.capacity()) < n) active_qubits_.reserve(n);
+    px_.assign(W_, 0); pz_.assign(W_, 0);
+    qx_.assign(W_, 0); qz_.assign(W_, 0);
+    pqx_.assign(W_, 0); pqz_.assign(W_, 0);
     for (int i = 0; i < n; ++i) {
         xs(i)[i >> 6]     |= uint64_t(1) << (i & 63);
         zs(n + i)[i >> 6] |= uint64_t(1) << (i & 63);
@@ -296,6 +348,67 @@ void CliffordTableau::backward_v_with_row(int z_stab_idx, const PauliOperator* P
         int rpq = mod4(2 * sg(r) + pq_phase + g_sum(rx, rz, pqx_.data(), pqz_.data(), wm));
         if (rpq == 2) rpq = 1;
         for (int w = 0; w < wm; ++w) {
+            rx[w] ^= pqx_[w];
+            rz[w] ^= pqz_[w];
+        }
+        sg(r) = static_cast<uint8_t>(symP == 0 ? (rpq + sP + sQ) % 2
+                                               : (rpq + sP + sQ + 1) % 2);
+    };
+
+    for (int q : active_qubits_) {
+        update_row(q);
+        update_row(n + q);
+    }
+}
+
+void CliffordTableau::extract_row_packed(int r, uint64_t* dst_x, uint64_t* dst_z,
+                                         uint8_t& sign) const {
+    if (W_ > 0) {
+        std::memcpy(dst_x, xs(r), static_cast<size_t>(W_) * sizeof(uint64_t));
+        std::memcpy(dst_z, zs(r), static_cast<size_t>(W_) * sizeof(uint64_t));
+    }
+    sign = sg(r);
+}
+
+void CliffordTableau::backward_v_with_packed_row(const uint64_t* px, const uint64_t* pz,
+                                                 uint8_t p_sign, int row_q, int sP, int sQ) {
+    const uint64_t* src_qx = xs(row_q);
+    const uint64_t* src_qz = zs(row_q);
+    const uint8_t q_sign = sg(row_q);
+    for (int w = 0; w < W_; ++w) {
+        px_[w] = px[w];
+        pz_[w] = pz[w];
+        qx_[w] = src_qx[w];
+        qz_[w] = src_qz[w];
+    }
+    for (int w = 0; w < W_; ++w) {
+        uint64_t sup = px_[w] | pz_[w] | qx_[w] | qz_[w];
+        while (sup) {
+            const int bit = __builtin_ctzll(sup);
+            sup &= sup - 1;
+            const int q = (w << 6) + bit;
+            if (q_state_[q] == 0) activate(q);
+        }
+    }
+    const int mw = max_word_;
+    for (int w = 0; w < mw; ++w) {
+        pqx_[w] = px_[w] ^ qx_[w];
+        pqz_[w] = pz_[w] ^ qz_[w];
+    }
+    const int pq_phase = mod4(2 * p_sign + 2 * q_sign +
+                              g_sum(px_.data(), pz_.data(), qx_.data(), qz_.data(), mw));
+
+    auto update_row = [&](int r) {
+        uint64_t *rx = xs(r), *rz = zs(r);
+        const int symP = symp(rx, rz, px_.data(), pz_.data(), mw);
+        const int symQ = symp(rx, rz, qx_.data(), qz_.data(), mw);
+        if (symP == symQ) {
+            if (symP == 1) sg(r) = (sg(r) + 1) % 2;
+            return;
+        }
+        int rpq = mod4(2 * sg(r) + pq_phase + g_sum(rx, rz, pqx_.data(), pqz_.data(), mw));
+        if (rpq == 2) rpq = 1;
+        for (int w = 0; w < mw; ++w) {
             rx[w] ^= pqx_[w];
             rz[w] ^= pqz_[w];
         }

@@ -150,6 +150,9 @@ public:
     // --cap driver compiles thousands of sample circuits; it used to write each one to a
     // shared file and read it back).  Read exactly as a file with that content would be.
     static QuCirc from_text(const std::string& qasm_text);
+    // Pre-split canonical OpenQASM lines (already normalized, no comments/CRLF/aliases):
+    // skips stringstream/getline/alias expansion in --cap sample compilation.
+    static QuCirc from_lines(std::vector<std::string> lines);
 
     // Read and clean the QASM file (remove blanks, comments).
     std::vector<std::string> get_circuit_data() const;
@@ -203,6 +206,8 @@ protected:
     int complete_readouts_ = -1;                   // [C10] -1 = use global complete_readouts_mode()
     bool skip_t_opt_ = false;                      // [C10-C1] preserve lowered/pinned block order
     bool no_t_merge_ = false;                      // [C10-C1] single-block schedule in free_group_pass
+    bool from_lines_ = false;
+    std::vector<std::string> lines_;
 
     static bool starts_with(const std::string& s, const std::string& prefix);
 };

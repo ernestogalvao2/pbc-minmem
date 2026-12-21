@@ -1,0 +1,650 @@
+{
+  "meta": {
+    "cpu": "Apple M4",
+    "ncpu": "10",
+    "ram_gb": 32.0,
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+    "python": "3.13.7",
+    "power_source": "Now drawing from 'AC Power'",
+    "date": "2026-12-19 15:14:20"
+  },
+  "shots": 1000,
+  "threads": 1,
+  "timeout_s": 60.0,
+  "table5": [
+    {
+      "circuit": "Toy2 (2q, 2T)",
+      "n_qubits": 2,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 2,
+        "transpile_ms": 36.958,
+        "run_ms": 4.739,
+        "total_ms": 41.697,
+        "unique_outcomes": 2,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 487.52
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 2,
+        "transpile_ms": 8.077,
+        "run_ms": 13644.729,
+        "total_ms": 13652.806,
+        "unique_outcomes": 2,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 13890.68
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 13.8,
+        "compile_ms": 1.249,
+        "shots_ms": 2.336,
+        "w_peak": 1,
+        "t_out": 1
+      }
+    },
+    {
+      "circuit": "Chain4 (4q, 7T)",
+      "n_qubits": 4,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 27.28,
+        "run_ms": 0.981,
+        "total_ms": 28.261,
+        "unique_outcomes": 14,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 268.85
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 8.44,
+        "run_ms": 53649.642,
+        "total_ms": 53658.082,
+        "unique_outcomes": 14,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 53889.95
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 9.94,
+        "compile_ms": 1.64,
+        "shots_ms": 3.974,
+        "w_peak": 3,
+        "t_out": 7
+      }
+    },
+    {
+      "circuit": "Toffoli0 (3q, 7T)",
+      "n_qubits": 3,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 28.659,
+        "run_ms": 0.915,
+        "total_ms": 29.574,
+        "unique_outcomes": 1,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 335.61
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 8.33,
+        "run_ms": 31224.24,
+        "total_ms": 31232.57,
+        "unique_outcomes": 1,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 31444.48
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 5.62,
+        "compile_ms": 0.267,
+        "shots_ms": 2.119,
+        "w_peak": 0,
+        "t_out": 0
+      }
+    },
+    {
+      "circuit": "Grover (5q, 14T)",
+      "n_qubits": 5,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 26.148,
+        "run_ms": 0.943,
+        "total_ms": 27.091,
+        "unique_outcomes": 1,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 239.57
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 7.405,
+        "run_ms": 29678.156,
+        "total_ms": 29685.561,
+        "unique_outcomes": 1,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 29896.89
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 6.25,
+        "compile_ms": 0.372,
+        "shots_ms": 2.377,
+        "w_peak": 0,
+        "t_out": 0
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 10T)",
+      "n_qubits": 25,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 25.802,
+        "run_ms": 3521.113,
+        "total_ms": 3546.915,
+        "unique_outcomes": 999,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 3778.4
+      },
+      "aer_extended_stabilizer": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 15.75,
+        "compile_ms": 2.495,
+        "shots_ms": 9.45,
+        "w_peak": 2,
+        "t_out": 5
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 16T)",
+      "n_qubits": 25,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 26.571,
+        "run_ms": 4718.104,
+        "total_ms": 4744.675,
+        "unique_outcomes": 1000,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 4966.74
+      },
+      "aer_extended_stabilizer": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 15.36,
+        "compile_ms": 2.515,
+        "shots_ms": 8.607,
+        "w_peak": 2,
+        "t_out": 3
+      }
+    },
+    {
+      "circuit": "Heis-1D (12q, 33T)",
+      "n_qubits": 12,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 12,
+        "transpile_ms": 26.049,
+        "run_ms": 2.73,
+        "total_ms": 28.779,
+        "unique_outcomes": 403,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 241.8
+      },
+      "aer_extended_stabilizer": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 19.04,
+        "compile_ms": 1.472,
+        "shots_ms": 14.005,
+        "w_peak": 3,
+        "t_out": 27
+      }
+    },
+    {
+      "circuit": "Ising-1D (24q, 94T)",
+      "n_qubits": 24,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 24,
+        "transpile_ms": 26.405,
+        "run_ms": 4199.555,
+        "total_ms": 4225.96,
+        "unique_outcomes": 1000,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 4445.59
+      },
+      "aer_extended_stabilizer": {
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M'",
+        "wall_ms": 235.08
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 43.08,
+        "compile_ms": 11.558,
+        "shots_ms": 27.519,
+        "w_peak": 3,
+        "t_out": 71
+      }
+    }
+  ],
+  "extended": [
+    {
+      "circuit": "Ising-1D (100q, 597T)",
+      "n_qubits": 100,
+      "aer_statevector": {
+        "oom_2n": true,
+        "n_qubits": 100
+      },
+      "aer_extended_stabilizer": {
+        "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
+        "wall_ms": 221.52
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 797.99,
+        "compile_ms": 341.251,
+        "shots_ms": 452.028,
+        "w_peak": 4,
+        "t_out": 498
+      }
+    },
+    {
+      "circuit": "IBM Eagle Z62 d=5 (19q LC, 44T)",
+      "n_qubits": 19,
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 19,
+        "transpile_ms": 26.144,
+        "run_ms": 62.615,
+        "total_ms": 88.759,
+        "unique_outcomes": 2,
+        "aer_metadata_keys": [
+          "num_bind_params",
+          "runtime_parameter_bind",
+          "parallel_state_update",
+          "parallel_shots",
+          "sample_measure_time",
+          "noise",
+          "batched_shots_optimization",
+          "remapped_qubits",
+          "active_input_qubits",
+          "device",
+          "time_taken",
+          "measure_sampling",
+          "num_clbits",
+          "max_memory_mb",
+          "input_qubit_map",
+          "num_qubits",
+          "method",
+          "required_memory_mb",
+          "fusion"
+        ],
+        "es_rank": null,
+        "wall_ms": 302.04
+      },
+      "aer_extended_stabilizer": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 37.95,
+        "compile_ms": 13.45,
+        "shots_ms": 19.943,
+        "w_peak": 7,
+        "t_out": 30
+      }
+    },
+    {
+      "circuit": "IBM Eagle O10 d=5 (30q LC, 107T)",
+      "n_qubits": 30,
+      "aer_statevector": {
+        "oom_2n": true,
+        "n_qubits": 30
+      },
+      "aer_extended_stabilizer": {
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M'",
+        "wall_ms": 290.52
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 194.1,
+        "compile_ms": 95.175,
+        "shots_ms": 95.578,
+        "w_peak": 10,
+        "t_out": 89
+      }
+    },
+    {
+      "circuit": "IBM Eagle O17 d=5 (59q LC, 200T)",
+      "n_qubits": 59,
+      "aer_statevector": {
+        "oom_2n": true,
+        "n_qubits": 59
+      },
+      "aer_extended_stabilizer": {
+        "error": "riment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M'",
+        "wall_ms": 229.84
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 1094.96,
+        "compile_ms": 599.353,
+        "shots_ms": 492.081,
+        "w_peak": 12,
+        "t_out": 158
+      }
+    },
+    {
+      "circuit": "Sycamore 53q OTOC (K20, nd24)",
+      "n_qubits": 53,
+      "aer_statevector": {
+        "oom_2n": true,
+        "n_qubits": 53
+      },
+      "aer_extended_stabilizer": {
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M'",
+        "wall_ms": 249.81
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 439.89,
+        "compile_ms": 92.837,
+        "shots_ms": 343.479,
+        "w_peak": 13,
+        "t_out": 47
+      }
+    },
+    {
+      "circuit": "Sycamore 53q OTOC (K18, nd40)",
+      "n_qubits": 53,
+      "aer_statevector": {
+        "oom_2n": true,
+        "n_qubits": 53
+      },
+      "aer_extended_stabilizer": {
+        "error": "Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M'",
+        "wall_ms": 241.85
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 873.61,
+        "compile_ms": 217.307,
+        "shots_ms": 652.714,
+        "w_peak": 15,
+        "t_out": 77
+      }
+    }
+  ]
+}

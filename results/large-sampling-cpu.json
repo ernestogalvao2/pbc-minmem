@@ -1,0 +1,160 @@
+{
+  "binary_sha256": "a10cfc0cf6620b2d2de055878c2053288ec354b6258d19c464de8cec3e4d09d7",
+  "runs": [
+    {
+      "input": "heis1d_80_1.qasm",
+      "sha256": "9dafcd0cdc95a2c4729b12612ae2d243668ed444d76e21381c79095ce2e02cd2",
+      "args": [
+        "--task1",
+        "./",
+        "heis1d_80_1",
+        "--mbqc",
+        "--reorder",
+        "--shots",
+        "1000",
+        "--threads",
+        "1",
+        "--seed",
+        "7"
+      ],
+      "output_bits": 80,
+      "t_gates": 237,
+      "matched_shots": 1000,
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1000,
+        "peak_live": 3,
+        "prepared_qubits": 120000,
+        "read_release": 120000,
+        "basis_h": 161404,
+        "basis_s": 95479,
+        "parity_cx": 133838
+      }
+    },
+    {
+      "input": "qaoa_ring_100_1.qasm",
+      "sha256": "54d9379889070767c7520dae71109219b83102f2410946c8a57048d456b2bb12",
+      "args": [
+        "--task1",
+        "./",
+        "qaoa_ring_100_1",
+        "--mbqc",
+        "--reorder",
+        "--shots",
+        "1000",
+        "--threads",
+        "1",
+        "--seed",
+        "7"
+      ],
+      "output_bits": 100,
+      "t_gates": 200,
+      "matched_shots": 1000,
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1000,
+        "peak_live": 4,
+        "prepared_qubits": 200000,
+        "read_release": 200000,
+        "basis_h": 202000,
+        "basis_s": 50753,
+        "parity_cx": 250271
+      }
+    },
+    {
+      "input": "tfim1d_100_2.qasm",
+      "sha256": "e6b00d5578a3487ac6319588a0726b71b81aa468adf99a6753efaac35d80d09d",
+      "args": [
+        "--task1",
+        "./",
+        "tfim1d_100_2",
+        "--mbqc",
+        "--reorder",
+        "--shots",
+        "1000",
+        "--threads",
+        "1",
+        "--seed",
+        "7"
+      ],
+      "output_bits": 100,
+      "t_gates": 398,
+      "matched_shots": 1000,
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1000,
+        "peak_live": 3,
+        "prepared_qubits": 299000,
+        "read_release": 299000,
+        "basis_h": 300000,
+        "basis_s": 99792,
+        "parity_cx": 372133
+      }
+    },
+    {
+      "input": "tfim1d_100_3.qasm",
+      "sha256": "0ba37bae355c7b908adca19139c0c86918607170e4e767fc525e7606b4b8b6bd",
+      "args": [
+        "--task1",
+        "./",
+        "tfim1d_100_3",
+        "--mbqc",
+        "--reorder",
+        "--shots",
+        "1000",
+        "--threads",
+        "1",
+        "--seed",
+        "7"
+      ],
+      "output_bits": 100,
+      "t_gates": 597,
+      "matched_shots": 1000,
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1000,
+        "peak_live": 4,
+        "prepared_qubits": 498000,
+        "read_release": 498000,
+        "basis_h": 557545,
+        "basis_s": 232680,
+        "parity_cx": 812862
+      }
+    },
+    {
+      "input": "tfim2d_8x8_2.qasm",
+      "sha256": "df006b41cb1a3a50410a9b6385e163e18a85bdc6931cd824333a9057667fa9f8",
+      "args": [
+        "--task1",
+        "./",
+        "tfim2d_8x8_2",
+        "--mbqc",
+        "--reorder",
+        "--shots",
+        "1000",
+        "--threads",
+        "1",
+        "--seed",
+        "7"
+      ],
+      "output_bits": 64,
+      "t_gates": 352,
+      "matched_shots": 1000,
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1000,
+        "peak_live": 10,
+        "prepared_qubits": 240000,
+        "read_release": 240000,
+        "basis_h": 208753,
+        "basis_s": 74053,
+        "parity_cx": 395373
+      }
+    }
+  ]
+}

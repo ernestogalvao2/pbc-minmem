@@ -1,0 +1,703 @@
+{
+  "schema": 1,
+  "binary_sha256": "6d7b8d42cc93787007135086b7db0de84696d58b5cfeca6d936935fe757d74a1",
+  "sources_sha256": "aa2b740b98d672bfa76d558c97d0042f2f737e2e22b4e63f971f00120b274f3b",
+  "backend_flags": [
+    [],
+    [
+      "--reference-backend"
+    ]
+  ],
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "python": "3.13.7",
+  "runs": [
+    {
+      "input": "examples/paper/chain_layers.qasm",
+      "sha256": "dd349b683c68e8fb26b3a85020d9c324207e0cd20f30000af411dd9d3a7ee783",
+      "args": [
+        "--task1",
+        "./",
+        "chain_layers",
+        "--mbqc",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 5,
+        "prepared_qubits": 57344,
+        "read_release": 57344,
+        "basis_h": 65536,
+        "basis_s": 16400,
+        "parity_cx": 61407
+      },
+      "histogram": {
+        "0000": 1671,
+        "0001": 1041,
+        "0010": 873,
+        "0011": 103,
+        "0100": 908,
+        "0101": 696,
+        "0110": 226,
+        "1000": 1028,
+        "1001": 536,
+        "1010": 643,
+        "1011": 155,
+        "1100": 123,
+        "1101": 156,
+        "1111": 33
+      },
+      "reference": {
+        "0000": 0.21796480419227815,
+        "1000": 0.12499999999999974,
+        "0100": 0.10669417382415901,
+        "1100": 0.013729369631880565,
+        "0010": 0.10669417382415905,
+        "1010": 0.08002063036811927,
+        "0110": 0.026673543456039762,
+        "1110": 2.2268564981977415e-34,
+        "0001": 0.12499999999999974,
+        "1001": 0.06328519580772128,
+        "0101": 0.08002063036811927,
+        "1101": 0.01830582617584076,
+        "0011": 0.01372936963188058,
+        "1011": 0.018305826175840752,
+        "0111": 4.333342374871281e-33,
+        "1111": 0.004576456543960182
+      },
+      "total_variation": 0.01734578612289818,
+      "model": {
+        "axes": [
+          "X1",
+          "X2",
+          "X3",
+          "X4",
+          "Z1Z2",
+          "Z2Z3",
+          "Z3Z4"
+        ],
+        "retained": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          4,
+          4,
+          0
+        ],
+        "eager_peak": 5
+      }
+    },
+    {
+      "input": "examples/paper/chain_layers.qasm",
+      "sha256": "dd349b683c68e8fb26b3a85020d9c324207e0cd20f30000af411dd9d3a7ee783",
+      "args": [
+        "--task1",
+        "./",
+        "chain_layers",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 4,
+        "prepared_qubits": 57344,
+        "read_release": 57344,
+        "basis_h": 53315,
+        "basis_s": 14356,
+        "parity_cx": 73769
+      },
+      "histogram": {
+        "0000": 1778,
+        "0001": 946,
+        "0010": 860,
+        "0011": 119,
+        "0100": 898,
+        "0101": 606,
+        "0110": 245,
+        "1000": 1068,
+        "1001": 545,
+        "1010": 670,
+        "1011": 168,
+        "1100": 109,
+        "1101": 150,
+        "1111": 30
+      },
+      "reference": {
+        "0000": 0.21796480419227815,
+        "1000": 0.12499999999999974,
+        "0100": 0.10669417382415901,
+        "1100": 0.013729369631880565,
+        "0010": 0.10669417382415905,
+        "1010": 0.08002063036811927,
+        "0110": 0.026673543456039762,
+        "1110": 2.2268564981977415e-34,
+        "0001": 0.12499999999999974,
+        "1001": 0.06328519580772128,
+        "0101": 0.08002063036811927,
+        "1101": 0.01830582617584076,
+        "0011": 0.01372936963188058,
+        "1011": 0.018305826175840752,
+        "0111": 4.333342374871281e-33,
+        "1111": 0.004576456543960182
+      },
+      "total_variation": 0.019543051747897902,
+      "model": {
+        "axes": [
+          "X1",
+          "X2",
+          "X3",
+          "X4",
+          "Z1Z2",
+          "Z2Z3",
+          "Z3Z4"
+        ],
+        "retained": [
+          0,
+          1,
+          2,
+          3,
+          3,
+          2,
+          1,
+          0
+        ],
+        "eager_peak": 4
+      }
+    },
+    {
+      "input": "examples/paper/chain_sweep.qasm",
+      "sha256": "f1aca8fc4331d8e494f70bae7022ae5281f9607b2d7b11c7637980e912abb928",
+      "args": [
+        "--task1",
+        "./",
+        "chain_sweep",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 3,
+        "prepared_qubits": 57344,
+        "read_release": 57344,
+        "basis_h": 65536,
+        "basis_s": 20440,
+        "parity_cx": 57402
+      },
+      "histogram": {
+        "0000": 1783,
+        "0001": 961,
+        "0010": 860,
+        "0011": 112,
+        "0100": 929,
+        "0101": 648,
+        "0110": 226,
+        "1000": 1023,
+        "1001": 486,
+        "1010": 701,
+        "1011": 159,
+        "1100": 104,
+        "1101": 158,
+        "1111": 42
+      },
+      "reference": {
+        "0000": 0.21796480419227815,
+        "1000": 0.12499999999999974,
+        "0100": 0.10669417382415901,
+        "1100": 0.013729369631880565,
+        "0010": 0.10669417382415905,
+        "1010": 0.08002063036811927,
+        "0110": 0.026673543456039762,
+        "1110": 6.078716386972213e-34,
+        "0001": 0.12499999999999974,
+        "1001": 0.06328519580772128,
+        "0101": 0.08002063036811927,
+        "1101": 0.01830582617584076,
+        "0011": 0.01372936963188058,
+        "1011": 0.01830582617584076,
+        "0111": 4.068527007518036e-33,
+        "1111": 0.004576456543960182
+      },
+      "total_variation": 0.015809285643539315,
+      "model": {
+        "axes": [
+          "X1",
+          "X2",
+          "Z1Z2",
+          "X3",
+          "Z2Z3",
+          "X4",
+          "Z3Z4"
+        ],
+        "retained": [
+          0,
+          1,
+          2,
+          1,
+          2,
+          1,
+          1,
+          0
+        ],
+        "eager_peak": 3
+      }
+    },
+    {
+      "input": "examples/paper/cs_native.qasm",
+      "sha256": "07cf69b3de955f33d1a3bc6be1b8df45594097bf49f049bb2f4e9e0a9d63d9a6",
+      "args": [
+        "--task1",
+        "./",
+        "cs_native",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 2,
+        "prepared_qubits": 16384,
+        "read_release": 16384,
+        "basis_h": 16384,
+        "basis_s": 0,
+        "parity_cx": 0
+      },
+      "histogram": {
+        "00": 5106,
+        "01": 1006,
+        "10": 1039,
+        "11": 1041
+      },
+      "reference": {
+        "00": 0.6249999999999998,
+        "10": 0.1249999999999999,
+        "01": 0.1249999999999999,
+        "11": 0.1249999999999999
+      },
+      "total_variation": 0.0039062499999999375
+    },
+    {
+      "input": "examples/paper/cs_synth.qasm",
+      "sha256": "86fa04458b62bca9882e51d6111d2a5cacdcec97767538bf08200e060d403b22",
+      "args": [
+        "--task1",
+        "./",
+        "cs_synth",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 2,
+        "prepared_qubits": 24576,
+        "read_release": 24576,
+        "basis_h": 32768,
+        "basis_s": 4029,
+        "parity_cx": 16384
+      },
+      "histogram": {
+        "00": 5102,
+        "01": 1040,
+        "10": 1010,
+        "11": 1040
+      },
+      "reference": {
+        "00": 0.6249999999999998,
+        "10": 0.1249999999999999,
+        "01": 0.1249999999999999,
+        "11": 0.12499999999999986
+      },
+      "total_variation": 0.0039062499999999584
+    },
+    {
+      "input": "examples/paper/ccz_native.qasm",
+      "sha256": "832e6d3801a1039e2e36af0e4e5b33c08a64c1ba92a53af5c6cce4494b7fc9cd",
+      "args": [
+        "--task1",
+        "./",
+        "ccz_native",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 3,
+        "prepared_qubits": 24576,
+        "read_release": 24576,
+        "basis_h": 24576,
+        "basis_s": 0,
+        "parity_cx": 0
+      },
+      "histogram": {
+        "000": 4596,
+        "001": 510,
+        "010": 508,
+        "011": 498,
+        "100": 528,
+        "101": 511,
+        "110": 529,
+        "111": 512
+      },
+      "reference": {
+        "000": 0.5624999999999997,
+        "100": 0.062499999999999944,
+        "010": 0.062499999999999944,
+        "110": 0.062499999999999944,
+        "001": 0.062499999999999944,
+        "101": 0.062499999999999944,
+        "011": 0.062499999999999944,
+        "111": 0.062499999999999944
+      },
+      "total_variation": 0.004028320312499806
+    },
+    {
+      "input": "examples/paper/ccz_synth.qasm",
+      "sha256": "c6c4f89dbb59f734c577480ff7959a9d63210c5176531e901b67540d313e6eba",
+      "args": [
+        "--task1",
+        "./",
+        "ccz_synth",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 4,
+        "prepared_qubits": 57344,
+        "read_release": 57344,
+        "basis_h": 73728,
+        "basis_s": 24812,
+        "parity_cx": 73728
+      },
+      "histogram": {
+        "000": 4528,
+        "001": 514,
+        "010": 546,
+        "011": 531,
+        "100": 512,
+        "101": 497,
+        "110": 502,
+        "111": 562
+      },
+      "reference": {
+        "000": 0.5624999999999997,
+        "100": 0.062499999999999944,
+        "010": 0.062499999999999944,
+        "110": 0.062499999999999944,
+        "001": 0.062499999999999944,
+        "101": 0.062499999999999944,
+        "011": 0.062499999999999944,
+        "111": 0.062499999999999944
+      },
+      "total_variation": 0.012817382812499917
+    },
+    {
+      "input": "examples/paper/mixed.qasm",
+      "sha256": "425b84d0dc43abd35277fd0792735719790b6632756c8bf923203017cea2abf6",
+      "args": [
+        "--task1",
+        "./",
+        "mixed",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 5,
+        "prepared_qubits": 49152,
+        "read_release": 49152,
+        "basis_h": 42004,
+        "basis_s": 8248,
+        "parity_cx": 49083
+      },
+      "histogram": {
+        "0": 3361,
+        "1": 4831
+      },
+      "reference": {
+        "0": 0.41161165235168107,
+        "1": 0.5883883476483175
+      },
+      "total_variation": 0.0013333320391817893
+    },
+    {
+      "input": "examples/paper/mixed.qasm",
+      "sha256": "425b84d0dc43abd35277fd0792735719790b6632756c8bf923203017cea2abf6",
+      "args": [
+        "--task2",
+        "./",
+        "mixed",
+        "--cap",
+        "3",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 4247,
+        "peak_live": 3,
+        "prepared_qubits": 9356,
+        "read_release": 9356,
+        "basis_h": 8494,
+        "basis_s": 3803,
+        "parity_cx": 5109
+      },
+      "samples": 4247,
+      "estimate": 0.588592,
+      "circuits": 7,
+      "live": 3,
+      "selected": "fixed",
+      "norm": 2.5,
+      "modeled_peak": 3,
+      "reference": 0.5883883476483175,
+      "absolute_error": 0.00020365235168251505,
+      "sign_reference": -0.17677669529663498,
+      "sign_estimate": -0.177184,
+      "within_target": true,
+      "regression_limit": 0.11859263433417373
+    },
+    {
+      "input": "examples/paper/mixed.qasm",
+      "sha256": "425b84d0dc43abd35277fd0792735719790b6632756c8bf923203017cea2abf6",
+      "args": [
+        "--task2",
+        "./",
+        "mixed",
+        "--cap",
+        "2",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 5128,
+        "peak_live": 2,
+        "prepared_qubits": 9971,
+        "read_release": 9971,
+        "basis_h": 11391,
+        "basis_s": 5681,
+        "parity_cx": 5251
+      },
+      "samples": 5128,
+      "estimate": 0.59063,
+      "circuits": 15,
+      "live": 2,
+      "selected": "fixed",
+      "norm": 2.75,
+      "modeled_peak": 2,
+      "reference": 0.5883883476483175,
+      "absolute_error": 0.0022416523516824993,
+      "sign_reference": -0.17677669529663498,
+      "sign_estimate": -0.18125999999999998,
+      "within_target": true,
+      "regression_limit": 0.11871826026238513
+    },
+    {
+      "input": "examples/paper/mixed_synth.qasm",
+      "sha256": "7a5791e1e9f3450c010b8f67b8694c91c6df80f92510aac61b21c1a75a24361b",
+      "args": [
+        "--task1",
+        "./",
+        "mixed_synth",
+        "--mbqc",
+        "--two-sided",
+        "--shots",
+        "8192",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 8192,
+        "peak_live": 4,
+        "prepared_qubits": 73728,
+        "read_release": 73728,
+        "basis_h": 113670,
+        "basis_s": 85206,
+        "parity_cx": 137089
+      },
+      "histogram": {
+        "0": 3417,
+        "1": 4775
+      },
+      "reference": {
+        "0": 0.41161165235168107,
+        "1": 0.5883883476483175
+      },
+      "total_variation": 0.005502605460818211
+    },
+    {
+      "input": "examples/paper/mixed_synth.qasm",
+      "sha256": "7a5791e1e9f3450c010b8f67b8694c91c6df80f92510aac61b21c1a75a24361b",
+      "args": [
+        "--task2",
+        "./",
+        "mixed_synth",
+        "--cap",
+        "3",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 1383,
+        "peak_live": 3,
+        "prepared_qubits": 11064,
+        "read_release": 11064,
+        "basis_h": 15213,
+        "basis_s": 6879,
+        "parity_cx": 13859
+      },
+      "samples": 1383,
+      "estimate": 0.593565,
+      "circuits": 3,
+      "live": 3,
+      "selected": "fixed",
+      "norm": 1.41421,
+      "modeled_peak": 3,
+      "reference": 0.5883883476483175,
+      "absolute_error": 0.00517665235168252,
+      "sign_reference": -0.17677669529663498,
+      "sign_estimate": -0.18713000000000002,
+      "within_target": true,
+      "regression_limit": 0.11756056155311902
+    },
+    {
+      "input": "examples/paper/mixed_synth.qasm",
+      "sha256": "7a5791e1e9f3450c010b8f67b8694c91c6df80f92510aac61b21c1a75a24361b",
+      "args": [
+        "--task2",
+        "./",
+        "mixed_synth",
+        "--cap",
+        "2",
+        "--precision",
+        "0.05",
+        "--confidence",
+        "0.99",
+        "--opt-sampling",
+        "--adaptive",
+        "--seed",
+        "7",
+        "--threads",
+        "1"
+      ],
+      "counters": {
+        "schema": 1,
+        "backend": "cpu-reference",
+        "sessions": 7871,
+        "peak_live": 2,
+        "prepared_qubits": 42048,
+        "read_release": 42048,
+        "basis_h": 45867,
+        "basis_s": 20236,
+        "parity_cx": 30722
+      },
+      "samples": 7871,
+      "estimate": 0.570054,
+      "circuits": 57,
+      "live": 2,
+      "selected": "tree",
+      "norm": 3.41421,
+      "modeled_peak": 2,
+      "reference": 0.5883883476483175,
+      "absolute_error": 0.01833434764831754,
+      "sign_reference": -0.17677669529663498,
+      "sign_estimate": -0.1401079999999999,
+      "within_target": true,
+      "regression_limit": 0.11896908240621973
+    }
+  ]
+}

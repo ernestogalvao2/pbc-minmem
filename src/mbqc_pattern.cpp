@@ -212,6 +212,18 @@ MbqcPattern MbqcPattern::from_msi(const MsiResult& msi) {
     }
 
     pat.num_cbits = static_cast<int>(bit_id.size());
+    std::vector<bool> cbit_used(static_cast<size_t>(pat.num_cbits), false);
+    for (const auto& m : pat.measurements) {
+        for (int b : m.cond)
+            if (b >= 0 && b < pat.num_cbits) cbit_used[static_cast<size_t>(b)] = true;
+        for (const auto& c : m.corrections)
+            for (int b : c.cond)
+                if (b >= 0 && b < pat.num_cbits) cbit_used[static_cast<size_t>(b)] = true;
+    }
+    for (auto& m : pat.measurements) {
+        m.gates_feedback = !m.corrections.empty() ||
+            (m.cbit >= 0 && m.cbit < pat.num_cbits && cbit_used[static_cast<size_t>(m.cbit)]);
+    }
     assert(static_cast<int>(pat.measurements.size()) == msi.nr_mmts);
     return pat;
 }

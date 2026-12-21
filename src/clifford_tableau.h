@@ -43,6 +43,11 @@ public:
     // Construct identity tableau (U = I).
     explicit CliffordTableau(int n);
 
+    // Reset this tableau to a pre-computed snapshot of the same size (zero heap allocs).
+    void reset_from(const CliffordTableau& snap);
+    // Reset this tableau back to identity of size `new_n` (reuses capacity when new_n == n).
+    void reset_identity(int new_n);
+
     // ── Backward gate update rules ───────────────────────────────────────────
 
     // H on qubit q.
@@ -70,6 +75,12 @@ public:
     // If `z_stab_idx >= 0`, P = +Z_{z_stab_idx}; else P is `*P_ptr`.
     void backward_v_with_row(int z_stab_idx, const PauliOperator* P_ptr,
                              int row_q, int sP, int sQ);
+    // Copy full n-qubit packed words of row `r` into dst_x, dst_z (each of length n_words()).
+    int n_words() const { return W_; }
+    void extract_row_packed(int r, uint64_t* dst_x, uint64_t* dst_z, uint8_t& sign) const;
+    // Same as backward_v_with_row, where P is given by full n-qubit packed words px, pz (length W_).
+    void backward_v_with_packed_row(const uint64_t* px, const uint64_t* pz,
+                                    uint8_t p_sign, int row_q, int sP, int sQ);
 
     // [P2.1, 2026-12-05] Mark qubit q as permanently retired (no further gate or
     // extraction will touch rows q or n+q).  Removes q from backward_v's active

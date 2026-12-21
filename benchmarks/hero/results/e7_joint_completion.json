@@ -1,0 +1,500 @@
+[
+  {
+    "circuit": "five_t_joint (3q, 5T, App. B.2)",
+    "n": 3,
+    "t_in": 5,
+    "m_meas": 1,
+    "thm32_peak": 2,
+    "ts_off": {
+      "w_peak": 4,
+      "magic_out": 5,
+      "compile_ms": 0.3
+    },
+    "ts_xyz": {
+      "w_peak": 3,
+      "magic_out": 5,
+      "compile_ms": 0.3
+    },
+    "ts_joint": {
+      "w_peak": 2,
+      "magic_out": 5,
+      "compile_ms": 0.3
+    },
+    "marginal_p_orig": 0.37395,
+    "marginal_p_joint": 0.3755,
+    "marginal_z": 0.32
+  },
+  {
+    "circuit": "Eagle Z62 d=5 (LC)",
+    "n": 19,
+    "t_in": 44,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 13,
+      "magic_out": 30,
+      "compile_ms": 1.1
+    },
+    "ts_z": {
+      "w_peak": 8,
+      "magic_out": 30,
+      "compile_ms": 1.0
+    },
+    "ts_xyz": {
+      "w_peak": 8,
+      "magic_out": 30,
+      "compile_ms": 8.2
+    },
+    "re_off": {
+      "w_peak": 13,
+      "magic_out": 30,
+      "compile_ms": 13.3
+    },
+    "re_z": {
+      "w_peak": 6,
+      "magic_out": 30,
+      "compile_ms": 4.5
+    },
+    "re_xyz": {
+      "w_peak": 6,
+      "magic_out": 30,
+      "compile_ms": 11.6
+    },
+    "thm32_input_order_peak": 9,
+    "thm32_ms": 37.7,
+    "ts_joint": {
+      "w_peak": 7,
+      "magic_out": 30,
+      "compile_ms": 1.1
+    },
+    "re_joint": {
+      "w_peak": 5,
+      "magic_out": 30,
+      "compile_ms": 4.6
+    },
+    "marginal_check": {
+      "p_orig": 0.2346,
+      "p_joint": 0.2397,
+      "z_sigma": 0.85
+    }
+  },
+  {
+    "circuit": "Eagle O10 d=5 (LC)",
+    "n": 30,
+    "t_in": 105,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 28,
+      "magic_out": 89,
+      "compile_ms": 2.5
+    },
+    "ts_z": {
+      "w_peak": 22,
+      "magic_out": 89,
+      "compile_ms": 2.4
+    },
+    "ts_xyz": {
+      "w_peak": 21,
+      "magic_out": 89,
+      "compile_ms": 75.5
+    },
+    "re_off": {
+      "w_peak": 27,
+      "magic_out": 89,
+      "compile_ms": 132.9
+    },
+    "re_z": {
+      "w_peak": 10,
+      "magic_out": 89,
+      "compile_ms": 23.3
+    },
+    "re_xyz": {
+      "w_peak": 10,
+      "magic_out": 89,
+      "compile_ms": 98.6
+    },
+    "thm32_input_order_peak": 22,
+    "thm32_ms": 227.2,
+    "ts_joint": {
+      "w_peak": 20,
+      "magic_out": 89,
+      "compile_ms": 2.9
+    },
+    "re_joint": {
+      "w_peak": 10,
+      "magic_out": 89,
+      "compile_ms": 27.8
+    }
+  },
+  {
+    "circuit": "Eagle O17 d=5 (LC)",
+    "n": 59,
+    "t_in": 200,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 52,
+      "magic_out": 158,
+      "compile_ms": 6.5
+    },
+    "ts_z": {
+      "w_peak": 40,
+      "magic_out": 158,
+      "compile_ms": 7.0
+    },
+    "ts_xyz": {
+      "w_peak": 40,
+      "magic_out": 158,
+      "compile_ms": 497.7
+    },
+    "re_off": {
+      "w_peak": 41,
+      "magic_out": 158,
+      "compile_ms": 884.7
+    },
+    "re_z": {
+      "w_peak": 16,
+      "magic_out": 158,
+      "compile_ms": 94.6
+    },
+    "re_xyz": {
+      "w_peak": 12,
+      "magic_out": 158,
+      "compile_ms": 610.3
+    },
+    "thm32_input_order_peak": 38,
+    "thm32_ms": 1620.6,
+    "ts_joint": {
+      "w_peak": 33,
+      "magic_out": 162,
+      "compile_ms": 8.7
+    },
+    "re_joint": {
+      "w_peak": 13,
+      "magic_out": 162,
+      "compile_ms": 105.9
+    }
+  },
+  {
+    "circuit": "Eagle Z62 d=8 (LC)",
+    "n": 54,
+    "t_in": 169,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 46,
+      "magic_out": 139,
+      "compile_ms": 5.2
+    },
+    "ts_z": {
+      "w_peak": 31,
+      "magic_out": 139,
+      "compile_ms": 5.5
+    },
+    "ts_xyz": {
+      "w_peak": 29,
+      "magic_out": 139,
+      "compile_ms": 384.0
+    },
+    "re_off": {
+      "w_peak": 46,
+      "magic_out": 139,
+      "compile_ms": 539.3
+    },
+    "re_z": {
+      "w_peak": 15,
+      "magic_out": 139,
+      "compile_ms": 68.6
+    },
+    "re_xyz": {
+      "w_peak": 12,
+      "magic_out": 139,
+      "compile_ms": 447.3
+    },
+    "thm32_input_order_peak": 30,
+    "thm32_ms": 1096.6,
+    "ts_joint": {
+      "w_peak": 24,
+      "magic_out": 141,
+      "compile_ms": 6.6
+    },
+    "re_joint": {
+      "w_peak": 11,
+      "magic_out": 141,
+      "compile_ms": 82.6
+    }
+  },
+  {
+    "circuit": "Eagle Z62 d=10 (LC)",
+    "n": 81,
+    "t_in": 315,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 71,
+      "magic_out": 267,
+      "compile_ms": 14.2
+    },
+    "ts_z": {
+      "w_peak": 54,
+      "magic_out": 267,
+      "compile_ms": 14.4
+    },
+    "ts_xyz": {
+      "w_peak": 51,
+      "magic_out": 267,
+      "compile_ms": 1858.3
+    },
+    "re_off": {
+      "w_peak": 71,
+      "magic_out": 267,
+      "compile_ms": 1831.8
+    },
+    "re_z": {
+      "w_peak": 23,
+      "magic_out": 267,
+      "compile_ms": 235.1
+    },
+    "re_xyz": {
+      "w_peak": 22,
+      "magic_out": 267,
+      "compile_ms": 2056.9
+    }
+  },
+  {
+    "circuit": "Sycamore K=20 N_D=24 (s=2028)",
+    "n": 53,
+    "t_in": 96,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 23,
+      "magic_out": 42,
+      "compile_ms": 23.3
+    },
+    "ts_z": {
+      "w_peak": 16,
+      "magic_out": 42,
+      "compile_ms": 24.3
+    },
+    "ts_xyz": {
+      "w_peak": 16,
+      "magic_out": 42,
+      "compile_ms": 77.2
+    },
+    "re_off": {
+      "w_peak": 23,
+      "magic_out": 42,
+      "compile_ms": 50.5
+    },
+    "re_z": {
+      "w_peak": 13,
+      "magic_out": 42,
+      "compile_ms": 30.8
+    },
+    "re_xyz": {
+      "w_peak": 11,
+      "magic_out": 42,
+      "compile_ms": 81.7
+    },
+    "thm32_input_order_peak": 22,
+    "thm32_ms": 745.1,
+    "ts_joint": {
+      "w_peak": 13,
+      "magic_out": 48,
+      "compile_ms": 29.2
+    },
+    "re_joint": {
+      "w_peak": 9,
+      "magic_out": 48,
+      "compile_ms": 36.3
+    }
+  },
+  {
+    "circuit": "Sycamore K=16 N_D=40 (s=2028)",
+    "n": 53,
+    "t_in": 160,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 42,
+      "magic_out": 82,
+      "compile_ms": 17.8
+    },
+    "ts_z": {
+      "w_peak": 29,
+      "magic_out": 82,
+      "compile_ms": 19.9
+    },
+    "ts_xyz": {
+      "w_peak": 25,
+      "magic_out": 82,
+      "compile_ms": 180.9
+    },
+    "re_off": {
+      "w_peak": 42,
+      "magic_out": 82,
+      "compile_ms": 117.5
+    },
+    "re_z": {
+      "w_peak": 27,
+      "magic_out": 82,
+      "compile_ms": 38.9
+    },
+    "re_xyz": {
+      "w_peak": 23,
+      "magic_out": 82,
+      "compile_ms": 201.7
+    },
+    "thm32_input_order_peak": 30,
+    "thm32_ms": 1304.4,
+    "ts_joint": {
+      "w_peak": 25,
+      "magic_out": 82,
+      "compile_ms": 21.0
+    },
+    "re_joint": {
+      "w_peak": 24,
+      "magic_out": 82,
+      "compile_ms": 39.8
+    }
+  },
+  {
+    "circuit": "Sycamore K=18 N_D=40 (s=2021)",
+    "n": 53,
+    "t_in": 160,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 43,
+      "magic_out": 83,
+      "compile_ms": 21.7
+    },
+    "ts_z": {
+      "w_peak": 31,
+      "magic_out": 83,
+      "compile_ms": 22.5
+    },
+    "ts_xyz": {
+      "w_peak": 28,
+      "magic_out": 83,
+      "compile_ms": 235.3
+    },
+    "re_off": {
+      "w_peak": 43,
+      "magic_out": 83,
+      "compile_ms": 117.4
+    },
+    "re_z": {
+      "w_peak": 28,
+      "magic_out": 83,
+      "compile_ms": 49.8
+    },
+    "re_xyz": {
+      "w_peak": 25,
+      "magic_out": 83,
+      "compile_ms": 255.1
+    },
+    "thm32_input_order_peak": 31,
+    "thm32_ms": 1339.0,
+    "ts_joint": {
+      "w_peak": 27,
+      "magic_out": 91,
+      "compile_ms": 25.7
+    },
+    "re_joint": {
+      "w_peak": 24,
+      "magic_out": 91,
+      "compile_ms": 51.6
+    }
+  },
+  {
+    "circuit": "Sycamore K=18 N_D=50 (s=2021)",
+    "n": 53,
+    "t_in": 200,
+    "m_meas": 1,
+    "ts_off": {
+      "w_peak": 54,
+      "magic_out": 104,
+      "compile_ms": 23.0
+    },
+    "ts_z": {
+      "w_peak": 36,
+      "magic_out": 104,
+      "compile_ms": 26.1
+    },
+    "ts_xyz": {
+      "w_peak": 33,
+      "magic_out": 104,
+      "compile_ms": 408.0
+    },
+    "re_off": {
+      "w_peak": 54,
+      "magic_out": 104,
+      "compile_ms": 217.4
+    },
+    "re_z": {
+      "w_peak": 36,
+      "magic_out": 104,
+      "compile_ms": 63.2
+    },
+    "re_xyz": {
+      "w_peak": 32,
+      "magic_out": 104,
+      "compile_ms": 448.6
+    },
+    "thm32_input_order_peak": 35,
+    "thm32_ms": 1708.3,
+    "ts_joint": {
+      "w_peak": 32,
+      "magic_out": 108,
+      "compile_ms": 25.9
+    },
+    "re_joint": {
+      "w_peak": 32,
+      "magic_out": 108,
+      "compile_ms": 66.6
+    }
+  },
+  {
+    "circuit": "QAOA 3-reg 20q p=1 (4 out)",
+    "n": 20,
+    "t_in": 50,
+    "m_meas": 4,
+    "ts_off": {
+      "w_peak": 9,
+      "magic_out": 22,
+      "compile_ms": 0.6
+    },
+    "ts_z": {
+      "w_peak": 4,
+      "magic_out": 22,
+      "compile_ms": 0.7
+    },
+    "ts_xyz": {
+      "w_peak": 4,
+      "magic_out": 22,
+      "compile_ms": 2.6
+    },
+    "re_off": {
+      "w_peak": 8,
+      "magic_out": 22,
+      "compile_ms": 15.8
+    },
+    "re_z": {
+      "w_peak": 3,
+      "magic_out": 22,
+      "compile_ms": 3.9
+    },
+    "re_xyz": {
+      "w_peak": 3,
+      "magic_out": 22,
+      "compile_ms": 5.5
+    },
+    "thm32_input_order_peak": 13,
+    "thm32_ms": 46.9,
+    "ts_joint": {
+      "w_peak": 13,
+      "magic_out": 34,
+      "compile_ms": 1.0
+    },
+    "re_joint": {
+      "w_peak": 6,
+      "magic_out": 34,
+      "compile_ms": 5.4
+    }
+  }
+]

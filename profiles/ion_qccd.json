@@ -1,0 +1,18 @@
+{
+  "name": "Ion QCCD (4x16 zones)",
+  "arch_preset": "ion-qccd",
+  "topology": "qccd-zones:4x16",
+  "n_qubits": 64,
+  "t_prep_us": 50.0,
+  "t_1q_us": 10.0,
+  "t_2q_us": 200.0,
+  "shuttle_us": 150.0,
+  "t_ro_us": 300.0,
+  "t_link_us": 10.0,
+  "t1_us": 10000000.0,
+  "t2_us": 1000000.0,
+  "err_1q": 0.0001,
+  "err_2q": 0.0015,
+  "err_ro": 0.002,
+  "native_cs_ccz": true
+}

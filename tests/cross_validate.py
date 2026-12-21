@@ -6,7 +6,7 @@ then compares output distributions using chi-squared tests.
 Also compares MSI (magic-state-injected) circuit generation line-by-line.
 
 Usage:
-    source ~/Documents/Claude/quantum-venv/bin/activate
+    activate a Python environment with Qiskit and Aer
     cd PBC_cpp
     python3 tests/cross_validate.py
 """

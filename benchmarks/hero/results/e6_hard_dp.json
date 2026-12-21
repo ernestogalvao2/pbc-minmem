@@ -1,0 +1,266 @@
+[
+  {
+    "circuit": "Grid 2x3 Ising 1st (6q, 13T)",
+    "n": 6,
+    "t_in": 13,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 491,
+      "dp_ms": 6.7
+    },
+    "mm_ts": {
+      "w_peak": 6,
+      "t_out": 13,
+      "compile_ms": 0.84
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 13,
+      "compile_ms": 1.12
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "Grid 2x4 Ising 1st (8q, 18T)",
+    "n": 8,
+    "t_in": 18,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 5197,
+      "dp_ms": 110.5
+    },
+    "mm_ts": {
+      "w_peak": 8,
+      "t_out": 18,
+      "compile_ms": 0.7
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 18,
+      "compile_ms": 1.94
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "Grid 3x3 Ising 1st (9q, 21T)",
+    "n": 9,
+    "t_in": 21,
+    "dp": {
+      "ok": true,
+      "exact_peak": 5,
+      "n_legal_prefixes": 21799,
+      "dp_ms": 649.9
+    },
+    "mm_ts": {
+      "w_peak": 9,
+      "t_out": 21,
+      "compile_ms": 1.1
+    },
+    "mm_re": {
+      "w_peak": 5,
+      "t_out": 21,
+      "compile_ms": 2.36
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (10q, 10T, s=1)",
+    "n": 10,
+    "t_in": 10,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 1024,
+      "dp_ms": 34.7
+    },
+    "mm_ts": {
+      "w_peak": 5,
+      "t_out": 10,
+      "compile_ms": 1.03
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 10,
+      "compile_ms": 1.66
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (10q, 10T, s=2)",
+    "n": 10,
+    "t_in": 10,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 1024,
+      "dp_ms": 32.8
+    },
+    "mm_ts": {
+      "w_peak": 5,
+      "t_out": 10,
+      "compile_ms": 1.15
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 10,
+      "compile_ms": 1.83
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (10q, 10T, s=3)",
+    "n": 10,
+    "t_in": 10,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 1024,
+      "dp_ms": 33.6
+    },
+    "mm_ts": {
+      "w_peak": 5,
+      "t_out": 10,
+      "compile_ms": 1.23
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 10,
+      "compile_ms": 2.16
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (12q, 12T, s=1)",
+    "n": 12,
+    "t_in": 12,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 4096,
+      "dp_ms": 189.7
+    },
+    "mm_ts": {
+      "w_peak": 5,
+      "t_out": 12,
+      "compile_ms": 1.52
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 12,
+      "compile_ms": 2.61
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (12q, 12T, s=2)",
+    "n": 12,
+    "t_in": 12,
+    "dp": {
+      "ok": true,
+      "exact_peak": 4,
+      "n_legal_prefixes": 4096,
+      "dp_ms": 187.6
+    },
+    "mm_ts": {
+      "w_peak": 5,
+      "t_out": 11,
+      "compile_ms": 1.12
+    },
+    "mm_re": {
+      "w_peak": 4,
+      "t_out": 11,
+      "compile_ms": 2.33
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (12q, 12T, s=3)",
+    "n": 12,
+    "t_in": 12,
+    "dp": {
+      "ok": true,
+      "exact_peak": 5,
+      "n_legal_prefixes": 4096,
+      "dp_ms": 179.7
+    },
+    "mm_ts": {
+      "w_peak": 6,
+      "t_out": 12,
+      "compile_ms": 1.16
+    },
+    "mm_re": {
+      "w_peak": 5,
+      "t_out": 12,
+      "compile_ms": 2.33
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (14q, 14T, s=1)",
+    "n": 14,
+    "t_in": 14,
+    "dp": {
+      "ok": true,
+      "exact_peak": 5,
+      "n_legal_prefixes": 16384,
+      "dp_ms": 936.5
+    },
+    "mm_ts": {
+      "w_peak": 7,
+      "t_out": 14,
+      "compile_ms": 1.38
+    },
+    "mm_re": {
+      "w_peak": 5,
+      "t_out": 14,
+      "compile_ms": 2.81
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (14q, 14T, s=2)",
+    "n": 14,
+    "t_in": 14,
+    "dp": {
+      "ok": true,
+      "exact_peak": 5,
+      "n_legal_prefixes": 16384,
+      "dp_ms": 903.0
+    },
+    "mm_ts": {
+      "w_peak": 7,
+      "t_out": 14,
+      "compile_ms": 1.75
+    },
+    "mm_re": {
+      "w_peak": 5,
+      "t_out": 14,
+      "compile_ms": 3.3
+    },
+    "gap": 0
+  },
+  {
+    "circuit": "RankWidth Graph (14q, 14T, s=3)",
+    "n": 14,
+    "t_in": 14,
+    "dp": {
+      "ok": true,
+      "exact_peak": 5,
+      "n_legal_prefixes": 16384,
+      "dp_ms": 903.1
+    },
+    "mm_ts": {
+      "w_peak": 7,
+      "t_out": 14,
+      "compile_ms": 1.41
+    },
+    "mm_re": {
+      "w_peak": 5,
+      "t_out": 14,
+      "compile_ms": 2.96
+    },
+    "gap": 0
+  }
+]

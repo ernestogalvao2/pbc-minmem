@@ -1,0 +1,28 @@
+{
+  "name": "Superconducting Heavy-Hex (65q)",
+  "arch_preset": "sc-heavyhex",
+  "topology": "heavy-hex:65",
+  "n_qubits": 65,
+  "t_prep_us": 0.1,
+  "t_1q_us": 0.03,
+  "t_2q_us": 0.10,
+  "shuttle_us": 0.0,
+  "t_ro_us": 1.0,
+  "t_link_us": 0.5,
+  "t1_us": 250.0,
+  "t2_us": 150.0,
+  "err_1q": 0.0003,
+  "err_2q": 0.005,
+  "err_ro": 0.01,
+  "native_cs_ccz": false,
+  "qubits": [
+    {"id": 0, "t2_us": 195.0, "err_ro": 0.006},
+    {"id": 1, "t2_us": 110.0, "err_ro": 0.018},
+    {"id": 2, "t2_us": 180.0, "err_ro": 0.007},
+    {"id": 5, "t2_us": 95.0, "err_ro": 0.022}
+  ],
+  "edges": [
+    {"u": 0, "v": 1, "err_2q": 0.009, "t_2q_us": 0.14},
+    {"u": 1, "v": 2, "err_2q": 0.004, "t_2q_us": 0.09}
+  ]
+}

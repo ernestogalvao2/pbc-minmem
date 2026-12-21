@@ -149,7 +149,7 @@ $(BUILDDIR)/graph_state.o: $(SRCDIR)/graph_state.cpp $(SRCDIR)/graph_state.h | $
 $(BUILDDIR)/pbc_compiler.o: $(SRCDIR)/pbc_compiler.cpp $(SRCDIR)/pbc_compiler.h $(SRCDIR)/pauli_operator.h $(SRCDIR)/qasm_parser.h $(SRCDIR)/statevector.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(MAIN_BIN): $(MAIN_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+$(MAIN_BIN): $(MAIN_SRC) $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(MAIN_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
 pbc: $(MAIN_BIN)
@@ -538,3 +538,113 @@ clean:
 	rm -rf $(BUILDDIR)
 
 $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ): $(HEADERS)
+
+.PHONY: test_live_backend test_latency_and_pivot demo-adapter libpbc test_session1 test_session2 test_session3 test_session4 test_session5 test_session6
+test: test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6
+test_live_backend: $(BUILDDIR)/test_live_backend
+	./$(BUILDDIR)/test_live_backend
+
+$(BUILDDIR)/test_live_backend: $(TESTDIR)/test_live_backend.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_latency_and_pivot: $(BUILDDIR)/test_latency_and_pivot
+	./$(BUILDDIR)/test_latency_and_pivot
+
+$(BUILDDIR)/test_latency_and_pivot: $(TESTDIR)/test_latency_and_pivot.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+demo-adapter: $(BUILDDIR)/demo_adapter
+
+$(BUILDDIR)/demo_adapter: examples/custom_backend_demo.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+# Shared library for C ABI and Python ctypes wrapper (zero external deps).
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  LIBPBC_EXT   := dylib
+  LIBPBC_FLAGS := -dynamiclib -install_name @rpath/libpbc_minmem.dylib
+else
+  LIBPBC_EXT   := so
+  LIBPBC_FLAGS := -shared
+endif
+PICDIR := $(BUILDDIR)/pic
+LIBPBC_BIN := $(BUILDDIR)/libpbc_minmem.$(LIBPBC_EXT)
+LIBPBC_SRCS := $(SRCS) $(SRCDIR)/graph_pbc.cpp $(SRCDIR)/lc_optimizer.cpp $(SRCDIR)/pbc_c_api.cpp
+LIBPBC_OBJS := $(patsubst $(SRCDIR)/%.cpp,$(PICDIR)/%.o,$(LIBPBC_SRCS))
+
+$(PICDIR):
+	mkdir -p $(PICDIR)
+
+$(PICDIR)/%.o: $(SRCDIR)/%.cpp $(HEADERS) | $(PICDIR)
+	$(CXX) $(CXXFLAGS) -fPIC -c $< -o $@
+
+$(LIBPBC_BIN): $(LIBPBC_OBJS) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(LIBPBC_FLAGS) $(LIBPBC_OBJS) -o $@
+
+libpbc: $(LIBPBC_BIN)
+
+test_session1: $(BUILDDIR)/test_session1
+	./$(BUILDDIR)/test_session1
+
+$(BUILDDIR)/test_session1: $(TESTDIR)/test_session1.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session1.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_session6: $(BUILDDIR)/test_session6
+	./$(BUILDDIR)/test_session6
+
+$(BUILDDIR)/test_session6: $(TESTDIR)/test_session6.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session6.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_session2: $(BUILDDIR)/test_session2
+	./$(BUILDDIR)/test_session2
+
+$(BUILDDIR)/test_session2: $(TESTDIR)/test_session2.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session2.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_session3: $(BUILDDIR)/test_session3
+	./$(BUILDDIR)/test_session3
+
+$(BUILDDIR)/test_session3: $(TESTDIR)/test_session3.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session3.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_session4: $(BUILDDIR)/test_session4
+	./$(BUILDDIR)/test_session4
+
+$(BUILDDIR)/test_session4: $(TESTDIR)/test_session4.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session4.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_session5: $(BUILDDIR)/test_session5
+	./$(BUILDDIR)/test_session5
+
+$(BUILDDIR)/test_session5: $(TESTDIR)/test_session5.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session5.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+# End-to-end checks for the shared examples in the two manuscripts.
+.PHONY: paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers
+MPICXX ?= mpicxx
+MPIRUN ?= mpirun
+
+pbc-mpi: $(BUILDDIR)/pbc_mpi
+
+$(BUILDDIR)/pbc_mpi: backends/mpi/pbc_mpi_main.cpp backends/mpi/mpi_live_backend.h $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(MPICXX) $(CXXFLAGS) -I$(SRCDIR) -Ibackends/mpi backends/mpi/pbc_mpi_main.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_mpi_backend: $(BUILDDIR)/pbc_mpi
+	$(MPIRUN) -np 2 ./$(BUILDDIR)/pbc_mpi --self-test
+	$(MPIRUN) -np 4 ./$(BUILDDIR)/pbc_mpi --self-test
+
+pbc-mps: $(BUILDDIR)/pbc_mps
+
+$(BUILDDIR)/pbc_mps: backends/mps/pbc_mps_main.cpp backends/mps/mps_backend.h $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -Ibackends/mps backends/mps/pbc_mps_main.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_mps_backend: $(BUILDDIR)/pbc_mps
+	./$(BUILDDIR)/pbc_mps --self-test
+
+check-gpu-headers:
+	$(CXX) $(CXXFLAGS) -Wno-pragma-once-outside-header -I$(SRCDIR) -fsyntax-only -x c++ backends/gpu/cuda_live_backend.h
+
+paper-check: $(MAIN_BIN)
+	python3 -B examples/paper_checks.py > $(BUILDDIR)/paper.json.tmp
+	mv $(BUILDDIR)/paper.json.tmp $(BUILDDIR)/paper.json
+	@echo "Verified 9 sampling schedules and 4 capped estimates in build/paper.json"

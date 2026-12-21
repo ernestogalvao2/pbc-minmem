@@ -1,0 +1,712 @@
+{
+  "meta": {
+    "cpu": "Apple M4",
+    "ncpu": "10",
+    "ram_gb": 32.0,
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+    "python": "3.13.7",
+    "power_source": "Now drawing from 'AC Power'",
+    "date": "2026-12-19 16:15:30"
+  },
+  "part1_aer_mps": [
+    {
+      "circuit": "Chain4 (4q, 7T)",
+      "shots": 1000,
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 23.191,
+        "run_ms": 12.879,
+        "total_ms": 36.07,
+        "unique_outcomes": 14,
+        "mps_log": null,
+        "wall_ms": 400.14
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 9.03,
+        "compile_ms": 0.909,
+        "shots_ms": 3.844,
+        "w_peak": 3,
+        "t_in": 0,
+        "t_out": 7,
+        "num_measured": 7.0
+      }
+    },
+    {
+      "circuit": "Heis-1D (12q, 33T)",
+      "shots": 1000,
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 12,
+        "transpile_ms": 16.3,
+        "run_ms": 20.85,
+        "total_ms": 37.15,
+        "unique_outcomes": 387,
+        "mps_log": null,
+        "wall_ms": 246.7
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 18.77,
+        "compile_ms": 1.266,
+        "shots_ms": 13.925,
+        "w_peak": 3,
+        "t_in": 0,
+        "t_out": 27,
+        "num_measured": 27.0
+      }
+    },
+    {
+      "circuit": "Eagle Z62 d=5 (19q LC, 44T)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 36.75,
+        "compile_ms": 12.67,
+        "shots_ms": 20.318,
+        "w_peak": 7,
+        "t_in": 0,
+        "t_out": 30,
+        "num_measured": 30.0
+      }
+    },
+    {
+      "circuit": "Ising-1D (24q, 94T)",
+      "shots": 1000,
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 24,
+        "transpile_ms": 16.539,
+        "run_ms": 39.63,
+        "total_ms": 56.169,
+        "unique_outcomes": 998,
+        "mps_log": null,
+        "wall_ms": 275.21
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 43.1,
+        "compile_ms": 11.693,
+        "shots_ms": 27.331,
+        "w_peak": 3,
+        "t_in": 0,
+        "t_out": 71,
+        "num_measured": 71.0
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 10T)",
+      "shots": 1000,
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 16.136,
+        "run_ms": 38.138,
+        "total_ms": 54.275,
+        "unique_outcomes": 999,
+        "mps_log": null,
+        "wall_ms": 273.4
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 16.0,
+        "compile_ms": 2.453,
+        "shots_ms": 9.546,
+        "w_peak": 2,
+        "t_in": 0,
+        "t_out": 5,
+        "num_measured": 5.0
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 16T)",
+      "shots": 1000,
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 16.334,
+        "run_ms": 29.971,
+        "total_ms": 46.305,
+        "unique_outcomes": 1000,
+        "mps_log": null,
+        "wall_ms": 262.32
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 14.91,
+        "compile_ms": 2.435,
+        "shots_ms": 8.628,
+        "w_peak": 2,
+        "t_in": 0,
+        "t_out": 3,
+        "num_measured": 3.0
+      }
+    },
+    {
+      "circuit": "Eagle O10 d=5 (30q LC, 105T)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 197.47,
+        "compile_ms": 96.259,
+        "shots_ms": 95.376,
+        "w_peak": 10,
+        "t_in": 0,
+        "t_out": 89,
+        "num_measured": 89.0
+      }
+    },
+    {
+      "circuit": "Sycamore K20/nd24 (53q, 96T)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 484.28,
+        "compile_ms": 95.735,
+        "shots_ms": 384.307,
+        "w_peak": 13,
+        "t_in": 0,
+        "t_out": 47,
+        "num_measured": 47.0
+      }
+    },
+    {
+      "circuit": "Sycamore K18/nd40 (53q, 160T)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 961.39,
+        "compile_ms": 236.297,
+        "shots_ms": 719.382,
+        "w_peak": 15,
+        "t_in": 0,
+        "t_out": 77,
+        "num_measured": 77.0
+      }
+    },
+    {
+      "circuit": "Eagle O17 d=5 (59q LC, 200T)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 1207.11,
+        "compile_ms": 659.467,
+        "shots_ms": 543.212,
+        "w_peak": 12,
+        "t_in": 0,
+        "t_out": 158,
+        "num_measured": 158.0
+      }
+    },
+    {
+      "circuit": "Ising-1D (100q, 597T)",
+      "shots": 1000,
+      "aer_mps": {
+        "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
+        "wall_ms": 243.2
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 898.21,
+        "compile_ms": 388.509,
+        "shots_ms": 504.255,
+        "w_peak": 4,
+        "t_in": 0,
+        "t_out": 498,
+        "num_measured": 498.0
+      }
+    },
+    {
+      "circuit": "Harvard hIQP (48q, in-block CX)",
+      "shots": 1000,
+      "aer_mps": {
+        "timeout": true,
+        "wall_ms": 60000.0
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 25286.37,
+        "compile_ms": 42.669,
+        "shots_ms": 25237.891,
+        "w_peak": 20,
+        "t_in": 0,
+        "t_out": 132,
+        "num_measured": 132.0
+      }
+    },
+    {
+      "circuit": "Eagle full d=5 (127q, 635T, 1sh)",
+      "shots": 1,
+      "aer_mps": {
+        "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (127) in circuit-46 is greater than maximum (63) in the coupling_map'",
+        "wall_ms": 260.81
+      },
+      "pbc_minmem": {
+        "ok": true,
+        "wall_ms": 7385.52,
+        "compile_ms": 433.823,
+        "shots_ms": 6941.592,
+        "w_peak": 23,
+        "t_in": 0,
+        "t_out": 635,
+        "num_measured": 635.0
+      }
+    }
+  ],
+  "part2_sycamore_nd50": {
+    "K16_nd50": {
+      "K": 16,
+      "N_D": 50,
+      "w_median": 14.0,
+      "w_min": 11,
+      "w_max": 17,
+      "n_simulable_W<=24": 10,
+      "seeds": [
+        {
+          "seed": 2020,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 50,
+          "w_peak": 13,
+          "compile_ms": 96.901,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.416
+        },
+        {
+          "seed": 2021,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 51,
+          "w_peak": 12,
+          "compile_ms": 135.133,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.417
+        },
+        {
+          "seed": 2022,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 61,
+          "w_peak": 14,
+          "compile_ms": 156.997,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.25
+        },
+        {
+          "seed": 2023,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 69,
+          "w_peak": 17,
+          "compile_ms": 144.275,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.0
+        },
+        {
+          "seed": 2024,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 69,
+          "w_peak": 14,
+          "compile_ms": 148.44,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.125
+        },
+        {
+          "seed": 2025,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 70,
+          "w_peak": 14,
+          "compile_ms": 136.116,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.0
+        },
+        {
+          "seed": 2026,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 68,
+          "w_peak": 15,
+          "compile_ms": 166.595,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.25
+        },
+        {
+          "seed": 2027,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 77,
+          "w_peak": 16,
+          "compile_ms": 185.847,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.208
+        },
+        {
+          "seed": 2028,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 64,
+          "w_peak": 13,
+          "compile_ms": 115.526,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.584
+        },
+        {
+          "seed": 2029,
+          "n_iswap_lc": 215,
+          "native_2q": 217,
+          "t_in": 0,
+          "t_out": 66,
+          "w_peak": 11,
+          "compile_ms": 152.046,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.792
+        }
+      ],
+      "exact_laptop_runs": [
+        {
+          "tag": "median_seed",
+          "seed": 2024,
+          "w_peak": 14,
+          "shots": 100000,
+          "threads": 8,
+          "result": {
+            "ok": true,
+            "wall_ms": 26441.91,
+            "compile_ms": 157.198,
+            "shots_ms": 26274.72,
+            "w_peak": 14,
+            "t_in": 0,
+            "t_out": 69,
+            "num_measured": 69.0
+          }
+        }
+      ]
+    },
+    "K18_nd50": {
+      "K": 18,
+      "N_D": 50,
+      "w_median": 18.5,
+      "w_min": 11,
+      "w_max": 23,
+      "n_simulable_W<=24": 10,
+      "seeds": [
+        {
+          "seed": 2020,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 73,
+          "w_peak": 15,
+          "compile_ms": 461.832,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.708
+        },
+        {
+          "seed": 2021,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 78,
+          "w_peak": 17,
+          "compile_ms": 289.982,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.375
+        },
+        {
+          "seed": 2022,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 94,
+          "w_peak": 23,
+          "compile_ms": 334.872,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.376
+        },
+        {
+          "seed": 2023,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 69,
+          "w_peak": 15,
+          "compile_ms": 239.14,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.333
+        },
+        {
+          "seed": 2024,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 89,
+          "w_peak": 21,
+          "compile_ms": 282.857,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.542
+        },
+        {
+          "seed": 2025,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 56,
+          "w_peak": 11,
+          "compile_ms": 174.054,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.792
+        },
+        {
+          "seed": 2026,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 98,
+          "w_peak": 20,
+          "compile_ms": 282.348,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.25
+        },
+        {
+          "seed": 2027,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 91,
+          "w_peak": 21,
+          "compile_ms": 252.911,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.126
+        },
+        {
+          "seed": 2028,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 68,
+          "w_peak": 17,
+          "compile_ms": 212.584,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 2.167
+        },
+        {
+          "seed": 2029,
+          "n_iswap_lc": 317,
+          "native_2q": 319,
+          "t_in": 0,
+          "t_out": 91,
+          "w_peak": 22,
+          "compile_ms": 320.954,
+          "parity_cx": 0.0,
+          "age_max": 0,
+          "ctrl_p50_us": 1.292
+        }
+      ],
+      "exact_laptop_runs": [
+        {
+          "tag": "median_seed",
+          "seed": 2026,
+          "w_peak": 20,
+          "shots": 10000,
+          "threads": 4,
+          "result": {
+            "timeout": true,
+            "wall_ms": 120000.0
+          }
+        }
+      ]
+    }
+  },
+  "part3_multicore": [
+    {
+      "circuit": "Ising-1D (100q, 597T, W=4)",
+      "shots": 10000,
+      "by_threads": {
+        "1": {
+          "ok": true,
+          "wall_ms": 6059.1,
+          "compile_ms": 765.207,
+          "shots_ms": 5272.924,
+          "w_peak": 4,
+          "t_in": 0,
+          "t_out": 498,
+          "num_measured": 498.0
+        },
+        "2": {
+          "ok": true,
+          "wall_ms": 4162.94,
+          "compile_ms": 382.681,
+          "shots_ms": 3757.003,
+          "w_peak": 4,
+          "t_in": 0,
+          "t_out": 498,
+          "num_measured": 498.0
+        },
+        "4": {
+          "ok": true,
+          "wall_ms": 3206.99,
+          "compile_ms": 513.178,
+          "shots_ms": 2663.133,
+          "w_peak": 4,
+          "t_in": 0,
+          "t_out": 498,
+          "num_measured": 498.0
+        },
+        "8": {
+          "ok": true,
+          "wall_ms": 2368.41,
+          "compile_ms": 575.142,
+          "shots_ms": 1756.933,
+          "w_peak": 4,
+          "t_in": 0,
+          "t_out": 498,
+          "num_measured": 498.0
+        }
+      }
+    },
+    {
+      "circuit": "Eagle O17 d=5 (59q LC, W=12)",
+      "shots": 10000,
+      "by_threads": {
+        "1": {
+          "ok": true,
+          "wall_ms": 6310.4,
+          "compile_ms": 989.96,
+          "shots_ms": 5312.955,
+          "w_peak": 12,
+          "t_in": 0,
+          "t_out": 158,
+          "num_measured": 158.0
+        },
+        "2": {
+          "ok": true,
+          "wall_ms": 4647.06,
+          "compile_ms": 681.083,
+          "shots_ms": 3960.937,
+          "w_peak": 12,
+          "t_in": 0,
+          "t_out": 158,
+          "num_measured": 158.0
+        },
+        "4": {
+          "ok": true,
+          "wall_ms": 3438.05,
+          "compile_ms": 796.939,
+          "shots_ms": 2634.931,
+          "w_peak": 12,
+          "t_in": 0,
+          "t_out": 158,
+          "num_measured": 158.0
+        },
+        "8": {
+          "ok": true,
+          "wall_ms": 2684.99,
+          "compile_ms": 913.949,
+          "shots_ms": 1763.48,
+          "w_peak": 12,
+          "t_in": 0,
+          "t_out": 158,
+          "num_measured": 158.0
+        }
+      }
+    },
+    {
+      "circuit": "Sycamore K18/nd40 (53q, W=15)",
+      "shots": 10000,
+      "by_threads": {
+        "1": {
+          "ok": true,
+          "wall_ms": 7794.73,
+          "compile_ms": 467.835,
+          "shots_ms": 7319.675,
+          "w_peak": 15,
+          "t_in": 0,
+          "t_out": 77,
+          "num_measured": 77.0
+        },
+        "2": {
+          "ok": true,
+          "wall_ms": 5549.78,
+          "compile_ms": 245.51,
+          "shots_ms": 5299.561,
+          "w_peak": 15,
+          "t_in": 0,
+          "t_out": 77,
+          "num_measured": 77.0
+        },
+        "4": {
+          "ok": true,
+          "wall_ms": 4083.3,
+          "compile_ms": 301.751,
+          "shots_ms": 3775.398,
+          "w_peak": 15,
+          "t_in": 0,
+          "t_out": 77,
+          "num_measured": 77.0
+        },
+        "8": {
+          "ok": true,
+          "wall_ms": 2985.67,
+          "compile_ms": 394.22,
+          "shots_ms": 2583.849,
+          "w_peak": 15,
+          "t_in": 0,
+          "t_out": 77,
+          "num_measured": 77.0
+        }
+      }
+    }
+  ]
+}

@@ -59,7 +59,7 @@ static int tests_failed = 0;
 static const std::string TOY1_DIR = isolated_dir("circuits/ToyExample1/", "test_pbc_statistical");
 static const std::string TOY2_DIR = isolated_dir("circuits/ToyExample2/", "test_pbc_statistical");
 static const std::string TOY3_DIR = isolated_dir("circuits/ToyExample3/", "test_pbc_statistical");
-static const std::string RAND_DIR = "/tmp/pbc_stat_test/";
+static const std::string RAND_DIR = "build/pbc_stat_test/";
 
 // ============================================================
 // Direct QASM simulator (ground truth)

@@ -1335,6 +1335,37 @@ static void test_opt_sampling() {
             std::fabs(CZ.z) > 5.0 && std::fabs(CK1.z) > 5.0) PASS();
         else FAIL("opt_sampling coverage/controls check failed");
     }
+
+    TEST("rotation-frame same-axis merge in --cap (cross-H T+T=S & Cuccaro-2 7T parity readout)");
+    {
+        // Cuccaro 2-bit 7-T with parity readout: optimize_t_count leaves 24 T (reg_base=4),
+        // while rotation-frame same-axis merging reduces to 16 T (8 after free, reg_base=2, Z=1 at C=2!).
+        std::ifstream cf("circuits/bench/cuccaro/cuccaro_2_7t.qasm");
+        std::ostringstream body;
+        std::string ln;
+        while (std::getline(cf, ln)) {
+            if (ln.rfind("measure ", 0) == 0) continue;
+            body << ln << "\n";
+        }
+        for (int q = 1; q < 6; ++q) body << "cx q[" << q << "],q[0];\n";
+        body << "measure q[0] -> c[0];\n";
+        const std::string q_cuc_par = body.str();
+        write_rz_fixture("rotmerge_cuc2_par", q_cuc_par);
+        const double ex = exact_p1_rz_qasm(q_cuc_par);
+
+        cap::CapOptions o;
+        o.cap = 2; o.adaptive = true; o.opt_sampling = true;
+        o.precision = 0.03; o.confidence = 0.99; o.seed = 14001;
+        const Run R = run_cap("rotmerge_cuc2_par", 2, ex, o);
+        printf("(t_in=%d t_opt=%d t_red=%d reg=%d V=%zu live=%d over=%d p=%.4f ex=%.4f z=%+.2f) ",
+               R.r.t_in, R.r.t_opt, R.r.t_red, R.r.reg_base, R.r.V.size(),
+               R.r.live_max, R.r.n_over_cap, R.p_hat, ex, R.z);
+        if (R.r.t_in == 28 && R.r.t_opt == 16 && R.r.t_red == 8 && R.r.reg_base <= 2 &&
+            R.r.V.empty() && R.r.live_max <= 2 && R.r.n_over_cap == 0 && std::fabs(R.z) < 4.5)
+            PASS();
+        else
+            FAIL("rotation-frame same-axis merge in --cap failed");
+    }
 }
 
 int main() {

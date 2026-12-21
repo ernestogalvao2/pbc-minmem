@@ -322,7 +322,7 @@ static void test_pauli_edge_m00_qi1() {
 //
 // Single-layer QASM circuit generator, exact simulator, chi-squared test.
 
-static const std::string SL_DIR = "/tmp/pbc_graph_pbc_test/";
+static const std::string SL_DIR = "build/pbc_graph_pbc_test/";
 
 // Generate a "single-layer" QASM circuit:
 //   [random Clifford prefix] → T layer on t distinct qubits → [random Clifford suffix]

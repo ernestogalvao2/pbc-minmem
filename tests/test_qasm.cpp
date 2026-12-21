@@ -38,7 +38,7 @@ static const std::string TOY3_DIR =
 // ---------- Helper: write a temp QASM file ----------
 static std::string write_temp(const std::string& name,
                               const std::string& content) {
-    std::string path = "/tmp/" + name;
+    std::string path = "build/test_dirs/test_qasm/" + name;
     std::ofstream out(path);
     out << content;
     return path;
@@ -77,7 +77,7 @@ void test_get_circuit_data_with_comments() {
         "\n"
         "t q[0];\n"
         "measure q[0] -> c[0];\n");
-    QuCirc qc("/tmp/", "test_comments");
+    QuCirc qc("build/test_dirs/test_qasm/", "test_comments");
     auto lines = qc.get_circuit_data();
     assert(lines.size() == 6);
     PASS();
@@ -137,7 +137,7 @@ void test_error_stabilizer() {
         "creg c[1];\n"
         "h q[0];\n"
         "measure q[0] -> c[0];\n");
-    QuCirc qc("/tmp/", "test_stab");
+    QuCirc qc("build/test_dirs/test_qasm/", "test_stab");
     bool caught = false;
     try { qc.verify_input_circuit(); }
     catch (const StabilizerInputError&) { caught = true; }
@@ -153,7 +153,7 @@ void test_error_no_measurement() {
         "qreg q[1];\n"
         "creg c[1];\n"
         "t q[0];\n");
-    QuCirc qc("/tmp/", "test_nommt");
+    QuCirc qc("build/test_dirs/test_qasm/", "test_nommt");
     bool caught = false;
     try { qc.verify_input_circuit(); }
     catch (const MeasurementInputError&) { caught = true; }
@@ -171,7 +171,7 @@ void test_error_bad_gate() {
         "rx(0.5) q[0];\n"
         "t q[0];\n"
         "measure q[0] -> c[0];\n");
-    QuCirc qc("/tmp/", "test_badgate");
+    QuCirc qc("build/test_dirs/test_qasm/", "test_badgate");
     bool caught = false;
     try { qc.verify_input_circuit(); }
     catch (const NonCliffordTGenInputError&) { caught = true; }
@@ -189,7 +189,7 @@ void test_error_two_qregs() {
         "creg c[1];\n"
         "t q[0];\n"
         "measure q[0] -> c[0];\n");
-    QuCirc qc("/tmp/", "test_2qreg");
+    QuCirc qc("build/test_dirs/test_qasm/", "test_2qreg");
     bool caught = false;
     try { qc.verify_input_circuit(); }
     catch (const RegisterInputError&) { caught = true; }
@@ -262,15 +262,15 @@ void test_msi_toffoli0() {
 void test_msi_writes_file() {
     TEST("msi_circuit writes output QASM file");
     QuCirc qc(TOY1_DIR, "Toy1-input");
-    qc.msi_circuit("/tmp/", "test_msi_output");
+    qc.msi_circuit("build/test_dirs/test_qasm/", "test_msi_output");
 
-    std::ifstream in("/tmp/test_msi_output.qasm");
+    std::ifstream in("build/test_dirs/test_qasm/test_msi_output.qasm");
     assert(in.is_open());
     std::string content((std::istreambuf_iterator<char>(in)),
                          std::istreambuf_iterator<char>());
     assert(content.find("q_magic") != std::string::npos);
     assert(content.find("c_magic") != std::string::npos);
-    std::remove("/tmp/test_msi_output.qasm");
+    std::remove("build/test_dirs/test_qasm/test_msi_output.qasm");
     PASS();
 }
 

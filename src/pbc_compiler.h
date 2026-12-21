@@ -15,6 +15,7 @@
 #include "qasm_parser.h"
 #include "gadgets.h"
 #include "statevector.h"
+#include "live_backend.h"
 
 #include <cstdint>
 #include <functional>
@@ -81,18 +82,92 @@ const char* sv_mode_name(SvMode m);
 // (#activated - #quantum measurements) qubits; by the rank argument of
 // REVIEW_rus_2026-12-02.md (C1, C5) that is at most q_count, plus the qubits of a
 // block being activated.  Slots number the activated magic qubits in activation order.
+// Policy for choosing which live qubit in the support of a Pauli measurement is
+// measured and released as the pivot:
+//   Newest (default, LIFO): highest compact slot index (preserves legacy seeded outputs)
+//   Oldest (FIFO): lowest compact slot index (retires the longest-lived qubit first)
+//   Deadline: oldest qubit once its age >= pivot_max_age, else newest (LIFO)
+//   Weighted: minimizes post-pivot live frame weight - pivot_age_weight * age
+//   Lookahead: minimizes multi-step frame weight over horizon 1..3
+//   HwAware: delegates pivot selection to LiveBackend::choose_pivot (falls back to Weighted)
+enum class PivotPolicy { Newest, Oldest, Deadline, Weighted, Lookahead, HwAware };
+const char* pivot_policy_name(PivotPolicy p);
+PivotPolicy parse_pivot_policy(const std::string& s);
+PivotPolicy& pivot_policy_default();
+int& pivot_max_age_default();
+double& pivot_age_weight_default();
+int& pivot_horizon_default();
+
 struct CompressedMagicState {
-    struct Gate { char op; int a, b; };       // 'h', 's' on slot a; 'c' = cx a -> b
+    // Persistent workspace configuration, retained through per-shot reset().
+    LiveBackend* backend = nullptr;
+    int backend_limit = 26;
+    int sv_threads = 1;
+    PivotPolicy pivot_policy = PivotPolicy::Newest;
+    int pivot_max_age = 0;                    // Deadline policy threshold (0 = unlimited)
+    double pivot_age_weight = 1.0;            // Weighted policy age weight lambda
+    int pivot_horizon = 2;                    // Lookahead policy horizon (clamped 1..3)
+    bool next_gates_feedback = false;         // per-call tag forwarded to LiveRead
+    int next_causal_depth = 0;                // per-call tag forwarded to LiveRead
+    std::vector<int> slot_birth;              // live compact slot -> activation step
     std::vector<Statevector::Complex> amps;   // over the live slots (empty: none yet)
     std::vector<int> slot;                    // magic qubit -> slot (-1: inactive)
     std::vector<int> block_of;                // magic qubit -> index in the block list
-    std::vector<int> pos;                     // slot -> bit in amps (-1: removed)
-    std::vector<int8_t> value;                // slot -> Z value of a removed slot
-    std::vector<Gate> frame;                  // gates applied so far, in order
+    std::vector<int> pos;                     // slot activation record (kept for diagnostics/tests)
+    int n_slots = 0;                          // activated slots so far
     int n_live = 0;
     int max_live = 0;                         // largest n_live in this shot
     int n_meas = 0;                           // quantum measurements so far
+    int n_removed = 0;                        // removed slots so far
+    int rem_stride = 0;                       // words per generator in rem_x/rem_z = ceil(t_count/64)
     bool eager_rng = false;                   // reproduce Eager's extra RNG draw
+    size_t synced_blocks = 0;                 // incremental block_of sync cursor
+
+    // Incremental bit-packed symplectic frame U (X-before-Z convention):
+    // Generator g = 2*s is U X_s U^dagger; g = 2*s + 1 is U Z_s U^dagger.
+    // Live bits live in uint64_t (n_live <= 63 for live backends, <= COMPRESSED_MAX_LIVE = 26
+    // for the dense CPU statevector); removed bits are frozen permanently in rem_x/rem_z.
+    // Eliminates O(M^2) gate-list replay.
+    std::vector<uint64_t> live_x;
+    std::vector<uint64_t> live_z;
+    std::vector<uint8_t>  gen_ph;
+    std::vector<int>      gen_rem_words;      // active non-zero words in rem_x/rem_z for gen g
+    std::vector<uint64_t> rem_x;              // 2*n_slots * rem_stride
+    std::vector<uint64_t> rem_z;              // 2*n_slots * rem_stride
+    std::vector<uint64_t> rem_val;            // bit r = Z value of removed slot r
+    std::vector<int>      active_gens;        // generators g with (live_x[g] | live_z[g]) != 0
+
+    // Reusable scratch buffers (retain capacity across measurements & shots).
+    std::vector<Statevector::Complex> scratch_amps;
+    std::vector<uint64_t> acc_rx;
+    std::vector<uint64_t> acc_rz;
+    std::vector<char> counted;
+
+    void reset() {
+        amps.clear();
+        slot.clear();
+        block_of.clear();
+        pos.clear();
+        n_slots = 0;
+        n_live = 0;
+        max_live = 0;
+        n_meas = 0;
+        n_removed = 0;
+        rem_stride = 0;
+        eager_rng = false;
+        synced_blocks = 0;
+        next_gates_feedback = false;
+        next_causal_depth = 0;
+        slot_birth.clear();
+        live_x.clear();
+        live_z.clear();
+        gen_ph.clear();
+        gen_rem_words.clear();
+        rem_x.clear();
+        rem_z.clear();
+        rem_val.clear();
+        active_gens.clear();
+    }
 };
 
 // [#2] Measure `current_Pauli` (its magic-register part) on the compressed state.
@@ -101,6 +176,12 @@ QuComputingResult qu_computing_compressed(int q_count, int t_count,
                                           CompressedMagicState& st,
                                           const std::vector<MagicBlock>& blocks,
                                           std::mt19937& rng);
+QuComputingResult qu_computing_compressed_packed(int q_count, int t_count,
+                                                 const uint64_t* mx, const uint64_t* mz,
+                                                 uint8_t sign,
+                                                 CompressedMagicState& st,
+                                                 const std::vector<MagicBlock>& blocks,
+                                                 std::mt19937& rng);
 
 // [C5, 2026-12-02] Size of the compressed register, counted structurally (no
 // amplitudes): at each quantum measurement the blocks the Pauli touches are
@@ -117,8 +198,20 @@ struct LiveCount {
     int activated = 0;          // activated magic qubits
     int n_meas = 0;             // quantum measurements so far
     int peak = 0;               // largest activated - n_meas after an activation
+    size_t synced_blocks = 0;   // incremental sync cursor for dynamic RUS blocks
+    void reset() {
+        block_of.clear();
+        block_size.clear();
+        active.clear();
+        activated = 0;
+        n_meas = 0;
+        peak = 0;
+        synced_blocks = 0;
+    }
     void on_quantum_measurement(int q_count, int t_count, const PauliOperator& P,
                                 const std::vector<MagicBlock>& blocks);
+    void on_quantum_measurement_packed(int t_count, const uint64_t* mx, const uint64_t* mz,
+                                       const std::vector<MagicBlock>& blocks);
 };
 
 // [P5, 2026-12-03] Report Proposition 5, computed from the compiled (MSI) circuit before
@@ -300,13 +393,15 @@ void compiling_targeted(PbcState& state, PauliOperator current_Pauli,
 // ---------- run_pbc result ----------
 
 struct PbcResult {
-    std::map<std::string, int> histogram;  // outcome string → count
+    std::map<std::string, int> histogram;
+    std::vector<int> shot_first_bit;  // [Session 5] first output bit per shot (0/1) for PEC/REM/ZNE  // outcome string → count
     int q_count;
     int t_count;
     int cx_count;   // original circuit CNOT count
     int hs_count;   // original circuit H+S count
     int nr_mmts;    // measurements in gadgetized circuit
     double total_time_s;
+    double compile_time_s = 0.0;              // offline MSI/pattern/prefix setup before shots
 
     // [magic fork] gadget breakdown (t_count = total magic qubits);
     // n_cs = n_ccz = 0 for Clifford+T input.
@@ -507,12 +602,19 @@ struct PbcStateMbqc {
     // [P3.1, 2026-12-05] Packed 64-bit magic-qubit cache for pipc_Paulis[q_count..]
     // (row k occupies [k*packed_wm .. (k+1)*packed_wm)), plus scratch buffers.
     int packed_wm = 0;
+    int packed_full_w = 0;           // words per full n-qubit tableau row
     std::vector<uint64_t> packed_pipc_x;
     std::vector<uint64_t> packed_pipc_z;
+    std::vector<uint64_t> packed_pipc_full_x;
+    std::vector<uint64_t> packed_pipc_full_z;
     std::vector<uint8_t>  packed_pipc_sign;
     std::vector<uint64_t> scratch_mx;
     std::vector<uint64_t> scratch_mz;
+    std::vector<int> kernel_scratch;
+    std::vector<uint64_t> prod_x;
+    std::vector<uint64_t> prod_z;
     bool record_all_paulis = true;   // false in run_one_shot_mbqc when paths_to_file == 0
+    bool lazy_pipc = false;          // true: skip byte-vector PauliOperator construction in compiling_mbqc
 
     std::vector<PauliOperator> all_Paulis;
     std::vector<int> all_outcomes;
@@ -525,8 +627,14 @@ struct PbcStateMbqc {
     std::vector<int> tdg_indices;
     // [magic fork] see PbcState::magic_blocks
     std::vector<MagicBlock> magic_blocks;
+    // [Session 6] Bound immutable pattern pointer to avoid per-shot vector copies.
+    const MbqcPattern* bound_pattern = nullptr;
     // [magic fork] classical-bit values by MbqcPattern bit id (-1 = not yet measured)
     std::vector<int8_t> cbits;
+    // [Session 2] Structural causal feedback-depth tracking per qubit and classical bit.
+    std::vector<int> q_fb_depth;
+    std::vector<int> cbit_fb_depth;
+    std::vector<int> pipc_fb_depth;
 
     // [M5] see PbcState
     bool rus_mode = false;
@@ -582,7 +690,8 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc, const std::string& 
                                 const std::string& clifford_file_name, const std::string& output_file_name,
                                 const std::string& resources_file_name, int shots, int paths_to_file,
                                 bool dummy, int greedy_order, unsigned seed, int num_threads,
-                                bool use_h_gadget, int rus_cap, SvMode sv_mode, const MsiResult* prebuilt);
+                                bool use_h_gadget, int rus_cap, SvMode sv_mode, const MsiResult* prebuilt,
+                                LiveBackend* backend = nullptr);
 
 // ---------- shared driver helpers [review 2026-12-05] ----------
 
@@ -603,7 +712,21 @@ int64_t hoeffding_samples(double l1_squared, double precision, double confidence
 // An exception thrown by item in a worker thread no longer ends the process in
 // std::terminate: the first one is kept, the other workers stop before their next item, and
 // it is rethrown in the calling thread after all threads have been joined.
+// Pre-applied static Clifford prefix before the first measurement of an MbqcPattern.
+struct MbqcPrefix {
+    CliffordTableau tab{0};
+    int gate_end = 0;
+    bool valid = false;
+};
+MbqcPrefix build_mbqc_prefix(const MbqcPattern& pattern);
+
+// Fast single-shot MBQC entry point reusing a caller-owned workspace and optional prefix.
+SingleShot run_single_shot_mbqc_fast(const MbqcPattern& pattern, const MbqcPrefix* prefix,
+                                     PbcStateMbqc& ws, bool dummy, int greedy_order,
+                                     unsigned seed, SvMode sv_mode);
+
 void run_in_blocks(int total, int num_threads, const std::function<void(int)>& item);
+void run_in_blocks_indexed(int total, int num_threads, const std::function<void(int, int)>& item);
 
 // ---------- hybrid_pbc result ----------
 

@@ -9,7 +9,7 @@ Tests 9 new circuits not in the original test suite:
 Also checks analytical predictions where available.
 
 Usage:
-    source ~/Documents/Claude/quantum-venv/bin/activate
+    activate a Python environment with Qiskit and Aer
     cd PBC_cpp
     python3 tests/cross_validate_new.py
 """

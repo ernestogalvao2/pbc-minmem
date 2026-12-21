@@ -13,7 +13,7 @@ import sys
 import time
 import types
 
-ROOT = "/Users/ernesto/Documents/Antigravity/Projects/PBC"
+ROOT = os.environ["PBC_LINEAGE_ROOT"]
 CORE = os.path.join(ROOT, "core")
 PACTS_DIR = os.path.join(CORE, "PACTS")
 COMPHYB_DIR = os.path.join(ROOT, "benchmarks", "CompHybPBC")

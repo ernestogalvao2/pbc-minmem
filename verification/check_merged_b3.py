@@ -45,7 +45,7 @@ Part C  (two explicit instances; added after the referee report ../review_2026-1
         Also (needs numpy; skipped without it): the readout law of the circuit with the early
         readouts and that late measurement equals the law of the original circuit (density matrices).
 Usage: python3 -I -B check_merged_b3.py <ncirc> <seed> [fork root] [scratch dir]
-       (the recorded outputs were made with ~/Documents/Claude/quantum-venv/bin/python, for numpy)
+       (the recorded outputs were made with python3, for numpy)
 """
 import os
 import random

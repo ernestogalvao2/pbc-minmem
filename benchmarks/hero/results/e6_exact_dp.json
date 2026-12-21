@@ -1,0 +1,337 @@
+[
+  {
+    "circuit": "Chain4 (4q, 7T)",
+    "n": 4,
+    "t_in": 7,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 3,
+      "n_legal_prefixes": 34,
+      "dp_ms": 0.2
+    },
+    "minmem_two_sided": {
+      "w_peak": 4,
+      "t_out": 7,
+      "compile_ms": 0.42
+    },
+    "minmem_reorder": {
+      "w_peak": 3,
+      "t_out": 7,
+      "compile_ms": 0.64
+    }
+  },
+  {
+    "circuit": "Ising-1D 6q 1step (6q, 11T)",
+    "n": 6,
+    "t_in": 11,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 233,
+      "dp_ms": 2.7
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 6,
+      "compile_ms": 0.53
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 6,
+      "compile_ms": 0.66
+    }
+  },
+  {
+    "circuit": "Ising-1D 8q 1step (8q, 15T)",
+    "n": 8,
+    "t_in": 15,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 1597,
+      "dp_ms": 26.7
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 8,
+      "compile_ms": 0.59
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 8,
+      "compile_ms": 0.87
+    }
+  },
+  {
+    "circuit": "Heis-1D 6q 1step (6q, 15T)",
+    "n": 6,
+    "t_in": 15,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 3,
+      "n_legal_prefixes": 48,
+      "dp_ms": 0.7
+    },
+    "minmem_two_sided": {
+      "w_peak": 3,
+      "t_out": 9,
+      "compile_ms": 0.68
+    },
+    "minmem_reorder": {
+      "w_peak": 3,
+      "t_out": 9,
+      "compile_ms": 0.8
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 10T, s=5)",
+    "n": 25,
+    "t_in": 10,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 640,
+      "dp_ms": 82.5
+    },
+    "minmem_two_sided": {
+      "w_peak": 2,
+      "t_out": 5,
+      "compile_ms": 0.96
+    },
+    "minmem_reorder": {
+      "w_peak": 2,
+      "t_out": 5,
+      "compile_ms": 2.97
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 10T, s=11)",
+    "n": 25,
+    "t_in": 10,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 1024,
+      "dp_ms": 107.6
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 1.0
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 2.85
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 10T, s=19)",
+    "n": 25,
+    "t_in": 10,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 1024,
+      "dp_ms": 114.6
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 0.84
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 0.91
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 12T, s=5)",
+    "n": 25,
+    "t_in": 12,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 2304,
+      "dp_ms": 243.5
+    },
+    "minmem_two_sided": {
+      "w_peak": 2,
+      "t_out": 5,
+      "compile_ms": 0.98
+    },
+    "minmem_reorder": {
+      "w_peak": 2,
+      "t_out": 5,
+      "compile_ms": 2.84
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 12T, s=11)",
+    "n": 25,
+    "t_in": 12,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 4096,
+      "dp_ms": 424.3
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 1.1
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 2.74
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 12T, s=19)",
+    "n": 25,
+    "t_in": 12,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 4096,
+      "dp_ms": 460.4
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 0.86
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 2.59
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 14T, s=5)",
+    "n": 25,
+    "t_in": 14,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 12288,
+      "dp_ms": 1314.7
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 4,
+      "compile_ms": 0.97
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 4,
+      "compile_ms": 2.76
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 14T, s=11)",
+    "n": 25,
+    "t_in": 14,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 5760,
+      "dp_ms": 654.1
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 1.19
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 3.29
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 14T, s=19)",
+    "n": 25,
+    "t_in": 14,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 12288,
+      "dp_ms": 1394.0
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 1.18
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 2.84
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 16T, s=5)",
+    "n": 25,
+    "t_in": 16,
+    "exact_dp_unmerged": {
+      "ok": false,
+      "reason": "exceeded 60000 legal prefixes",
+      "states_visited": 63019
+    },
+    "minmem_two_sided": {
+      "w_peak": 2,
+      "t_out": 3,
+      "compile_ms": 0.95
+    },
+    "minmem_reorder": {
+      "w_peak": 2,
+      "t_out": 3,
+      "compile_ms": 3.33
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 16T, s=11)",
+    "n": 25,
+    "t_in": 16,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 1,
+      "n_legal_prefixes": 17920,
+      "dp_ms": 2151.6
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 1.02
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 3,
+      "compile_ms": 3.17
+    }
+  },
+  {
+    "circuit": "RQC 5x5 (25q, 16T, s=19)",
+    "n": 25,
+    "t_in": 16,
+    "exact_dp_unmerged": {
+      "ok": true,
+      "exact_peak": 2,
+      "n_legal_prefixes": 36864,
+      "dp_ms": 4508.6
+    },
+    "minmem_two_sided": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 0.8
+    },
+    "minmem_reorder": {
+      "w_peak": 1,
+      "t_out": 1,
+      "compile_ms": 0.83
+    }
+  }
+]

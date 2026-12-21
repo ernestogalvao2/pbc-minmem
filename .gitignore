@@ -1,5 +1,7 @@
 build/
 *.o
+*.so
+*.dylib
 __pycache__/
 *.pyc
 .DS_Store
@@ -9,3 +11,13 @@ MSI*.qasm
 !circuits/ToyExample1/MSI.qasm
 !circuits/ToyExample2/MSI.qasm
 !circuits/ToyExample3/MSI.qasm
+
+/runs/
+/docs/report/*.aux
+/docs/report/*.log
+/docs/report/*.out
+/docs/report/*.toc
+/docs/report/*.fdb_latexmk
+/docs/report/*.fls
+*.synctex.gz
+slurm-*.out

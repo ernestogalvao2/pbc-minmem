@@ -4,7 +4,7 @@ SOUNDNESS_FAIL_generic > 0. T5 scripts are not modified.
 Usage: quantum-venv/bin/python complete_control.py [n_circ] [seed]
 """
 import os, sys, runpy
-T5 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "T5_retest_2026-12-03")
+T5 = os.environ.get("PBC_T5", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "T5_retest_2026-12-03"))
 sys.path.insert(0, T5)
 import rotframe as rf
 _fs, _ff = rf.free_subgroup, rf.free_subgroup_fast

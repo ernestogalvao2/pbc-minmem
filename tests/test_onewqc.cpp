@@ -1167,7 +1167,7 @@ static double chi_squared_pval(
 
 // --- Random circuit generator ---
 
-static const std::string RAND_1WQC_DIR = "/tmp/pbc_1wqc_stat_test/";
+static const std::string RAND_1WQC_DIR = "build/pbc_1wqc_stat_test/";
 
 static int generate_random_circuit(
         const std::string& dir,

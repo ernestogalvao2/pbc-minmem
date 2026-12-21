@@ -19,7 +19,7 @@ import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PV = os.path.join(HERE, '..', '..', '..', 'peakvirt_2026-12-04')
+PV = os.environ.get("PBC_PEAKVIRT", os.path.join(HERE, '..', '..', '..', 'peakvirt_2026-12-04'))
 sys.path.insert(0, PV)
 import numpy as np  # noqa: E402
 import peaklib as pk  # noqa: E402

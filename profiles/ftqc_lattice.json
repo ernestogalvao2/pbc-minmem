@@ -1,0 +1,18 @@
+{
+  "name": "Logical FTQC Lattice (d=17, 8x8)",
+  "arch_preset": "ftqc-lattice",
+  "topology": "grid:8x8",
+  "n_qubits": 64,
+  "t_prep_us": 17.0,
+  "t_1q_us": 17.0,
+  "t_2q_us": 34.0,
+  "shuttle_us": 0.0,
+  "t_ro_us": 17.0,
+  "t_link_us": 5.0,
+  "t1_us": 10000000.0,
+  "t2_us": 10000000.0,
+  "err_1q": 0.000001,
+  "err_2q": 0.00001,
+  "err_ro": 0.00001,
+  "native_cs_ccz": true
+}

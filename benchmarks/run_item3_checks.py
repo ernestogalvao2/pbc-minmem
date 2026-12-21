@@ -7,10 +7,10 @@
 import json, os, re, subprocess, time, tempfile, shutil
 from concurrent.futures import ThreadPoolExecutor
 
-PBC = "/Users/ernesto/Documents/Antigravity/Projects/PBC/core/PBC_cpp_magic_2b/build/pbc"
-B3_DIR = "/Users/ernesto/Documents/Antigravity/Projects/PBC/benchmarks/overnight_2026-12-06/_work/b3_sets"
-BENCH_ROOT = "/Users/ernesto/Documents/Antigravity/Projects/PBC/core/PBC_cpp_magic_2b/circuits/bench"
-OUT_JSON = "/Users/ernesto/Documents/Antigravity/Projects/PBC/benchmarks/overnight_2026-12-06/item3_stability_and_partial.json"
+PBC = os.path.join(os.environ["PBC_LINEAGE_ROOT"], "core/PBC_cpp_magic_2b/build/pbc")
+B3_DIR = os.path.join(os.environ["PBC_LINEAGE_ROOT"], "benchmarks/overnight_2026-12-06/_work/b3_sets")
+BENCH_ROOT = os.path.join(os.environ["PBC_LINEAGE_ROOT"], "core/PBC_cpp_magic_2b/circuits/bench")
+OUT_JSON = os.path.join(os.environ["PBC_LINEAGE_ROOT"], "benchmarks/overnight_2026-12-06/item3_stability_and_partial.json")
 
 def run_probe_20(cdir, mode_flags):
     lives = []

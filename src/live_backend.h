@@ -1,0 +1,39 @@
+#pragma once
+#include "gadgets.h"
+#include <cstdint>
+
+// Borrowed, synchronous, one shot at a time. See docs/backend.md.
+struct LiveRead {
+    int width, pivot;
+    uint64_t h, sh, controls; // H, or S then H, followed by CX(control,pivot)
+    // Optional simulator hints for matching seeded reference trajectories.
+    // A physical backend ignores both and always returns the raw Z bit.
+    double uniform;
+    bool reverse_draw;
+    // True when this measurement gates a conditional Clifford correction
+    // (real-time adaptive feed-forward); false when it only updates the
+    // classical Pauli frame or output bitstring.
+    bool gates_feedback = false;
+    // Causal adaptive feedback depth of this measurement (0 for frame-only).
+    int causal_depth = 0;
+};
+
+struct LiveBackend {
+    virtual ~LiveBackend() = default;
+    // Maximum simultaneous live magic qubits this backend supports (compressed
+    // frame bitmasks support up to 63; dense CPU reference defaults to 26).
+    virtual int max_live_qubits() const { return 26; }
+    virtual void begin_shot() = 0;
+    // Append D|+>^size at compact indices [block.first, block.first+size).
+    virtual void prepare(const MagicBlock& block) = 0;
+    // Apply basis changes and parity network, read and release pivot.
+    // Preserve the other wires in order, with indices above pivot shifted down.
+    virtual int measure_release(const LiveRead& read) = 0;
+    // Optional hardware-assisted pivot selector for PivotPolicy::HwAware.
+    // Returns a compact slot index in live_sup, or -1 to fall back to default scoring.
+    virtual int choose_pivot(uint64_t /*live_sup*/, const int* /*slot_ages*/, int /*width*/) {
+        return -1;
+    }
+    // Release any residual resources, including after a failed shot.
+    virtual void end_shot() noexcept = 0;
+};

@@ -5,7 +5,7 @@ Measures wall-clock time for both implementations on progressively larger
 circuits.  Then runs C++ alone on circuits too large for Python.
 
 Usage:
-    source ~/Documents/Claude/quantum-venv/bin/activate
+    activate a Python environment with Qiskit and Aer
     cd PBC_cpp_opt
     make clean && make pbc
     python3 tests/bench_vs_python.py

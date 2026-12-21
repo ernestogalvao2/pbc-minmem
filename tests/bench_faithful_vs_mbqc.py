@@ -15,7 +15,7 @@ import subprocess
 import time
 from pathlib import Path
 
-ROOT = Path("/Users/ernesto/Documents/Claude/Projects/PBC")
+ROOT = Path(os.environ["PBC_LINEAGE_ROOT"])
 FAITHFUL = ROOT / "PBC_cpp" / "build" / "pbc"
 OPT      = ROOT / "PBC_cpp_opt" / "build" / "pbc"
 DIR      = Path("/tmp/pbc_head_to_head")

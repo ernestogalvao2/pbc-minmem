@@ -223,6 +223,7 @@ static std::string rename_register(std::string s, const std::string& name, const
 // "q_stab" stays correct).
 static void rename_registers(std::vector<std::string>& circuit_list,
                              const std::string& qreg_name, const std::string& creg_name) {
+    if (qreg_name == "q_stab" && creg_name == "c_stab") return;
     if (qreg_name == creg_name) {            // not valid OpenQASM; keep the old behaviour
         for (auto& line : circuit_list) line = rename_register(line, qreg_name, "q_stab");
         return;
@@ -268,7 +269,15 @@ QuCirc QuCirc::from_text(const std::string& qasm_text) {
     return qc;
 }
 
+QuCirc QuCirc::from_lines(std::vector<std::string> lines) {
+    QuCirc qc("", "(lines)");
+    qc.from_lines_ = true;
+    qc.lines_ = std::move(lines);
+    return qc;
+}
+
 std::vector<std::string> QuCirc::get_circuit_data() const {
+    if (from_lines_) return lines_;
     // [review 2026-12-05, P1.5] one reader for both sources
     std::ifstream file;
     std::istringstream text;

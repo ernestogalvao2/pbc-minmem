@@ -383,43 +383,62 @@ std::vector<Bits> CapModel::basis_env(const std::vector<int>& env_cols) const {
     return out;
 }
 
-std::vector<std::vector<int>> CapModel::profiles(const std::vector<int>& V, const std::vector<int>& order,
-                                                 const std::vector<uint32_t>& patterns, int ctrl) const {
+std::vector<int> CapModel::block_support_qubits(int j) const {
+    std::vector<int> out;
+    if (j < 0 || j >= t_) return out;
+    const int e0 = blk_env_[j];
+    const int kb = bqps_[j].k;
+    for (int q = 0; q < n_; ++q) {
+        bool hit = false;
+        for (int u = 0; u < kb; ++u) {
+            if (ax_[e0 + u].get(q) || az_[e0 + u].get(q)) { hit = true; break; }
+        }
+        if (hit) out.push_back(q);
+    }
+    return out;
+}
+
+int CapModel::block_weight(int j) const {
+    return static_cast<int>(block_support_qubits(j).size());
+}
+
+std::vector<std::vector<int>> CapModel::profiles64(const std::vector<int>& V, const std::vector<int>& order,
+                                                   const std::vector<uint64_t>& patterns, int ctrl) const {
     if (has_multi_) {
         std::vector<std::vector<uint8_t>> tpats(patterns.size(), std::vector<uint8_t>(V.size(), 0));
         for (size_t pi = 0; pi < patterns.size(); ++pi)
             for (size_t i = 0; i < V.size(); ++i)
-                tpats[pi][i] = static_cast<uint8_t>((patterns[pi] >> i) & 1u);
+                tpats[pi][i] = static_cast<uint8_t>((patterns[pi] >> i) & 1ULL);
         return profiles_blocks(V, order, tpats, ctrl);
     }
     const int v = static_cast<int>(V.size());
     const int m = static_cast<int>(order.size());
-    if (v + m != t_) throw std::logic_error("CapModel::profiles: V and order must partition the gates");
-    if (v > 30) throw std::logic_error("CapModel::profiles: too many virtual gadgets");
+    if (v + m != t_) throw std::logic_error("CapModel::profiles64: V and order must partition the gates");
+    if (v > 60) throw std::logic_error("CapModel::profiles64: too many virtual gadgets (>60)");
     std::vector<int> cols(V);
     cols.insert(cols.end(), order.begin(), order.end());
     const auto E = basis_env(cols);
     const int d = static_cast<int>(E.size());
     std::vector<int> bl(d);
-    std::vector<uint32_t> X(d, 0), Z(d, 0);
+    std::vector<uint64_t> X(d, 0), Z(d, 0);
     for (int i = 0; i < d; ++i) {
         bl[i] = E[i].top() + 1;
         for (int a = 0; a < v; ++a) {
-            if (E[i].get(2 * a)) X[i] |= 1u << a;
-            if (E[i].get(2 * a + 1)) Z[i] |= 1u << a;
+            if (E[i].get(2 * a)) X[i] |= uint64_t(1) << a;
+            if (E[i].get(2 * a + 1)) Z[i] |= uint64_t(1) << a;
         }
     }
     std::vector<std::vector<int>> P(patterns.size(), std::vector<int>(m + 1, 0));
     for (size_t pi = 0; pi < patterns.size(); ++pi) {
-        const uint32_t b = patterns[pi];
-        uint32_t piv[32] = {0};
+        const uint64_t b = patterns[pi];
+        uint64_t piv[64] = {0};
         int rank = 0, idx = 0, d0 = 0, r0 = 0;
         for (int k = 0; k <= m; ++k) {
             const int lim = 2 * (v + k);
             while (idx < d && bl[idx] <= lim) {
-                uint32_t cur = (ctrl == 1) ? X[idx] : (Z[idx] ^ (b & X[idx]));
+                uint64_t cur = (ctrl == 1) ? X[idx] : (Z[idx] ^ (b & X[idx]));
                 while (cur) {
-                    const int p = 31 - __builtin_clz(cur);
+                    const int p = 63 - __builtin_clzll(cur);
                     if (piv[p]) cur ^= piv[p];
                     else { piv[p] = cur; ++rank; break; }
                 }
@@ -431,6 +450,13 @@ std::vector<std::vector<int>> CapModel::profiles(const std::vector<int>& V, cons
         }
     }
     return P;
+}
+
+std::vector<std::vector<int>> CapModel::profiles(const std::vector<int>& V, const std::vector<int>& order,
+                                                 const std::vector<uint32_t>& patterns, int ctrl) const {
+    std::vector<uint64_t> p64(patterns.size());
+    for (size_t i = 0; i < patterns.size(); ++i) p64[i] = patterns[i];
+    return profiles64(V, order, p64, ctrl);
 }
 
 std::vector<std::vector<int>> CapModel::profiles_blocks(
@@ -1076,16 +1102,147 @@ Worst worst(const CapModel& M, const std::vector<int>& V, const std::vector<int>
     return w;
 }
 
+namespace {
+
+struct GateHwMetrics {
+    double span = 0.0;
+    double t2_risk = 1.0;
+};
+
+std::vector<GateHwMetrics> compute_gate_hw_metrics(const CapModel& M,
+                                                   const hw::DeviceProfile* prof) {
+    const int t = M.t();
+    std::vector<GateHwMetrics> out(static_cast<size_t>(t));
+    if (!prof || prof->n_qubits <= 0) {
+        for (int j = 0; j < t; ++j) {
+            const int w = M.block_weight(j);
+            out[static_cast<size_t>(j)].span = static_cast<double>(std::max(0, w - 1));
+            out[static_cast<size_t>(j)].t2_risk = 1.0;
+        }
+        return out;
+    }
+    const double mean_t2 = std::max(1.0, prof->mean_t2_us());
+    const double e2q_base = std::max(1e-9, prof->default_err_2q);
+    const double ero_base = std::max(1e-6, prof->default_err_ro);
+    for (int j = 0; j < t; ++j) {
+        const auto sup_all = M.block_support_qubits(j);
+        std::vector<int> sup;
+        sup.reserve(sup_all.size());
+        for (int q : sup_all) if (q >= 0 && q < prof->n_qubits) sup.push_back(q);
+        double ro_term = 0.0;
+        double t2_sum = 0.0;
+        for (int q : sup) {
+            const auto& qs = prof->qubits[static_cast<size_t>(q)];
+            ro_term += (qs.err_ro / ero_base) * 0.25;
+            t2_sum += mean_t2 / std::max(1.0, qs.t2_us);
+        }
+        double mst_span = 0.0;
+        if (sup.size() >= 2) {
+            const size_t k = sup.size();
+            std::vector<bool> used(k, false);
+            std::vector<double> key(k, std::numeric_limits<double>::infinity());
+            key[0] = 0.0;
+            for (size_t step = 0; step < k; ++step) {
+                int best_i = -1;
+                double best_d = std::numeric_limits<double>::infinity();
+                for (size_t i = 0; i < k; ++i) {
+                    if (!used[i] && key[i] < best_d) { best_d = key[i]; best_i = static_cast<int>(i); }
+                }
+                if (best_i < 0) break;
+                used[static_cast<size_t>(best_i)] = true;
+                mst_span += key[static_cast<size_t>(best_i)];
+                for (size_t i = 0; i < k; ++i) {
+                    if (used[i]) continue;
+                    const double d = prof->edge_cost(sup[static_cast<size_t>(best_i)], sup[i]) / e2q_base;
+                    if (d < key[i]) key[i] = d;
+                }
+            }
+        }
+        out[static_cast<size_t>(j)].span = mst_span + ro_term;
+        out[static_cast<size_t>(j)].t2_risk = sup.empty() ? 1.0 : (t2_sum / static_cast<double>(sup.size()));
+    }
+    return out;
+}
+
+int dag_depth_of(const CapModel& M, const std::vector<int>& rem) {
+    const int k = static_cast<int>(rem.size());
+    if (k == 0) return 0;
+    std::vector<int> dp(static_cast<size_t>(k), 1);
+    int best = 1;
+    for (int i = 0; i < k; ++i) {
+        const int gi = rem[static_cast<size_t>(i)];
+        for (int j = 0; j < i; ++j) {
+            if (M.anti(rem[static_cast<size_t>(j)], gi)) {
+                dp[static_cast<size_t>(i)] = std::max(dp[static_cast<size_t>(i)], dp[static_cast<size_t>(j)] + 1);
+            }
+        }
+        best = std::max(best, dp[static_cast<size_t>(i)]);
+    }
+    return best;
+}
+
+double eval_hw_cost(const CapModel& M,
+                    const std::vector<GateHwMetrics>& ghw,
+                    const HwVirtCost& hc,
+                    int cap, int reg, long area, double log_l1sq,
+                    const std::vector<int>& rem) {
+    double cx_hat = 0.0;
+    double t2_sum = 0.0;
+    for (int g : rem) {
+        cx_hat += ghw[static_cast<size_t>(g)].span;
+        t2_sum += ghw[static_cast<size_t>(g)].t2_risk;
+    }
+    const double avg_t2 = rem.empty() ? 1.0 : (t2_sum / static_cast<double>(rem.size()));
+    const double age_hat = (static_cast<double>(area) / std::max(1.0, static_cast<double>(M.t()))) * avg_t2;
+    const double fb_hat = (hc.w_fb != 0.0) ? static_cast<double>(dag_depth_of(M, rem)) : 0.0;
+    double sens_hat = 0.0;
+    if (hc.w_sens != 0.0 && !hc.gate_sensitivity.empty()) {
+        for (int g : rem) {
+            if (g >= 0 && g < static_cast<int>(hc.gate_sensitivity.size()))
+                sens_hat += hc.gate_sensitivity[static_cast<size_t>(g)];
+        }
+    }
+    const double excess = static_cast<double>(std::max(0, reg - cap));
+    return hc.w_reg * excess + hc.w_var * log_l1sq + hc.w_cx * cx_hat +
+           hc.w_age * age_hat + hc.w_fb * fb_hat + hc.w_sens * sens_hat;
+}
+
+double log_l1sq_of(const CapModel& M, const std::vector<int>& V) {
+    double s = 0.0;
+    for (int g : V) s += std::log(M.l1(g) * M.l1(g));
+    return s;
+}
+
+}  // namespace
+
 Selection select_robust(const CapModel& M, const std::vector<int>& order, int cap, int max_v,
-                        bool angle_aware, bool lower_physical) {
+                        bool angle_aware, bool lower_physical, const HwVirtCost* hw_cost) {
+    const bool use_hw = (hw_cost != nullptr && hw_cost->enabled());
+    const auto ghw = use_hw ? compute_gate_hw_metrics(M, hw_cost->profile)
+                            : std::vector<GateHwMetrics>{};
     Selection s;
     while (true) {
-        const Worst w = worst(M, s.V, rest(order, s.V), lower_physical);
+        const auto rem = rest(order, s.V);
+        const Worst w = worst(M, s.V, rem, lower_physical);
         s.exact = s.exact && w.exact;
         s.reg = w.reg;
         if (w.reg <= cap || static_cast<int>(s.V.size()) >= max_v) return s;
         int bj = -1;
-        if (!angle_aware) {
+        if (use_hw) {
+            std::tuple<double, int, long, double> bk{0.0, 0, 0, 0.0};
+            const double cur_ll = log_l1sq_of(M, s.V);
+            for (int j : order) {
+                if (std::find(s.V.begin(), s.V.end(), j) != s.V.end()) continue;
+                auto V2 = s.V;
+                V2.push_back(j);
+                const auto rem2 = rest(order, V2);
+                const Worst w2 = worst(M, V2, rem2, lower_physical);
+                const double ll2 = cur_ll + std::log(M.l1(j) * M.l1(j));
+                const double jc = eval_hw_cost(M, ghw, *hw_cost, cap, w2.reg, w2.area, ll2, rem2);
+                const std::tuple<double, int, long, double> key{jc, w2.reg, w2.area, ll2};
+                if (bj < 0 || key < bk) { bj = j; bk = key; }
+            }
+        } else if (!angle_aware) {
             std::pair<int, long> bk{0, 0};
             for (int j : order) {
                 if (std::find(s.V.begin(), s.V.end(), j) != s.V.end()) continue;
@@ -1127,6 +1284,91 @@ Selection select_robust(const CapModel& M, const std::vector<int>& order, int ca
         if (bj < 0) return s;
         s.V.push_back(bj);
     }
+}
+
+Selection select_robust_beam(const CapModel& M, const std::vector<int>& order, int cap, int max_v,
+                             int beam_w, bool angle_aware, bool lower_physical,
+                             const HwVirtCost* hw_cost) {
+    if (beam_w <= 1) {
+        return select_robust(M, order, cap, max_v, angle_aware, lower_physical, hw_cost);
+    }
+    const bool use_hw = (hw_cost != nullptr && hw_cost->enabled());
+    const auto ghw = use_hw ? compute_gate_hw_metrics(M, hw_cost->profile)
+                            : std::vector<GateHwMetrics>{};
+    struct State {
+        std::vector<int> V; // sorted
+        int reg = 0;
+        long area = 0;
+        double ll = 0.0;
+        double jc = 0.0;
+        bool exact = true;
+    };
+    auto state_better = [&](const State& a, const State& b) {
+        if (use_hw) {
+            if (std::fabs(a.jc - b.jc) > 1e-12) return a.jc < b.jc;
+            if (a.reg != b.reg) return a.reg < b.reg;
+            if (a.area != b.area) return a.area < b.area;
+            return a.ll < b.ll;
+        }
+        if (a.reg != b.reg) return a.reg < b.reg;
+        if (angle_aware && std::fabs(a.ll - b.ll) > 1e-12 && (a.reg <= cap)) return a.ll < b.ll;
+        if (a.area != b.area) return a.area < b.area;
+        return a.ll < b.ll;
+    };
+    State init;
+    {
+        const Worst w0 = worst(M, {}, order, lower_physical);
+        init.reg = w0.reg;
+        init.area = w0.area;
+        init.exact = w0.exact;
+        if (use_hw) init.jc = eval_hw_cost(M, ghw, *hw_cost, cap, w0.reg, w0.area, 0.0, order);
+    }
+    if (init.reg <= cap || max_v <= 0) return {init.V, init.reg, init.exact};
+
+    std::vector<State> front{init};
+    State best_any = init;
+    bool found_feas = false;
+    State best_feas;
+
+    for (int depth = 1; depth <= max_v && !front.empty(); ++depth) {
+        std::map<std::vector<int>, State> next_map;
+        for (const State& st : front) {
+            std::vector<uint8_t> inV(M.t(), 0);
+            for (int g : st.V) inV[g] = 1;
+            for (int j : order) {
+                if (inV[j]) continue;
+                std::vector<int> V2 = st.V;
+                V2.push_back(j);
+                std::sort(V2.begin(), V2.end());
+                if (next_map.count(V2)) continue;
+                const auto rem2 = rest(order, V2);
+                const Worst w2 = worst(M, V2, rem2, lower_physical);
+                const double ll2 = st.ll + std::log(M.l1(j) * M.l1(j));
+                const double jc2 = use_hw
+                    ? eval_hw_cost(M, ghw, *hw_cost, cap, w2.reg, w2.area, ll2, rem2)
+                    : 0.0;
+                State ns{std::move(V2), w2.reg, w2.area, ll2, jc2, st.exact && w2.exact};
+                if (state_better(ns, best_any)) best_any = ns;
+                if (ns.reg <= cap) {
+                    if (!found_feas || (use_hw ? state_better(ns, best_feas)
+                                               : (ns.ll < best_feas.ll - 1e-12 ||
+                                                  (std::fabs(ns.ll - best_feas.ll) <= 1e-12 &&
+                                                   ns.area < best_feas.area)))) {
+                        found_feas = true;
+                        best_feas = ns;
+                    }
+                }
+                next_map.emplace(ns.V, std::move(ns));
+            }
+        }
+        if (found_feas) return {best_feas.V, best_feas.reg, best_feas.exact};
+        front.clear();
+        front.reserve(next_map.size());
+        for (auto& kv : next_map) front.push_back(std::move(kv.second));
+        std::sort(front.begin(), front.end(), state_better);
+        if (static_cast<int>(front.size()) > beam_w) front.resize(static_cast<size_t>(beam_w));
+    }
+    return {best_any.V, best_any.reg, best_any.exact};
 }
 
 Selection select_identity(const CapModel& M, const std::vector<int>& order, int cap,
@@ -1305,12 +1547,15 @@ int64_t binomial_zs_samples(double l1_norm, double precision, double confidence)
 
 AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, int cap,
                              int max_depth, int max_leaves, bool excess_key,
-                             bool angle_aware, bool lower_physical) {
+                             bool angle_aware, bool lower_physical, const HwVirtCost* hw_cost) {
     AdaptiveTree tree;
     tree.complete = true;
     tree.ew2 = 0.0;
     tree.w_max = 1.0;
-    const int dlim = std::min(max_depth, 30);
+    const int dlim = std::min(max_depth, 48);
+    const bool use_hw = (hw_cost != nullptr && hw_cost->enabled());
+    const auto ghw = use_hw ? compute_gate_hw_metrics(M, hw_cost->profile)
+                            : std::vector<GateHwMetrics>{};
 
     if (!M.has_multi_block()) {
         auto prof_stats = [&](const std::vector<int>& prof) -> std::pair<int, long> {
@@ -1319,9 +1564,10 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
             for (int x : prof) a += x;
             return {r, a};
         };
+        std::map<std::vector<uint32_t>, std::tuple<int, int, int>> memo;
 
-        std::function<int(std::vector<int>&, uint32_t, int, double, double)> build =
-            [&](std::vector<int>& V, uint32_t b, int cur_reg, double cur_ew2, double cur_w) -> int {
+        std::function<int(std::vector<int>&, uint64_t, int, double, double)> build =
+            [&](std::vector<int>& V, uint64_t b, int cur_reg, double cur_ew2, double cur_w) -> int {
             if (!tree.complete) return -1;
             const int id = static_cast<int>(tree.nodes.size());
             tree.nodes.push_back(AdaptiveNode{});
@@ -1336,60 +1582,84 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
                 if (cur_reg > cap) tree.complete = false;
                 return id;
             }
-            std::vector<uint8_t> inV(M.t(), 0);
-            for (int g : V) inV[g] = 1;
-            int best_j = -1;
-            int best_r0 = 0, best_r1 = 0;
-            std::tuple<int, int, long, double> best_k{0, 0, 0, 0.0};
-            std::tuple<int, double, int, long> best_ak{0, 0.0, 0, 0};
-            std::vector<int> V2 = V;
-            V2.push_back(0);
-            const uint32_t b1 = b | (1u << depth);
-            for (int j : order) {
-                if (inV[j]) continue;
-                V2.back() = j;
-                const auto rem2 = rest(order, V2);
-                const auto P = M.profiles(V2, rem2, {b, b1});
-                const auto [r0, a0] = prof_stats(P[0]);
-                const auto [r1, a1] = prof_stats(P[1]);
-                if (!angle_aware) {
-                    const double tie = M.has_non_t() ? M.l1(j) : 0.0;
-                    const std::tuple<int, int, long, double> key = excess_key
-                        ? std::make_tuple(std::max(0, r0 - cap) + std::max(0, r1 - cap), std::max(r0, r1), a0 + a1, tie)
-                        : std::make_tuple(std::max(r0, r1), r0 + r1, a0 + a1, tie);
-                    if (best_j < 0 || key < best_k) {
-                        best_j = j;
-                        best_k = key;
-                        best_r0 = r0;
-                        best_r1 = r1;
-                    }
-                } else {
-                    const int ex0 = std::max(0, r0 - cap);
-                    const int ex1 = std::max(0, r1 - cap);
-                    const double f0 = M.f0(j), f1 = M.f1(j), l1sq = M.l1(j) * M.l1(j);
-                    const double p0 = f0 / l1sq, p1 = f1 / l1sq;
-                    const double cost = std::max(1e-12, std::log(l1sq));
-                    const double exp_drop = static_cast<double>(cur_reg) - (p0 * r0 + p1 * r1);
-                    int tier = 3;
-                    double sc = cost * (1.0 + 1e-6 * (f0 * a0 + f1 * a1));
-                    if (ex0 == 0 && ex1 == 0) {
-                        tier = 0;
-                        sc = l1sq;
-                    } else if (ex0 == 0 || ex1 == 0) {
-                        tier = 1;
-                        sc = f0 * (1.0 + ex0) + f1 * (1.0 + ex1);
-                    } else if (exp_drop > 1e-9) {
-                        tier = 2;
-                        sc = cost / exp_drop;
-                    }
-                    const std::tuple<int, double, int, long> akey{tier, sc, std::max(r0, r1), a0 + a1};
-                    if (best_j < 0 || akey < best_ak) {
-                        best_j = j;
-                        best_ak = akey;
-                        best_r0 = r0;
-                        best_r1 = r1;
+            std::vector<uint32_t> mkey;
+            mkey.reserve(static_cast<size_t>(depth));
+            for (int d = 0; d < depth; ++d) {
+                mkey.push_back((static_cast<uint32_t>(V[d]) << 1) | static_cast<uint32_t>((b >> d) & 1ULL));
+            }
+            std::sort(mkey.begin(), mkey.end());
+            int best_j = -1, best_r0 = 0, best_r1 = 0;
+            auto mit = memo.find(mkey);
+            if (mit != memo.end()) {
+                std::tie(best_j, best_r0, best_r1) = mit->second;
+            } else {
+                std::vector<uint8_t> inV(M.t(), 0);
+                for (int g : V) inV[g] = 1;
+                std::tuple<int, int, long, double> best_k{0, 0, 0, 0.0};
+                std::tuple<int, double, int, long> best_ak{0, 0.0, 0, 0};
+                std::tuple<double, int, long, double> best_hk{0.0, 0, 0, 0.0};
+                std::vector<int> V2 = V;
+                V2.push_back(0);
+                const uint64_t b1 = b | (uint64_t(1) << depth);
+                const double cur_ll = use_hw ? log_l1sq_of(M, V) : 0.0;
+                for (int j : order) {
+                    if (inV[j]) continue;
+                    V2.back() = j;
+                    const auto rem2 = rest(order, V2);
+                    const auto P = M.profiles64(V2, rem2, {b, b1});
+                    const auto [r0, a0] = prof_stats(P[0]);
+                    const auto [r1, a1] = prof_stats(P[1]);
+                    if (use_hw) {
+                        const double f0 = M.f0(j), f1 = M.f1(j), l1sq = M.l1(j) * M.l1(j);
+                        const double p0 = f0 / l1sq, p1 = f1 / l1sq;
+                        const double ll2 = cur_ll + std::log(l1sq);
+                        const double j0 = eval_hw_cost(M, ghw, *hw_cost, cap, r0, a0, ll2, rem2);
+                        const double j1 = eval_hw_cost(M, ghw, *hw_cost, cap, r1, a1, ll2, rem2);
+                        const std::tuple<double, int, long, double> hkey{
+                            p0 * j0 + p1 * j1, std::max(r0, r1), a0 + a1, ll2};
+                        if (best_j < 0 || hkey < best_hk) {
+                            best_j = j; best_hk = hkey; best_r0 = r0; best_r1 = r1;
+                        }
+                    } else if (!angle_aware) {
+                        const double tie = M.has_non_t() ? M.l1(j) : 0.0;
+                        const std::tuple<int, int, long, double> key = excess_key
+                            ? std::make_tuple(std::max(0, r0 - cap) + std::max(0, r1 - cap), std::max(r0, r1), a0 + a1, tie)
+                            : std::make_tuple(std::max(r0, r1), r0 + r1, a0 + a1, tie);
+                        if (best_j < 0 || key < best_k) {
+                            best_j = j;
+                            best_k = key;
+                            best_r0 = r0;
+                            best_r1 = r1;
+                        }
+                    } else {
+                        const int ex0 = std::max(0, r0 - cap);
+                        const int ex1 = std::max(0, r1 - cap);
+                        const double f0 = M.f0(j), f1 = M.f1(j), l1sq = M.l1(j) * M.l1(j);
+                        const double p0 = f0 / l1sq, p1 = f1 / l1sq;
+                        const double cost = std::max(1e-12, std::log(l1sq));
+                        const double exp_drop = static_cast<double>(cur_reg) - (p0 * r0 + p1 * r1);
+                        int tier = 3;
+                        double sc = cost * (1.0 + 1e-6 * (f0 * a0 + f1 * a1));
+                        if (ex0 == 0 && ex1 == 0) {
+                            tier = 0;
+                            sc = l1sq;
+                        } else if (ex0 == 0 || ex1 == 0) {
+                            tier = 1;
+                            sc = f0 * (1.0 + ex0) + f1 * (1.0 + ex1);
+                        } else if (exp_drop > 1e-9) {
+                            tier = 2;
+                            sc = cost / exp_drop;
+                        }
+                        const std::tuple<int, double, int, long> akey{tier, sc, std::max(r0, r1), a0 + a1};
+                        if (best_j < 0 || akey < best_ak) {
+                            best_j = j;
+                            best_ak = akey;
+                            best_r0 = r0;
+                            best_r1 = r1;
+                        }
                     }
                 }
+                memo.emplace(std::move(mkey), std::make_tuple(best_j, best_r0, best_r1));
             }
             if (best_j < 0) {
                 tree.nodes[id].leaf_reg = cur_reg;
@@ -1401,6 +1671,7 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
                 if (cur_reg > cap) tree.complete = false;
                 return id;
             }
+            const uint64_t b1 = b | (uint64_t(1) << depth);
             tree.nodes[id].gate = best_j;
             V.push_back(best_j);
             const int c0 = build(V, b, best_r0, cur_ew2 * M.f0(best_j), cur_w * M.l1(best_j));
@@ -1414,7 +1685,7 @@ AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, i
 
         const int root_reg = M.t() ? register_of(M.plain_profile(order)) : 0;
         std::vector<int> V;
-        build(V, 0u, root_reg, 1.0, 1.0);
+        build(V, 0ULL, root_reg, 1.0, 1.0);
         finalize_tree_l1(tree, [&](int g) -> const BlockQP& { return M.block_qp(g); });
         return tree;
     }
@@ -1970,6 +2241,37 @@ std::string op_line(const Op& op) {
             return "rz(" + std::string(buf) + ") " + a + ";\n";
         }
     }
+}
+
+// Exact single-Pauli backward propagation of Z_{readout} through a pure Clifford Op list
+// (only 'h', 's', 'c' gates) on |0^n>.  Returns:
+//   0 or 1  if C^dagger Z_{readout} C = (-1)^bit Z^z (deterministic outcome)
+//   -1      if C^dagger Z_{readout} C has any X component (uniform 50/50 outcome).
+int eval_clifford_readout_ops(int n, const std::vector<Op>& ops, int readout) {
+    std::vector<uint8_t> x(n, 0), z(n, 0);
+    z[readout] = 1;
+    uint8_t sign = 0;
+    for (int i = static_cast<int>(ops.size()) - 1; i >= 0; --i) {
+        const Op& op = ops[i];
+        if (op.g == 'h') {
+            if (x[op.a] & z[op.a]) sign ^= 1;
+            std::swap(x[op.a], z[op.a]);
+        } else if (op.g == 's') {
+            if (x[op.a]) {
+                if (!z[op.a]) sign ^= 1;
+                z[op.a] ^= 1;
+            }
+        } else if (op.g == 'c') {
+            const uint8_t xa = x[op.a], za = z[op.a], xb = x[op.b], zb = z[op.b];
+            sign ^= static_cast<uint8_t>(xa & zb & (xb ^ za ^ 1));
+            x[op.b] ^= xa;
+            z[op.a] ^= zb;
+        }
+    }
+    for (int q = 0; q < n; ++q) {
+        if (x[q]) return -1;
+    }
+    return static_cast<int>(sign);
 }
 
 // Emit the unitary diagonal Clifford for a virtualized BlockTerm onto wires qs[0..k-1]
@@ -2844,9 +3146,618 @@ Selection select_robust_reduced(const ReducedPlanner& P, int cap, int max_v) {
     }
 }
 
+// ---------- [Paper 1 Theorem 3.2] Joint commuting completion for Task 2 --cap ----------
+int pauli_top_bit(const Pauli& p, int n) {
+    const int zt = p.z.top();
+    if (zt >= 0) return n + zt;
+    return p.x.top();
+}
+
+std::vector<Pauli> symp_basis_cap(const std::vector<Pauli>& rows, int n) {
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<Pauli> piv_rows;
+    piv_rows.reserve(rows.size());
+    for (const Pauli& r0 : rows) {
+        Pauli r = r0;
+        while (true) {
+            const int p = pauli_top_bit(r, n);
+            if (p < 0) break;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(r));
+                break;
+            }
+            xor_pauli(r, piv_rows[idx]);
+        }
+    }
+    return piv_rows;
+}
+
+std::vector<Pauli> commuting_subspace_cap(const std::vector<Pauli>& basis,
+                                          const std::vector<Pauli>& constraints, int n) {
+    (void)n;
+    std::vector<Pauli> out = basis;
+    for (const Pauli& a : constraints) {
+        int piv = -1;
+        for (int i = 0; i < static_cast<int>(out.size()); ++i) {
+            if (sp(a, out[i])) { piv = i; break; }
+        }
+        if (piv < 0) continue;
+        Pauli p = out[piv];
+        out.erase(out.begin() + piv);
+        for (Pauli& x : out) {
+            if (sp(a, x)) xor_pauli(x, p);
+        }
+    }
+    return out;
+}
+
+void enlarge_isotropic_cap(std::vector<Pauli>& chosen, const std::vector<Pauli>& space, int n) {
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<Pauli> piv_rows;
+    piv_rows.reserve(n);
+    auto add_to_ech = [&](const Pauli& v0) -> bool {
+        Pauli v = v0;
+        while (true) {
+            const int p = pauli_top_bit(v, n);
+            if (p < 0) return false;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(v));
+                return true;
+            }
+            xor_pauli(v, piv_rows[idx]);
+        }
+    };
+    for (const Pauli& c : chosen) add_to_ech(c);
+
+    std::vector<Pauli> W = commuting_subspace_cap(space, chosen, n);
+    while (!W.empty()) {
+        int pick = -1;
+        for (int i = 0; i < static_cast<int>(W.size()); ++i) {
+            Pauli v = W[i];
+            bool indep = false;
+            while (true) {
+                const int p = pauli_top_bit(v, n);
+                if (p < 0) break;
+                const int idx = piv_idx[p];
+                if (idx < 0) { indep = true; break; }
+                xor_pauli(v, piv_rows[idx]);
+            }
+            if (indep) { pick = i; break; }
+        }
+        if (pick < 0) break;
+        Pauli v = W[pick];
+        chosen.push_back(v);
+        add_to_ech(v);
+        W = commuting_subspace_cap(W, {v}, n);
+    }
+}
+
+std::vector<Pauli> joint_complete_paulis(int n,
+                                         const std::vector<Pauli>& outs_orig,
+                                         const std::vector<std::vector<Pauli>>& ev_axes) {
+    const int K = static_cast<int>(ev_axes.size());
+    std::vector<Pauli> units;
+    units.reserve(2 * n);
+    std::vector<Pauli> zeds;
+    zeds.reserve(n);
+    for (int q = 0; q < n; ++q) {
+        Pauli px{Bits(n), Bits(n)}, pz{Bits(n), Bits(n)};
+        px.x.set(q);
+        pz.z.set(q);
+        units.push_back(px);
+        units.push_back(pz);
+        zeds.push_back(std::move(pz));
+    }
+
+    std::vector<std::vector<Pauli>> Qperp(K + 1);
+    Qperp[K] = commuting_subspace_cap(units, outs_orig, n);
+    for (int k = K - 1; k >= 0; --k)
+        Qperp[k] = commuting_subspace_cap(Qperp[k + 1], ev_axes[k], n);
+
+    std::vector<Pauli> S = zeds;
+    std::vector<Pauli> B;
+    B.reserve(n);
+    for (int k = 0; k <= K; ++k) {
+        const std::vector<Pauli> Hk = commuting_subspace_cap(Qperp[k], S, n);
+        enlarge_isotropic_cap(B, Hk, n);
+        if (k < K) S = commuting_subspace_cap(S, ev_axes[k], n);
+    }
+
+    std::vector<Pauli> seed = outs_orig;
+    seed.insert(seed.end(), B.begin(), B.end());
+    std::vector<Pauli> B_full = symp_basis_cap(seed, n);
+    enlarge_isotropic_cap(B_full, units, n);
+
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<Pauli> piv_rows;
+    piv_rows.reserve(n);
+    auto add_check = [&](const Pauli& v0) -> bool {
+        Pauli v = v0;
+        while (true) {
+            const int p = pauli_top_bit(v, n);
+            if (p < 0) return false;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(v));
+                return true;
+            }
+            xor_pauli(v, piv_rows[idx]);
+        }
+    };
+    for (const Pauli& o : outs_orig) add_check(o);
+    std::vector<Pauli> extra;
+    extra.reserve(std::max(0, n - static_cast<int>(outs_orig.size())));
+    for (const Pauli& b : B_full) {
+        if (add_check(b)) extra.push_back(b);
+    }
+    return extra;
+}
+
+struct FrameBlocks {
+    std::vector<Pauli> IX_end, IZ_end;
+    std::vector<std::vector<Pauli>> blk_axes;
+};
+
+FrameBlocks extract_frame_and_blocks(int n, const std::vector<std::string>& lines) {
+    FrameBlocks fb;
+    fb.IX_end.resize(n);
+    fb.IZ_end.resize(n);
+    for (int q = 0; q < n; ++q) {
+        fb.IX_end[q] = {Bits(n), Bits(n)};
+        fb.IZ_end[q] = {Bits(n), Bits(n)};
+        fb.IX_end[q].x.set(q);
+        fb.IZ_end[q].z.set(q);
+    }
+    for (const auto& line : lines) {
+        if (sw(line, "OPENQASM") || sw(line, "include") || sw(line, "qreg") || sw(line, "creg") ||
+            sw(line, "measure") || sw(line, "barrier") || line.empty() || line == "\n")
+            continue;
+        const auto qs = qubits_of(line);
+        if (sw(line, "h ")) {
+            std::swap(fb.IX_end[qs.at(0)], fb.IZ_end[qs.at(0)]);
+        } else if (sw(line, "s ")) {
+            xor_pauli(fb.IX_end[qs.at(0)], fb.IZ_end[qs.at(0)]);
+        } else if (sw(line, "cx ")) {
+            const int a = qs.at(0), b = qs.at(1);
+            xor_pauli(fb.IX_end[a], fb.IX_end[b]);
+            xor_pauli(fb.IZ_end[b], fb.IZ_end[a]);
+        } else if (sw(line, "t ") || sw(line, "tdg ") || sw(line, "rz(")) {
+            fb.blk_axes.push_back({fb.IZ_end[qs.at(0)]});
+        } else if (sw(line, "cs ") || sw(line, "csdg ")) {
+            fb.blk_axes.push_back({fb.IZ_end[qs.at(0)], fb.IZ_end[qs.at(1)]});
+        } else if (sw(line, "ccz ")) {
+            fb.blk_axes.push_back({fb.IZ_end[qs.at(0)], fb.IZ_end[qs.at(1)], fb.IZ_end[qs.at(2)]});
+        }
+    }
+    return fb;
+}
+
+// Synthesize a Clifford U_comp acting ONLY on unread wires (only h, s, cx gates) mapping
+// the extra commuting output-frame Paulis to single-qubit Z operators on unread wires.
+std::vector<std::string> synthesize_unread_completion_clifford(
+    int n,
+    const std::vector<int>& readouts,
+    const std::vector<Pauli>& IX_end,
+    const std::vector<Pauli>& IZ_end,
+    const std::vector<Pauli>& extra_rot_frame) {
+    std::vector<uint8_t> is_ro(n, 0);
+    for (int r : readouts) {
+        if (r < 0 || r >= n) throw std::logic_error("--cap joint: readout out of range");
+        is_ro[r] = 1;
+    }
+    std::vector<int> unread;
+    for (int q = 0; q < n; ++q)
+        if (!is_ro[q]) unread.push_back(q);
+    const int u = static_cast<int>(unread.size());
+    if (u == 0) return {};
+    if (static_cast<int>(extra_rot_frame.size()) != u)
+        throw std::logic_error("--cap joint: unexpected completion rank");
+
+    // Map each rotation-frame Pauli P to output frame Q = B P B^dag.
+    std::vector<Pauli> Q;
+    Q.reserve(u);
+    for (const Pauli& P : extra_rot_frame) {
+        Pauli q{Bits(n), Bits(n)};
+        for (int w = 0; w < n; ++w) {
+            if (sp(P, IZ_end[w])) q.x.set(w);
+            if (sp(P, IX_end[w])) q.z.set(w);
+        }
+        for (int r : readouts) {
+            if (q.x.get(r))
+                throw std::logic_error("--cap joint: completion Pauli anticommutes with readout");
+            if (q.z.get(r)) q.z.flip(r);   // multiply by measured Z_r
+        }
+        Q.push_back(std::move(q));
+    }
+    const std::vector<Pauli> Q_orig = Q;
+
+    std::vector<Op> gates;
+    auto apply_fwd = [&](const Op& op, Pauli& p) {
+        if (op.g == 'h') {
+            const bool xa = p.x.get(op.a), za = p.z.get(op.a);
+            if (xa != za) { p.x.flip(op.a); p.z.flip(op.a); }
+        } else if (op.g == 's') {
+            if (p.x.get(op.a)) p.z.flip(op.a);
+        } else if (op.g == 'c') {
+            if (p.x.get(op.a)) p.x.flip(op.b);
+            if (p.z.get(op.b)) p.z.flip(op.a);
+        }
+    };
+    auto emit_gate = [&](const Op& op, int start_row) {
+        if (is_ro[op.a] || (op.g == 'c' && is_ro[op.b]))
+            throw std::logic_error("--cap joint: synthesized gate touched a readout wire");
+        gates.push_back(op);
+        for (int j = start_row; j < u; ++j) apply_fwd(op, Q[j]);
+    };
+
+    std::vector<int> rem = unread;
+    for (int idx = 0; idx < u; ++idx) {
+        int piv_row = -1, piv_w = -1;
+        for (int r = idx; r < u && piv_row < 0; ++r) {
+            for (int w : rem) {
+                if (Q[r].x.get(w)) { piv_row = r; piv_w = w; break; }
+            }
+        }
+        if (piv_row < 0) {
+            for (int r = idx; r < u && piv_row < 0; ++r) {
+                for (int w : rem) {
+                    if (Q[r].z.get(w)) { piv_row = r; piv_w = w; break; }
+                }
+            }
+            if (piv_row < 0)
+                throw std::logic_error("--cap joint: completion Paulis linearly dependent on unread wires");
+            emit_gate({'h', piv_w}, idx);
+        }
+        if (piv_row != idx) std::swap(Q[idx], Q[piv_row]);
+
+        for (int v : rem) {
+            if (v != piv_w && Q[idx].x.get(v)) emit_gate({'c', piv_w, v}, idx);
+        }
+        if (Q[idx].z.get(piv_w)) emit_gate({'s', piv_w}, idx);
+        for (int v : rem) {
+            if (v != piv_w && Q[idx].z.get(v)) {
+                emit_gate({'h', v}, idx);
+                emit_gate({'c', piv_w, v}, idx);
+                emit_gate({'h', v}, idx);
+            }
+        }
+        emit_gate({'h', piv_w}, idx);
+
+        for (int j = idx + 1; j < u; ++j) {
+            if (Q[j].x.get(piv_w))
+                throw std::logic_error("--cap joint: completion Paulis failed to commute");
+            if (Q[j].z.get(piv_w)) xor_pauli(Q[j], Q[idx]);
+        }
+        rem.erase(std::find(rem.begin(), rem.end(), piv_w));
+    }
+
+    // Mandatory forward-conjugation self-check on original output-frame Paulis.
+    std::vector<Pauli> chk = Q_orig;
+    std::vector<int> piv_idx(n, -1);
+    std::vector<Bits> piv_rows;
+    piv_rows.reserve(u);
+    for (Pauli& p : chk) {
+        for (const Op& op : gates) apply_fwd(op, p);
+        if (p.x.any())
+            throw std::logic_error("--cap joint: self-check found non-Z output after synthesis");
+        for (int r : readouts)
+            if (p.z.get(r))
+                throw std::logic_error("--cap joint: self-check found support on readout wire");
+        Bits zv = p.z;
+        while (zv.any()) {
+            const int bit = zv.top();
+            if (piv_idx[bit] < 0) {
+                piv_idx[bit] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(zv));
+                break;
+            }
+            zv.x(piv_rows[piv_idx[bit]]);
+        }
+    }
+    if (static_cast<int>(piv_rows.size()) != u)
+        throw std::logic_error("--cap joint: self-check rank mismatch after synthesis");
+
+    std::vector<std::string> out_lines;
+    out_lines.reserve(gates.size());
+    for (const Op& op : gates) out_lines.push_back(op_line(op));
+    return out_lines;
+}
+
+int eval_lstar_cut(int n,
+                   const std::vector<Pauli>& outs_orig,
+                   const std::vector<std::vector<Pauli>>& ev_axes,
+                   const Bits& D) {
+    const int K = static_cast<int>(ev_axes.size());
+    std::vector<int> xpiv_idx(n, -1);
+    std::vector<Bits> xpiv;
+    xpiv.reserve(n);
+    for (int e = 0; e < K; ++e) {
+        if (!D.get(e)) continue;
+        for (const Pauli& A : ev_axes[e]) {
+            Bits rx = A.x;
+            while (rx.any()) {
+                const int p = rx.top();
+                if (xpiv_idx[p] < 0) {
+                    xpiv_idx[p] = static_cast<int>(xpiv.size());
+                    xpiv.push_back(std::move(rx));
+                    break;
+                }
+                rx.x(xpiv[xpiv_idx[p]]);
+            }
+        }
+    }
+    std::vector<int> qpiv_idx(n, -1);
+    std::vector<Bits> qpiv_rx;
+    std::vector<Pauli> qpiv_full;
+    std::vector<Pauli> j_raw;
+    auto feed_q = [&](const Pauli& q0) {
+        Pauli full = q0;
+        Bits rx = full.x;
+        while (rx.any()) {
+            const int p = rx.top();
+            if (xpiv_idx[p] < 0) break;
+            rx.x(xpiv[xpiv_idx[p]]);
+        }
+        while (true) {
+            if (!rx.any()) {
+                j_raw.push_back(std::move(full));
+                break;
+            }
+            const int p = rx.top();
+            if (qpiv_idx[p] < 0) {
+                qpiv_idx[p] = static_cast<int>(qpiv_rx.size());
+                qpiv_rx.push_back(std::move(rx));
+                qpiv_full.push_back(std::move(full));
+                break;
+            }
+            rx.x(qpiv_rx[qpiv_idx[p]]);
+            xor_pauli(full, qpiv_full[qpiv_idx[p]]);
+        }
+    };
+    for (const Pauli& o : outs_orig) feed_q(o);
+    for (int e = 0; e < K; ++e) {
+        if (D.get(e)) continue;
+        for (const Pauli& A : ev_axes[e]) feed_q(A);
+    }
+    const std::vector<Pauli> j_basis = symp_basis_cap(j_raw, n);
+    const int d = static_cast<int>(j_basis.size());
+    if (d <= 1) return 0;
+    std::vector<Bits> omega(d, Bits(d));
+    for (int i = 0; i < d; ++i) {
+        for (int j = i + 1; j < d; ++j) {
+            if (sp(j_basis[i], j_basis[j])) {
+                omega[i].set(j);
+                omega[j].set(i);
+            }
+        }
+    }
+    std::vector<int> rpiv(d, -1);
+    std::vector<Bits> rrows;
+    rrows.reserve(d);
+    for (Bits& row : omega) {
+        while (row.any()) {
+            const int p = row.top();
+            if (rpiv[p] < 0) {
+                rpiv[p] = static_cast<int>(rrows.size());
+                rrows.push_back(std::move(row));
+                break;
+            }
+            row.x(rrows[rpiv[p]]);
+        }
+    }
+    return static_cast<int>(rrows.size()) / 2;
+}
+
+std::vector<int> lstar_order_cap(int n,
+                                 const CapModel& M_ref,
+                                 const std::vector<Pauli>& outs_orig,
+                                 const std::vector<std::vector<Pauli>>& ev_axes,
+                                 int beam_w) {
+    const int K = M_ref.t();
+    std::vector<Bits> pred(K, Bits(K));
+    for (int f = 0; f < K; ++f)
+        for (int e = 0; e < f; ++e)
+            if (M_ref.anti(e, f)) pred[f].set(e);
+    auto avail = [&](const Bits& D, int j) {
+        if (D.get(j)) return false;
+        for (size_t w = 0; w < pred[j].w.size(); ++w)
+            if (pred[j].w[w] & ~D.w[w]) return false;
+        return true;
+    };
+    struct PathNode { int parent; int ev; };
+    std::vector<PathNode> nodes;
+    nodes.reserve(static_cast<size_t>(K) * std::max(4, beam_w));
+    struct Cand {
+        Bits D;
+        int node = -1;
+        int mx = 0, cur = 0;
+        long area = 0;
+        int p_lex = 0, ev = -1, lex_rank = 0;
+    };
+    auto better = [](const Cand& a, const Cand& b) {
+        if (a.mx != b.mx) return a.mx < b.mx;
+        if (a.cur != b.cur) return a.cur < b.cur;
+        if (a.area != b.area) return a.area < b.area;
+        if (a.p_lex != b.p_lex) return a.p_lex < b.p_lex;
+        return a.ev < b.ev;
+    };
+    std::map<Bits, int> cache;
+    auto L_of = [&](const Bits& D) -> int {
+        auto it = cache.find(D);
+        if (it != cache.end()) return it->second;
+        const int v = eval_lstar_cut(n, outs_orig, ev_axes, D);
+        cache.emplace(D, v);
+        return v;
+    };
+    Bits empty(K);
+    const int L0 = L_of(empty);
+    std::vector<Cand> front{{empty, -1, L0, L0, L0, 0, -1, 0}};
+    std::vector<int> lex_idx;
+    for (int step = 0; step < K; ++step) {
+        std::map<Bits, Cand> nxt;
+        for (const Cand& c : front) {
+            for (int j = 0; j < K; ++j) {
+                if (!avail(c.D, j)) continue;
+                Bits D2 = c.D;
+                D2.flip(j);
+                const int cur_l = (step + 1 < K) ? L_of(D2) : 0;
+                const int bk = M_ref.block_size(j);
+                const int mx_l = std::max(c.mx, c.cur + bk);
+                const long area_l = c.area + cur_l;
+                Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
+                auto it = nxt.find(d.D);
+                if (it == nxt.end()) nxt.emplace(d.D, std::move(d));
+                else if (better(d, it->second)) it->second = std::move(d);
+            }
+        }
+        front.clear();
+        front.reserve(nxt.size());
+        for (auto& kv : nxt) front.push_back(std::move(kv.second));
+        if (static_cast<int>(front.size()) > beam_w) {
+            std::nth_element(front.begin(), front.begin() + beam_w, front.end(), better);
+            front.resize(beam_w);
+        }
+        std::sort(front.begin(), front.end(), better);
+        const int nf = static_cast<int>(front.size());
+        lex_idx.resize(nf);
+        for (int i = 0; i < nf; ++i) {
+            const int nid = static_cast<int>(nodes.size());
+            nodes.push_back({front[i].node, front[i].ev});
+            front[i].node = nid;
+            lex_idx[i] = i;
+        }
+        std::sort(lex_idx.begin(), lex_idx.end(), [&](int a, int b) {
+            if (front[a].p_lex != front[b].p_lex) return front[a].p_lex < front[b].p_lex;
+            return front[a].ev < front[b].ev;
+        });
+        for (int r = 0; r < nf; ++r) front[lex_idx[r]].lex_rank = r;
+    }
+    std::vector<int> ord(K);
+    int cur = front.at(0).node;
+    for (int step = K - 1; step >= 0; --step) {
+        ord[step] = nodes[cur].ev;
+        cur = nodes[cur].parent;
+    }
+    return ord;
+}
+
+std::pair<int, long> eval_cap_order_score(const CapModel& M, const std::vector<int>& order, bool low_phys) {
+    if (M.t() == 0) return {0, 0L};
+    std::vector<int> mid;
+    const auto prof = M.plain_profile(order, low_phys ? &mid : nullptr);
+    const int reg = low_phys ? register_of_hybrid(M, order, prof, mid, true)
+                             : register_of(M, order, prof);
+    long area = 0;
+    for (int x : prof) area += x;
+    return {reg, area};
+}
+
+void maybe_apply_joint_completion(int n,
+                                  const std::vector<int>& readouts,
+                                  const CapOptions& opt,
+                                  bool low_phys,
+                                  std::vector<std::string>& body,
+                                  CapModel& M,
+                                  std::vector<int>& order,
+                                  int& reg_base) {
+    const auto base_sc = eval_cap_order_score(M, order, low_phys);
+    reg_base = base_sc.first;
+    if (opt.complete_readouts != 3 || readouts.empty() ||
+        static_cast<int>(readouts.size()) >= n || M.t() < 1) {
+        return;
+    }
+
+    const FrameBlocks fb = extract_frame_and_blocks(n, body);
+    const int K = static_cast<int>(fb.blk_axes.size());
+    if (K != M.t()) return;
+    std::vector<Pauli> outs_orig;
+    outs_orig.reserve(readouts.size());
+    for (int r : readouts) outs_orig.push_back(fb.IZ_end[r]);
+
+    std::pair<int, long> best_sc = base_sc;
+    bool improved = false;
+    std::vector<std::string> best_body;
+    CapModel best_M = M;
+    std::vector<int> best_order = order;
+
+    auto try_order_once = [&](const std::vector<int>& cand_ord, std::vector<int>* reopt_ord_out) {
+        if (!M.valid_order(cand_ord)) return;
+        std::vector<std::vector<Pauli>> ord_axes(K);
+        for (int step = 0; step < K; ++step) ord_axes[step] = fb.blk_axes[cand_ord[step]];
+        const std::vector<Pauli> extra = joint_complete_paulis(n, outs_orig, ord_axes);
+        const std::vector<std::string> u_comp =
+            synthesize_unread_completion_clifford(n, readouts, fb.IX_end, fb.IZ_end, extra);
+        std::vector<std::string> body_c = body;
+        body_c.insert(body_c.end(), u_comp.begin(), u_comp.end());
+        CapModel M_c(body_c, n);
+
+        const auto sc_c = eval_cap_order_score(M_c, cand_ord, low_phys);
+        if (sc_c < best_sc) {
+            best_sc = sc_c;
+            best_body = std::move(body_c);
+            best_M = M_c;
+            best_order = cand_ord;
+            improved = true;
+        } else if (reopt_ord_out) {
+            // Still record candidate reoptimization on the completed model.
+            (void)0;
+        }
+        if (reopt_ord_out) {
+            std::vector<int> ro = M_c.best_order(opt.beam_width, low_phys);
+            if (ro != cand_ord) {
+                const auto sc_ro = eval_cap_order_score(M_c, ro, low_phys);
+                if (sc_ro < best_sc) {
+                    best_sc = sc_ro;
+                    best_body = body;
+                    best_body.insert(best_body.end(), u_comp.begin(), u_comp.end());
+                    best_M = M_c;
+                    best_order = ro;
+                    improved = true;
+                }
+                *reopt_ord_out = std::move(ro);
+            }
+        }
+    };
+
+    std::vector<int> ro1, ro2;
+    try_order_once(order, &ro1);
+    if (!ro1.empty()) try_order_once(ro1, nullptr);
+
+    std::vector<int> input_ord(K);
+    for (int i = 0; i < K; ++i) input_ord[i] = i;
+    if (input_ord != order) {
+        try_order_once(input_ord, &ro2);
+        if (!ro2.empty()) try_order_once(ro2, nullptr);
+    }
+
+    if (K <= 120 && n <= 96) {
+        const int bw = (K <= 50) ? 16 : 6;
+        const std::vector<int> ls_ord = lstar_order_cap(n, M, outs_orig, fb.blk_axes, bw);
+        if (ls_ord != order && ls_ord != input_ord) {
+            std::vector<int> ro3;
+            try_order_once(ls_ord, &ro3);
+            if (!ro3.empty()) try_order_once(ro3, nullptr);
+        }
+    }
+
+    if (improved) {
+        body = std::move(best_body);
+        M = std::move(best_M);
+        order = std::move(best_order);
+        reg_base = best_sc.first;
+    }
+}
+
 }  // namespace
 
 CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, const CapOptions& opt) {
+    if (opt.backend && (opt.string_shots || opt.num_threads != 1))
+        throw std::invalid_argument("live backend requires one tableau worker");
     namespace fs = std::filesystem;
     if (opt.cap < 0)
         throw std::invalid_argument("--cap: cap must be >= 0");
@@ -2865,6 +3776,16 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     res.n_cs_in = vr.n_cs;
     res.n_ccz_in = vr.n_ccz;
     optimize_t_count(lines, t);
+    // [rotation-frame same-axis merge] Merge commuting T/T† rotations on identical Pauli axes
+    // across arbitrary Cliffords (including H); strictly unitary, zero auxiliary qubits.
+    // Iterated to fixed point (each merge strictly decreases T-count, catching cascades from T+T=S).
+    for (int iter = 0; iter < 16 && t >= 2; ++iter) {
+        const GroupPassStats mstats = free_group_pass(lines, n, /*mode=*/1);
+        if (!mstats.ran || (mstats.merged == 0 && mstats.identity_classes == 0)) break;
+        t = 0;
+        for (const auto& line : lines)
+            if (sw(line, "t ") || sw(line, "tdg ")) ++t;
+    }
     int n_rot_after_opt = 0, n_cs_after_opt = 0, n_ccz_after_opt = 0;
     for (const auto& line : lines) {
         if (sw(line, "rz(")) ++n_rot_after_opt;
@@ -2900,13 +3821,42 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             base_ops.reserve(raw_ops.size() - drop_op.size());
             for (int oi = 0; oi < static_cast<int>(raw_ops.size()); ++oi)
                 if (!drop_op.count(oi)) base_ops.push_back(raw_ops[oi]);
-            const auto cr_base = analyze_block_closure(n, base_ops, readout_raw);
+            BlockClosureResult cr_base = analyze_block_closure(n, base_ops, readout_raw);
+            const bool low_phys_r = opt.lower_physical_blocks && !opt.fork_order;
+            const int reg_base_z = eval_branch_tableau_bound(n, base_ops, cr_base, low_phys_r, nullptr);
+            int reg_base_chosen = reg_base_z;
+            if (opt.complete_readouts == 3 && n >= 2 && !cr_base.U.empty()) {
+                std::vector<std::string> base_lines;
+                base_lines.reserve(base_ops.size());
+                for (const auto& op : base_ops) base_lines.push_back(op_line(op));
+                const FrameBlocks fb = extract_frame_and_blocks(n, base_lines);
+                std::vector<std::vector<Pauli>> u_axes;
+                u_axes.reserve(cr_base.blks.size());
+                for (const auto& b : cr_base.blks) u_axes.push_back(b.eff);
+                const std::vector<Pauli> extra =
+                    joint_complete_paulis(n, {cr_base.IZ_end[readout_raw]}, u_axes);
+                const std::vector<std::string> u_comp =
+                    synthesize_unread_completion_clifford(n, {readout_raw}, fb.IX_end, fb.IZ_end, extra);
+                if (!u_comp.empty()) {
+                    std::vector<Op> cand_ops = base_ops;
+                    for (const auto& ln : u_comp) cand_ops.push_back(parse_op(ln));
+                    BlockClosureResult cr_cand = analyze_block_closure(n, cand_ops, readout_raw);
+                    if (cr_cand.U.size() == cr_base.U.size() && cr_cand.n_reduced == cr_base.n_reduced) {
+                        const int reg_cand = eval_branch_tableau_bound(n, cand_ops, cr_cand, low_phys_r, nullptr);
+                        if (reg_cand < reg_base_z) {
+                            base_ops = std::move(cand_ops);
+                            cr_base = std::move(cr_cand);
+                            reg_base_chosen = reg_cand;
+                        }
+                    }
+                }
+            }
 
             // Build ReducedPlanner over non-deleted blocks (U, plus cls==1 cascade catalysts when small)
             ReducedPlanner P;
             P.n = n;
             P.readout = readout_raw;
-            P.low_phys = opt.lower_physical_blocks && !opt.fork_order;
+            P.low_phys = low_phys_r;
             P.base_ops = std::move(base_ops);
             P.op_to_u.assign(P.base_ops.size(), -1);
             const bool allow_catalyst = (cr_base.blks.size() <= 24);
@@ -2925,7 +3875,7 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 }
             }
             res.t_red = static_cast<int>(cr_base.U.size());
-            res.reg_base = eval_branch_tableau_bound(n, P.base_ops, cr_base, P.low_phys, nullptr);
+            res.reg_base = reg_base_chosen;
 
             // Validate precision & confidence upfront
             (void)hoeffding_samples(1.0, opt.precision, opt.confidence);
@@ -2940,7 +3890,7 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             int64_t adapt_N = 0;
             bool use_adapt = false;
             if (opt.adaptive && !opt.ctrl_identity_select && res.reg_base > opt.cap) {
-                AdaptiveTree tr = select_adaptive_reduced(P, opt.cap, std::min(opt.max_v, 16), opt.max_leaves);
+                AdaptiveTree tr = select_adaptive_reduced(P, opt.cap, std::min(opt.max_v, 30), opt.max_leaves);
                 if (tr.complete && tr.worst_reg <= opt.cap) {
                     try {
                         adapt_N = opt.opt_sampling
@@ -3098,7 +4048,7 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 return std::vector<std::string>(d.begin(), d.end());
             }();
 
-            auto sample_text_red = [&](const std::string& key, int* lowered_cnt, int* kept_m_out) {
+            auto sample_ops_red = [&](const std::string& key, int* lowered_cnt, int* kept_m_out) {
                 std::vector<int> term_of(P.t_red(), -1);
                 if (!key.empty()) {
                     size_t pos = 0;
@@ -3153,22 +4103,51 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 int kept_m = 0;
                 for (const auto& op : ops_s) kept_m += is_magic_op(op.g);
                 if (kept_m_out) *kept_m_out = kept_m;
-                std::ostringstream f;
-                f << "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q_stab[" << n << "];\ncreg c_stab[1];\n";
-                for (const auto& op : ops_s) f << op_line(op);
-                if (kept_m == 0)
-                    f << "t q_stab[" << readout_raw << "];\ntdg q_stab[" << readout_raw << "];\n";
-                f << "measure q_stab[" << readout_raw << "] -> c_stab[0];\n";
-                return f.str();
+                return ops_s;
+            };
+            auto ops_to_lines_red = [&](const std::vector<Op>& ops_s, int kept_m) {
+                std::vector<std::string> out;
+                out.reserve(ops_s.size() + 8);
+                out.push_back("OPENQASM 2.0;\n");
+                out.push_back("include \"qelib1.inc\";\n");
+                out.push_back("qreg q_stab[" + std::to_string(n) + "];\n");
+                out.push_back("creg c_stab[1];\n");
+                for (const auto& op : ops_s) out.push_back(op_line(op));
+                if (kept_m == 0) {
+                    out.push_back("t q_stab[" + std::to_string(readout_raw) + "];\n");
+                    out.push_back("tdg q_stab[" + std::to_string(readout_raw) + "];\n");
+                }
+                out.push_back("measure q_stab[" + std::to_string(readout_raw) + "] -> c_stab[0];\n");
+                return out;
             };
 
-            struct CompiledR { MsiResult msi; MbqcPattern pattern; int live = 0; int lowered = 0; };
+            struct CompiledR {
+                MsiResult msi;
+                MbqcPattern pattern;
+                MbqcPrefix prefix;
+                int live = 0;
+                int lowered = 0;
+                int t_count = 0;
+                int clifford_outcome = -2;  // -2 = general; -1 = uniform 50/50; 0/1 = deterministic
+            };
             std::vector<CompiledR> compiled(distinct.size());
             const int n_distinct = static_cast<int>(distinct.size());
-            run_in_blocks(n_distinct, opt.num_threads, [&](int i) {
+            const int n_comp_thr = std::max(1, std::min(opt.num_threads, std::max(1, n_distinct)));
+            std::vector<PbcStateMbqc> probe_ws;
+            probe_ws.reserve(n_comp_thr);
+            for (int t = 0; t < n_comp_thr; ++t) probe_ws.emplace_back(0);
+
+            run_in_blocks_indexed(n_distinct, n_comp_thr, [&](int tid, int i) {
                 CompiledR& c = compiled[i];
                 int kept_m = 0;
-                QuCirc sc = QuCirc::from_text(sample_text_red(distinct[i], &c.lowered, &kept_m));
+                const auto ops_s = sample_ops_red(distinct[i], &c.lowered, &kept_m);
+                if (kept_m == 0 && !opt.string_shots) {
+                    c.clifford_outcome = eval_clifford_readout_ops(n, ops_s, readout_raw);
+                    c.live = 0;
+                    c.t_count = 0;
+                    return;
+                }
+                QuCirc sc = QuCirc::from_lines(ops_to_lines_red(ops_s, kept_m));
                 sc.set_free_gadgets(false);
                 sc.set_group_mode(3);          // --two-sided (exact free-subgroup reduction + early readouts)
                 sc.set_complete_readouts(1);   // post-closure Z completion on unread qubits (thread-safe!)
@@ -3178,11 +4157,17 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 }
                 sc.set_rus_cap(opt.rus_cap);
                 c.msi = sc.msi_circuit("", "", false);
+                c.t_count = c.msi.t_count;
                 if (opt.string_shots) {
                     c.live = run_single_shot(c.msi, true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
                 } else {
                     c.pattern = MbqcPattern::from_msi(c.msi);
-                    c.live = run_single_shot_mbqc(c.pattern, true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
+                    c.msi = MsiResult{};       // release circuit_list strings once pattern is built
+                    const bool use_pref = !(c.pattern.rus_mode && c.pattern.t_count > 64);
+                    if (use_pref) c.prefix = build_mbqc_prefix(c.pattern);
+                    c.live = run_single_shot_mbqc_fast(
+                        c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                        probe_ws[tid], true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
                 }
             });
 
@@ -3194,19 +4179,52 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 res.live_max = std::max(res.live_max, c.live);
                 probe_over += c.live > opt.cap;
                 res.n_blocks_lowered += c.lowered;
-                if (i == 0) res.magic_min = res.magic_max = c.msi.t_count;
-                res.magic_min = std::min(res.magic_min, c.msi.t_count);
-                res.magic_max = std::max(res.magic_max, c.msi.t_count);
+                if (i == 0) res.magic_min = res.magic_max = c.t_count;
+                res.magic_min = std::min(res.magic_min, c.t_count);
+                res.magic_max = std::max(res.magic_max, c.t_count);
             }
             res.n_compiled = n_distinct;
 
+            std::vector<int> key_idx(N);
+            for (int s = 0; s < N; ++s) key_idx[s] = index_of.at(keys[s]);
+
             res.xi.assign(N, 0.0);
             std::vector<int> shot_live(N, 0);
-            run_in_blocks(N, opt.num_threads, [&](int s) {
-                const CompiledR& c = compiled[index_of.at(keys[s])];
+            const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
+            std::vector<PbcStateMbqc> shot_ws;
+            shot_ws.reserve(n_shot_thr);
+            for (int t = 0; t < n_shot_thr; ++t) {
+                shot_ws.emplace_back(0);
+                shot_ws.back().comp.pivot_policy = pivot_policy_default();
+                shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
+                shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
+                shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+            }
+            if (opt.backend) {
+                shot_ws.front().comp.backend = opt.backend;
+                shot_ws.front().comp.backend_limit = std::min(opt.cap, std::min(63, opt.backend->max_live_qubits()));
+            }
+            res.plan_time_s = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - wall0).count();
+
+            run_in_blocks_indexed(N, n_shot_thr, [&](int tid, int s) {
+                const CompiledR& c = compiled[key_idx[s]];
+                if (c.clifford_outcome != -2) {
+                    int bit = c.clifford_outcome;
+                    if (bit < 0) {
+                        std::mt19937 rng(seeds[s]);
+                        std::uniform_int_distribution<int> coin(0, 1);
+                        bit = coin(rng);
+                    }
+                    res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
+                    shot_live[s] = 0;
+                    return;
+                }
                 const SingleShot r = opt.string_shots
                     ? run_single_shot(c.msi, false, opt.greedy_order, seeds[s], SvMode::Compressed)
-                    : run_single_shot_mbqc(c.pattern, false, opt.greedy_order, seeds[s], SvMode::Compressed);
+                    : run_single_shot_mbqc_fast(c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                                                shot_ws[tid], false, opt.greedy_order, seeds[s],
+                                                SvMode::Compressed);
                 const int bit = r.outcome.at(0) == '1';
                 res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
                 shot_live[s] = r.live_peak;
@@ -3252,19 +4270,12 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     res.n_cs_red = n_cs_red;
     res.n_ccz_red = n_ccz_red;
 
-    // model with every qubit read (variant (iii)), order pi, selection
-    const CapModel M(body, n);
-    res.t_red = M.t();
+    // model with every qubit read (default: optimal joint completion, Paper 1 Thm 3.2), order pi, selection
+    CapModel M(body, n);
     const bool low_phys = opt.lower_physical_blocks && M.has_multi_block() && !opt.fork_order;
-    const auto order = M.best_order(opt.beam_width, low_phys);
-    {
-        std::vector<int> base_mid;
-        const auto base_prof = M.t() ? M.plain_profile(order, low_phys ? &base_mid : nullptr)
-                                     : std::vector<int>{};
-        res.reg_base = M.t() ? (low_phys ? register_of_hybrid(M, order, base_prof, base_mid, true)
-                                         : register_of(M, order, base_prof))
-                             : 0;
-    }
+    std::vector<int> order = M.best_order(opt.beam_width, low_phys);
+    maybe_apply_joint_completion(n, {readout}, opt, low_phys, body, M, order, res.reg_base);
+    res.t_red = M.t();
 
     auto static_l1sq = [&](const std::vector<int>& V) {
         double prod = 1.0;
@@ -3276,18 +4287,38 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     (void)hoeffding_samples(1.0, opt.precision, opt.confidence);
 
     // Optional adaptive decision-tree selection (Theorem thm:adaptive):
+    const bool use_hw_opt = opt.hw_cost.enabled() || opt.over_cap_budget > 0;
+    HwVirtCost eff_hw = opt.hw_cost;
+    if (opt.over_cap_budget > 0 && eff_hw.w_cx == 0.0 && eff_hw.w_age == 0.0 && eff_hw.w_fb == 0.0) {
+        eff_hw.w_cx = 0.15;
+        eff_hw.w_age = 0.10;
+        eff_hw.w_fb = 0.25;
+    }
+    const HwVirtCost* hw_ptr = use_hw_opt ? &eff_hw : nullptr;
+    const auto ghw = use_hw_opt ? compute_gate_hw_metrics(M, eff_hw.profile)
+                                : std::vector<GateHwMetrics>{};
+    long base_area = 0;
+    {
+        const auto bp = M.t() ? M.plain_profile(order) : std::vector<int>{};
+        for (int x : bp) base_area += x;
+    }
+    if (use_hw_opt) {
+        res.hw_cost_before = eval_hw_cost(M, ghw, eff_hw, opt.cap, res.reg_base, base_area, 0.0, order);
+        res.hw_cost_after = res.hw_cost_before;
+    }
+
     AdaptiveTree chosen_tree;
     int64_t adapt_N = 0;
     bool use_adapt = false;
     int best_adapt_leaves = 0;
     double best_adapt_ew2 = 0.0;
     if (opt.adaptive && !opt.ctrl_identity_select && res.reg_base > opt.cap) {
-        const int dlim = std::min(opt.max_v, 30);
+        const int dlim = std::min(opt.max_v, 48);
         int leaf_cap = opt.max_leaves;
         std::vector<std::pair<bool, bool>> modes = {{false, false}, {true, false}};
         if (M.has_non_t()) modes.push_back({true, true});
         for (auto [ex_key, ang_key] : modes) {
-            AdaptiveTree tr = select_adaptive(M, order, opt.cap, dlim, leaf_cap, ex_key, ang_key, low_phys);
+            AdaptiveTree tr = select_adaptive(M, order, opt.cap, dlim, leaf_cap, ex_key, ang_key, low_phys, hw_ptr);
             if (!tr.complete || tr.worst_reg > opt.cap) continue;
             int64_t n_cand = 0;
             try {
@@ -3309,12 +4340,12 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
         }
     }
 
-    // Build static robust selection (also try cost-aware greedy for heterogeneous rz / CS / CCZ)
+    // Build static robust selection (also try cost-aware / beam-guided / hw-aware greedy)
     Selection sel;
     sel.reg = res.reg_base;
     if (res.reg_base > opt.cap) {
         int rob_lim = opt.max_v;
-        if (use_adapt && best_adapt_ew2 >= 1.0) {
+        if (use_adapt && !hw_ptr && best_adapt_ew2 >= 1.0) {
             if (!M.has_non_t()) {
                 int lg = 0;
                 while ((1 << (lg + 1)) <= best_adapt_leaves) ++lg;
@@ -3329,15 +4360,80 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             }
         }
         sel = opt.ctrl_identity_select ? select_identity(M, order, opt.cap, low_phys)
-                                       : select_robust(M, order, opt.cap, rob_lim, false, low_phys);
-        if (!opt.ctrl_identity_select && M.has_non_t()) {
-            Selection sel_ang = select_robust(M, order, opt.cap, rob_lim, true, low_phys);
+                                       : select_robust(M, order, opt.cap, rob_lim, false, low_phys, hw_ptr);
+        if (!opt.ctrl_identity_select && M.has_non_t() && !hw_ptr) {
+            Selection sel_ang = select_robust(M, order, opt.cap, rob_lim, true, low_phys, nullptr);
             const bool ang_ok = (sel_ang.reg <= opt.cap);
             const bool std_ok = (sel.reg <= opt.cap);
             if (ang_ok && (!std_ok || static_l1sq(sel_ang.V) < static_l1sq(sel.V) - 1e-12)) {
                 sel = std::move(sel_ang);
             }
         }
+        if (!opt.ctrl_identity_select && (opt.max_v > 16 || opt.robust_beam_width > 1 || hw_ptr != nullptr)) {
+            Selection sel_b = select_robust_beam(
+                M, order, opt.cap, rob_lim, std::max(1, opt.robust_beam_width),
+                M.has_non_t(), low_phys, hw_ptr);
+            const bool b_ok = (sel_b.reg <= opt.cap);
+            const bool s_ok = (sel.reg <= opt.cap);
+            if (b_ok) {
+                if (!s_ok) {
+                    sel = std::move(sel_b);
+                } else if (hw_ptr) {
+                    const auto rb = rest(order, sel_b.V);
+                    const auto rs = rest(order, sel.V);
+                    const auto wb = worst(M, sel_b.V, rb, low_phys);
+                    const auto ws = worst(M, sel.V, rs, low_phys);
+                    const double jb = eval_hw_cost(M, ghw, eff_hw, opt.cap, wb.reg, wb.area, log_l1sq_of(M, sel_b.V), rb);
+                    const double js = eval_hw_cost(M, ghw, eff_hw, opt.cap, ws.reg, ws.area, log_l1sq_of(M, sel.V), rs);
+                    if (jb < js - 1e-12) sel = std::move(sel_b);
+                } else if (static_l1sq(sel_b.V) < static_l1sq(sel.V) - 1e-12) {
+                    sel = std::move(sel_b);
+                }
+            } else if (!s_ok && sel_b.reg < sel.reg) {
+                sel = std::move(sel_b);
+            }
+        }
+    } else if (!opt.ctrl_identity_select && opt.over_cap_budget > 0) {
+        // Noise-driven over-cap virtualization: trade bounded L1 multiplier for strictly lower J(V).
+        double cur_j = res.hw_cost_before;
+        double cur_l1 = 1.0;
+        for (int step = 0; step < opt.over_cap_budget; ++step) {
+            int bj = -1;
+            double best_j = cur_j - 1e-9;
+            int best_reg = sel.reg;
+            bool best_ex = sel.exact;
+            for (int j : order) {
+                if (std::find(sel.V.begin(), sel.V.end(), j) != sel.V.end()) continue;
+                const double cand_l1 = cur_l1 * M.l1(j);
+                if (cand_l1 > opt.over_cap_max_l1 + 1e-12) continue;
+                auto V2 = sel.V;
+                V2.push_back(j);
+                const auto rem2 = rest(order, V2);
+                const Worst w2 = worst(M, V2, rem2, low_phys);
+                const double jc = eval_hw_cost(M, ghw, eff_hw, opt.cap, w2.reg, w2.area,
+                                               log_l1sq_of(M, V2), rem2);
+                if (jc < best_j) {
+                    best_j = jc;
+                    bj = j;
+                    best_reg = w2.reg;
+                    best_ex = w2.exact;
+                }
+            }
+            if (bj < 0) break;
+            sel.V.push_back(bj);
+            cur_l1 *= M.l1(bj);
+            cur_j = best_j;
+            sel.reg = best_reg;
+            sel.exact = sel.exact && best_ex;
+            ++res.over_cap_virtualized;
+        }
+        res.hw_cost_after = cur_j;
+    }
+    if (use_hw_opt && res.reg_base > opt.cap && !use_adapt) {
+        const auto rem_s = rest(order, sel.V);
+        const Worst ws = worst(M, sel.V, rem_s, low_phys);
+        res.hw_cost_after = eval_hw_cost(M, ghw, eff_hw, opt.cap, ws.reg, ws.area,
+                                         log_l1sq_of(M, sel.V), rem_s);
     }
 
     int64_t static_N = 0;
@@ -3549,8 +4645,13 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
         return std::vector<std::string>(d.begin(), d.end());      // sorted, as std::set iterates
     }();
     const std::string name = circuit + "_cap_sample";
-    // the sample circuit of a canonical "g:tidx,..." key, as OpenQASM text
-    auto sample_text = [&](const std::string& key, int* lowered_cnt = nullptr) {
+    // Pre-parse body once (avoids re-parsing every line for every distinct QPD key).
+    std::vector<Op> body_ops;
+    body_ops.reserve(body.size());
+    for (const auto& line : body) body_ops.push_back(parse_op(line));
+
+    // the sample circuit of a canonical "g:tidx,..." key, as Op list (and OpenQASM line helper)
+    auto sample_ops = [&](const std::string& key, int* lowered_cnt = nullptr, int* kept_b_out = nullptr) {
         std::vector<int> term_of(M.t(), -1);
         if (!key.empty()) {
             size_t pos = 0;
@@ -3565,9 +4666,9 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             }
         }
         std::vector<Op> ops;
+        ops.reserve(body_ops.size() + 32);
         int bj = 0;
-        for (const auto& line : body) {
-            Op op = parse_op(line);
+        for (const Op& op : body_ops) {
             if (is_magic_op(op.g)) {
                 const int gidx = bj++;
                 const int tidx = term_of[gidx];
@@ -3614,37 +4715,82 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             ops = resynth_pinned(n, ops, order2, lower_mask);
         }
         if (lowered_cnt) *lowered_cnt = n_low;
-        std::ostringstream f;
-        f << "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q_stab[" << n << "];\ncreg c_stab[" << n << "];\n";
-        for (const auto& op : ops) f << op_line(op);
-        if (kept_b == 0)
-            f << "t q_stab[" << readout << "];\ntdg q_stab[" << readout << "];\n";
-        f << "measure q_stab[" << readout << "] -> c_stab[0];\n";
+        if (kept_b_out) *kept_b_out = kept_b;
+        return ops;
+    };
+    auto ops_to_lines = [&](const std::vector<Op>& ops, int kept_b) {
+        std::vector<std::string> out;
+        out.reserve(ops.size() + static_cast<size_t>(n) + 8);
+        out.push_back("OPENQASM 2.0;\n");
+        out.push_back("include \"qelib1.inc\";\n");
+        out.push_back("qreg q_stab[" + std::to_string(n) + "];\n");
+        out.push_back("creg c_stab[" + std::to_string(n) + "];\n");
+        for (const auto& op : ops) out.push_back(op_line(op));
+        if (kept_b == 0) {
+            out.push_back("t q_stab[" + std::to_string(readout) + "];\n");
+            out.push_back("tdg q_stab[" + std::to_string(readout) + "];\n");
+        }
+        out.push_back("measure q_stab[" + std::to_string(readout) + "] -> c_stab[0];\n");
         int c = 1;
         for (int q = 0; q < n; ++q)
-            if (q != readout) f << "measure q_stab[" << q << "] -> c_stab[" << c++ << "];\n";
-        return f.str();
+            if (q != readout)
+                out.push_back("measure q_stab[" + std::to_string(q) + "] -> c_stab[" + std::to_string(c++) + "];\n");
+        return out;
     };
-    struct Compiled { MsiResult msi; MbqcPattern pattern; int live = 0; int lowered = 0; };
+    struct Compiled {
+        MsiResult msi;
+        MbqcPattern pattern;
+        MbqcPrefix prefix;
+        int live = 0;
+        int lowered = 0;
+        int t_count = 0;
+        int clifford_outcome = -2;  // -2 = general; -1 = uniform 50/50; 0/1 = deterministic
+    };
     std::vector<Compiled> compiled(distinct.size());
     const int n_distinct = static_cast<int>(distinct.size());
-    run_in_blocks(n_distinct, opt.num_threads, [&](int i) {
+    const int n_comp_thr = std::max(1, std::min(opt.num_threads, std::max(1, n_distinct)));
+    std::vector<PbcStateMbqc> probe_ws;
+    probe_ws.reserve(n_comp_thr);
+    for (int t = 0; t < n_comp_thr; ++t) probe_ws.emplace_back(0);
+
+    run_in_blocks_indexed(n_distinct, n_comp_thr, [&](int tid, int i) {
         Compiled& c = compiled[i];
-        QuCirc sc = QuCirc::from_text(sample_text(distinct[i], &c.lowered));
+        int kept_b = 0;
+        const auto ops = sample_ops(distinct[i], &c.lowered, &kept_b);
+        if (kept_b == 0 && !opt.string_shots) {
+            c.clifford_outcome = eval_clifford_readout_ops(n, ops, readout);
+            c.live = 0;
+            c.t_count = 0;
+            return;
+        }
+        QuCirc sc = QuCirc::from_lines(ops_to_lines(ops, kept_b));
         sc.set_free_gadgets(false);
         sc.set_group_mode(opt.fork_order ? 4 : 3);   // forced order: --two-sided on the resynthesized sample
+        // resynth_pinned wraps every gate in h; h; fences to block t_opt anyway; skipping t_opt
+        // avoids pointless phase-poly/CNOT synthesis on thousands of distinct QPD sample circuits.
+        if (!opt.fork_order && kept_b > 0) sc.set_skip_t_opt(true);
         sc.set_rus_cap(opt.rus_cap);
         c.msi = sc.msi_circuit("", "", false);
+        c.t_count = c.msi.t_count;
         if (opt.string_shots) {
             c.live = run_single_shot(c.msi, true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
         } else {
             c.pattern = MbqcPattern::from_msi(c.msi);
-            c.live = run_single_shot_mbqc(c.pattern, true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
+            c.msi = MsiResult{};       // release circuit_list strings once pattern is built
+            const bool use_pref = !(c.pattern.rus_mode && c.pattern.t_count > 64);
+            if (use_pref) c.prefix = build_mbqc_prefix(c.pattern);
+            c.live = run_single_shot_mbqc_fast(
+                c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                probe_ws[tid], true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
         }
     });
     {
         std::ofstream f(dir + name + ".qasm");       // the last one, kept for inspection
-        if (n_distinct > 0) f << sample_text(distinct.back());
+        if (n_distinct > 0) {
+            int kept_last = 0;
+            const auto ops_last = sample_ops(distinct.back(), nullptr, &kept_last);
+            for (const auto& ln : ops_to_lines(ops_last, kept_last)) f << ln;
+        }
     }
     std::map<std::string, int> index_of;
     int probe_over = 0;
@@ -3654,22 +4800,54 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
         res.live_max = std::max(res.live_max, c.live);
         probe_over += c.live > opt.cap;
         res.n_blocks_lowered += c.lowered;
-        if (i == 0) res.magic_min = res.magic_max = c.msi.t_count;
-        res.magic_min = std::min(res.magic_min, c.msi.t_count);
-        res.magic_max = std::max(res.magic_max, c.msi.t_count);
+        if (i == 0) res.magic_min = res.magic_max = c.t_count;
+        res.magic_min = std::min(res.magic_min, c.t_count);
+        res.magic_max = std::max(res.magic_max, c.t_count);
     }
     res.n_compiled = n_distinct;
+
+    std::vector<int> key_idx(N);
+    for (int s = 0; s < N; ++s) key_idx[s] = index_of.at(keys[s]);
 
     // one shot per sample
     res.xi.assign(N, 0.0);
     std::vector<int> shot_live(N, 0);
-    // [review 2026-12-05, bug 7] run_in_blocks: same block partition; a worker's exception is
-    // rethrown here instead of ending the process in std::terminate
-    run_in_blocks(N, opt.num_threads, [&](int s) {
-        const Compiled& c = compiled[index_of.at(keys[s])];
+    const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
+    std::vector<PbcStateMbqc> shot_ws;
+    shot_ws.reserve(n_shot_thr);
+    for (int t = 0; t < n_shot_thr; ++t) {
+        shot_ws.emplace_back(0);
+        shot_ws.back().comp.pivot_policy = pivot_policy_default();
+        shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
+        shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
+        shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+    }
+    if (opt.backend) {
+        shot_ws.front().comp.backend = opt.backend;
+        shot_ws.front().comp.backend_limit = std::min(opt.cap, std::min(63, opt.backend->max_live_qubits()));
+    }
+    res.plan_time_s = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - wall0).count();
+
+    // [review 2026-12-05, bug 7] run_in_blocks_indexed: same block partition; each worker reuses its workspace.
+    run_in_blocks_indexed(N, n_shot_thr, [&](int tid, int s) {
+        const Compiled& c = compiled[key_idx[s]];
+        if (c.clifford_outcome != -2) {
+            int bit = c.clifford_outcome;
+            if (bit < 0) {
+                std::mt19937 rng(seeds[s]);
+                std::uniform_int_distribution<int> coin(0, 1);
+                bit = coin(rng);
+            }
+            res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
+            shot_live[s] = 0;
+            return;
+        }
         const SingleShot r = opt.string_shots
             ? run_single_shot(c.msi, false, opt.greedy_order, seeds[s], SvMode::Compressed)
-            : run_single_shot_mbqc(c.pattern, false, opt.greedy_order, seeds[s], SvMode::Compressed);
+            : run_single_shot_mbqc_fast(c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                                        shot_ws[tid], false, opt.greedy_order, seeds[s],
+                                        SvMode::Compressed);
         const int bit = r.outcome.at(0) == '1';
         res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
         shot_live[s] = r.live_peak;
@@ -3684,6 +4862,668 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     res.probability = p;
     res.total_time_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
     return res;
+}
+
+// ---------- [Session 4] Multi-observable batch Task 2 ----------
+
+namespace {
+
+int eval_clifford_zmask_ops(int n, const std::vector<Op>& ops, const std::vector<int>& z_qubits) {
+    if (z_qubits.empty()) return 0;
+    std::vector<uint8_t> x(n, 0), z(n, 0);
+    for (int q : z_qubits) {
+        if (q >= 0 && q < n) z[q] ^= 1;
+    }
+    uint8_t sign = 0;
+    for (int i = static_cast<int>(ops.size()) - 1; i >= 0; --i) {
+        const Op& op = ops[i];
+        if (op.g == 'h') {
+            if (x[op.a] & z[op.a]) sign ^= 1;
+            std::swap(x[op.a], z[op.a]);
+        } else if (op.g == 's') {
+            if (x[op.a]) {
+                if (!z[op.a]) sign ^= 1;
+                z[op.a] ^= 1;
+            }
+        } else if (op.g == 'c') {
+            const uint8_t xa = x[op.a], za = z[op.a], xb = x[op.b], zb = z[op.b];
+            sign ^= static_cast<uint8_t>(xa & zb & (xb ^ za ^ 1));
+            x[op.b] ^= xa;
+            z[op.a] ^= zb;
+        }
+    }
+    for (int q = 0; q < n; ++q) {
+        if (x[q]) return -1;
+    }
+    return static_cast<int>(sign);
+}
+
+std::string trim_ws(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+
+bool is_number_tok(const std::string& tok, double& out) {
+    if (tok.empty()) return false;
+    char* end = nullptr;
+    out = std::strtod(tok.c_str(), &end);
+    return end == tok.c_str() + tok.size() && std::isfinite(out);
+}
+
+bool is_dense_pauli(const std::string& tok) {
+    if (tok.empty()) return false;
+    for (char c : tok) {
+        const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (u != 'I' && u != 'X' && u != 'Y' && u != 'Z') return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+int eval_clifford_zmask_qasm(int n, const std::vector<std::string>& lines,
+                             const std::vector<int>& z_qubits) {
+    std::vector<Op> ops;
+    ops.reserve(lines.size());
+    for (const auto& line : lines) {
+        if (sw(line, "h ") || sw(line, "s ") || sw(line, "cx ")) {
+            ops.push_back(parse_op(line));
+        }
+    }
+    return eval_clifford_zmask_ops(n, ops, z_qubits);
+}
+
+std::vector<PauliObservable> parse_observables_text(const std::string& text, int n_qubits) {
+    if (n_qubits < 1) throw std::invalid_argument("parse_observables_text: n_qubits must be >= 1");
+    std::vector<PauliObservable> obs;
+    std::istringstream iss(text);
+    std::string raw_line;
+    int lineno = 0;
+    while (std::getline(iss, raw_line)) {
+        ++lineno;
+        const auto hash = raw_line.find('#');
+        const std::string line = trim_ws(hash == std::string::npos ? raw_line : raw_line.substr(0, hash));
+        if (line.empty()) continue;
+
+        std::istringstream ls(line);
+        std::vector<std::string> toks;
+        std::string tok;
+        while (ls >> tok) toks.push_back(tok);
+        if (toks.empty()) continue;
+
+        PauliObservable o;
+        o.label = line;
+        size_t ti = 0;
+        double c = 1.0;
+        if (is_number_tok(toks[0], c)) {
+            o.coeff = c;
+            ti = 1;
+        }
+        if (ti >= toks.size())
+            throw std::runtime_error("observable line " + std::to_string(lineno) + ": missing Pauli term");
+
+        if (ti + 1 == toks.size() && static_cast<int>(toks[ti].size()) == n_qubits &&
+            is_dense_pauli(toks[ti])) {
+            for (int q = 0; q < n_qubits; ++q) {
+                const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(toks[ti][q])));
+                if (u != 'I') o.terms.push_back({q, u});
+            }
+        } else {
+            std::map<int, char> seen;
+            for (; ti < toks.size(); ++ti) {
+                const std::string& tk = toks[ti];
+                if (tk.size() < 2)
+                    throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                             ": bad token '" + tk + "'");
+                const char p = static_cast<char>(std::toupper(static_cast<unsigned char>(tk[0])));
+                if (p != 'X' && p != 'Y' && p != 'Z' && p != 'I')
+                    throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                             ": bad Pauli '" + tk + "'");
+                size_t pos = 0;
+                const int q = std::stoi(tk.substr(1), &pos);
+                if (pos != tk.size() - 1 || q < 0 || q >= n_qubits)
+                    throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                             ": qubit index out of range in '" + tk + "'");
+                if (p != 'I') {
+                    if (seen.count(q) && seen[q] != p)
+                        throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                                 ": conflicting Paulis on qubit " + std::to_string(q));
+                    seen[q] = p;
+                }
+            }
+            for (const auto& [q, p] : seen) o.terms.push_back({q, p});
+        }
+        if (o.terms.empty())
+            throw std::runtime_error("observable line " + std::to_string(lineno) + ": identity observable not supported");
+        obs.push_back(std::move(o));
+    }
+    if (obs.empty()) throw std::runtime_error("no observables found");
+    return obs;
+}
+
+std::vector<PauliObservable> load_observables_file(const std::string& path, int n_qubits) {
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error("cannot open observables file: " + path);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return parse_observables_text(ss.str(), n_qubits);
+}
+
+BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& circuit,
+                                const std::vector<PauliObservable>& observables,
+                                const CapOptions& opt) {
+    if (observables.empty())
+        throw std::invalid_argument("hybrid_cap_batch: observables must be non-empty");
+    if (opt.cap < 0)
+        throw std::invalid_argument("--cap: cap must be >= 0");
+    if (opt.backend && (opt.string_shots || opt.num_threads != 1))
+        throw std::invalid_argument("live backend requires one tableau worker");
+
+    const auto wall0 = std::chrono::steady_clock::now();
+    BatchCapResult bres;
+
+    // 1. Read raw QASM, strip existing measures, normalize via QuCirc once.
+    const std::string qasm_path = file_loc + circuit + ".qasm";
+    std::ifstream fin(qasm_path);
+    if (!fin) throw std::runtime_error("cannot open circuit file: " + qasm_path);
+    std::vector<std::string> norm_in;
+    std::string raw_line;
+    std::string qreg_name = "q";
+    bool saw_creg = false;
+    while (std::getline(fin, raw_line)) {
+        const std::string t = trim_ws(raw_line);
+        if (sw(t, "measure ")) continue;
+        if (sw(t, "qreg ")) {
+            const auto br = t.find('[');
+            if (br != std::string::npos) qreg_name = trim_ws(t.substr(5, br - 5));
+        }
+        if (sw(t, "creg ")) saw_creg = true;
+        norm_in.push_back(raw_line + "\n");
+    }
+    if (!saw_creg) norm_in.push_back("creg c[1];\n");
+    norm_in.push_back("measure " + qreg_name + "[0] -> c[0];\n");
+
+    QuCirc qc = QuCirc::from_lines(norm_in);
+    const VerifyResult vr = qc.verify_input_circuit();
+    const int n = vr.q_count;
+    std::vector<std::string> lines;
+    lines.reserve(vr.circuit_list.size());
+    for (const auto& ln : vr.circuit_list) {
+        if (!sw(ln, "measure ")) lines.push_back(ln);
+    }
+
+    int t = vr.t_count;
+    optimize_t_count(lines, t);
+    for (int iter = 0; iter < 16 && t >= 2; ++iter) {
+        const GroupPassStats mstats = free_group_pass(lines, n, /*mode=*/1);
+        if (!mstats.ran || (mstats.merged == 0 && mstats.identity_classes == 0)) break;
+        t = 0;
+        for (const auto& ln : lines)
+            if (sw(ln, "t ") || sw(ln, "tdg ")) ++t;
+    }
+
+    std::vector<std::string> unitary_body;
+    for (const auto& ln : lines) {
+        if (sw(ln, "h ") || sw(ln, "s ") || sw(ln, "cx ") ||
+            sw(ln, "t ") || sw(ln, "tdg ") || sw(ln, "rz(") ||
+            sw(ln, "cs ") || sw(ln, "csdg ") || sw(ln, "ccz ")) {
+            unitary_body.push_back(ln);
+        }
+    }
+
+    // 2. Greedy qubit-wise commuting (QWC) grouping.
+    struct QwcGroup {
+        std::vector<char> basis; // 0 = unassigned, else 'X'|'Y'|'Z'
+        std::vector<size_t> obs_idx;
+    };
+    std::vector<QwcGroup> groups;
+    for (size_t oi = 0; oi < observables.size(); ++oi) {
+        const auto& ob = observables[oi];
+        for (const auto& [q, _] : ob.terms) {
+            if (q < 0 || q >= n)
+                throw std::runtime_error("hybrid_cap_batch: observable qubit out of range");
+        }
+        int placed = -1;
+        for (size_t gi = 0; gi < groups.size(); ++gi) {
+            bool compat = true;
+            for (const auto& [q, p] : ob.terms) {
+                const char cur = groups[gi].basis[static_cast<size_t>(q)];
+                if (cur != 0 && cur != p) { compat = false; break; }
+            }
+            if (compat) {
+                placed = static_cast<int>(gi);
+                break;
+            }
+        }
+        if (placed < 0) {
+            groups.push_back({std::vector<char>(static_cast<size_t>(n), 0), {}});
+            placed = static_cast<int>(groups.size()) - 1;
+        }
+        auto& grp = groups[static_cast<size_t>(placed)];
+        for (const auto& [q, p] : ob.terms) grp.basis[static_cast<size_t>(q)] = p;
+        grp.obs_idx.push_back(oi);
+    }
+
+    bres.n_groups = static_cast<int>(groups.size());
+    bres.observables.resize(observables.size());
+    (void)hoeffding_samples(1.0, opt.precision, opt.confidence);
+
+    double total_weighted_var = 0.0;
+    std::mt19937 master(opt.seed == 0 ? std::random_device{}() : opt.seed);
+
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        const auto& grp = groups[gi];
+        std::vector<std::string> group_body = unitary_body;
+        for (int q = 0; q < n; ++q) {
+            const char b = grp.basis[static_cast<size_t>(q)];
+            if (b == 'X') {
+                group_body.push_back("h q_stab[" + std::to_string(q) + "];\n");
+            } else if (b == 'Y') {
+                group_body.push_back("s q_stab[" + std::to_string(q) + "];\n");
+                group_body.push_back("s q_stab[" + std::to_string(q) + "];\n");
+                group_body.push_back("s q_stab[" + std::to_string(q) + "];\n");
+                group_body.push_back("h q_stab[" + std::to_string(q) + "];\n");
+            }
+        }
+
+        CapModel M(group_body, n);
+        const bool low_phys = opt.lower_physical_blocks && M.has_multi_block() && !opt.fork_order;
+        std::vector<int> order = M.best_order(opt.beam_width, low_phys);
+        std::vector<int> measured_qs;
+        for (int q = 0; q < n; ++q)
+            if (grp.basis[static_cast<size_t>(q)] != 0) measured_qs.push_back(q);
+        int reg_base = 0;
+        maybe_apply_joint_completion(n, measured_qs, opt, low_phys, group_body, M, order, reg_base);
+        std::vector<int> base_mid;
+        const auto base_prof = M.t() ? M.plain_profile(order, low_phys ? &base_mid : nullptr)
+                                     : std::vector<int>{};
+
+        auto static_l1sq = [&](const std::vector<int>& V) {
+            double prod = 1.0;
+            for (int g : V) prod *= M.l1(g) * M.l1(g);
+            return prod;
+        };
+
+        const bool use_hw_opt = opt.hw_cost.enabled() || opt.over_cap_budget > 0;
+        HwVirtCost eff_hw = opt.hw_cost;
+        if (opt.over_cap_budget > 0 && eff_hw.w_cx == 0.0 && eff_hw.w_age == 0.0 && eff_hw.w_fb == 0.0) {
+            eff_hw.w_cx = 0.15;
+            eff_hw.w_age = 0.10;
+            eff_hw.w_fb = 0.25;
+        }
+        const HwVirtCost* hw_ptr = use_hw_opt ? &eff_hw : nullptr;
+
+        AdaptiveTree chosen_tree;
+        int64_t adapt_N = 0;
+        bool use_adapt = false;
+        if (opt.adaptive && reg_base > opt.cap) {
+            const int dlim = std::min(opt.max_v, 48);
+            AdaptiveTree tr = select_adaptive(M, order, opt.cap, dlim, opt.max_leaves,
+                                              true, M.has_non_t(), low_phys, hw_ptr);
+            if (tr.complete && tr.worst_reg <= opt.cap) {
+                try {
+                    adapt_N = opt.opt_sampling
+                        ? binomial_zs_samples(tr.l1_total, opt.precision, opt.confidence)
+                        : adaptive_samples(tr.ew2, tr.w_max, opt.precision, opt.confidence, opt.use_bennett);
+                    use_adapt = true;
+                    chosen_tree = std::move(tr);
+                } catch (const std::overflow_error&) {}
+            }
+        }
+
+        Selection sel;
+        sel.reg = reg_base;
+        if (reg_base > opt.cap) {
+            sel = select_robust_beam(M, order, opt.cap, opt.max_v,
+                                     std::max(1, opt.robust_beam_width),
+                                     M.has_non_t(), low_phys, hw_ptr);
+        } else if (opt.over_cap_budget > 0) {
+            const auto ghw = compute_gate_hw_metrics(M, eff_hw.profile);
+            long b_area = 0;
+            for (int x : base_prof) b_area += x;
+            double cur_j = eval_hw_cost(M, ghw, eff_hw, opt.cap, reg_base, b_area, 0.0, order);
+            double cur_l1 = 1.0;
+            for (int step = 0; step < opt.over_cap_budget; ++step) {
+                int bj = -1;
+                double best_j = cur_j - 1e-9;
+                for (int j : order) {
+                    if (std::find(sel.V.begin(), sel.V.end(), j) != sel.V.end()) continue;
+                    if (cur_l1 * M.l1(j) > opt.over_cap_max_l1 + 1e-12) continue;
+                    auto V2 = sel.V; V2.push_back(j);
+                    const auto rem2 = rest(order, V2);
+                    const Worst w2 = worst(M, V2, rem2, low_phys);
+                    const double jc = eval_hw_cost(M, ghw, eff_hw, opt.cap, w2.reg, w2.area,
+                                                   log_l1sq_of(M, V2), rem2);
+                    if (jc < best_j) { best_j = jc; bj = j; }
+                }
+                if (bj < 0) break;
+                sel.V.push_back(bj);
+                cur_l1 *= M.l1(bj);
+                cur_j = best_j;
+            }
+        }
+
+        int64_t static_N = 0;
+        const bool static_ok = (sel.reg <= opt.cap);
+        if (static_ok) {
+            const double l1sq_s = static_l1sq(sel.V);
+            try {
+                static_N = opt.opt_sampling
+                    ? binomial_zs_samples(std::sqrt(l1sq_s), opt.precision, opt.confidence)
+                    : hoeffding_samples(l1sq_s, opt.precision, opt.confidence);
+            } catch (const std::overflow_error&) {
+                if (!opt.adaptive) throw;
+            }
+        }
+        if (use_adapt && static_ok && static_N > 0 && adapt_N >= static_N) use_adapt = false;
+        if (!use_adapt && !static_ok)
+            throw std::runtime_error("hybrid_cap_batch: no virtual set of at most " +
+                                     std::to_string(opt.max_v) + " fits --cap " + std::to_string(opt.cap));
+        const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
+        const double grp_l1 = use_adapt
+            ? (opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2))
+            : std::sqrt(static_l1sq(sel.V));
+        bres.max_l1_norm = std::max(bres.max_l1_norm, grp_l1);
+        bres.total_shots += N;
+
+        std::vector<std::discrete_distribution<int>> dists;
+        dists.reserve(M.t());
+        for (int g = 0; g < M.t(); ++g) {
+            const auto& bq = M.block_qp(g);
+            std::vector<double> probs(bq.terms.size());
+            for (size_t i = 0; i < bq.terms.size(); ++i) probs[i] = std::fabs(bq.terms[i].w);
+            dists.emplace_back(probs.begin(), probs.end());
+        }
+
+        std::vector<std::string> keys(N);
+        std::vector<int> signs(N, 1);
+        std::vector<double> weights(N, 1.0);
+        std::vector<unsigned> seeds(N);
+        if (!use_adapt) {
+            for (int s = 0; s < N; ++s) {
+                std::ostringstream ks;
+                int sg = 1;
+                for (size_t i = 0; i < sel.V.size(); ++i) {
+                    const int g = sel.V[i];
+                    const int tidx = dists[g](master);
+                    if (M.block_qp(g).terms[tidx].w < 0.0) sg = -sg;
+                    if (i) ks << ',';
+                    ks << g << ':' << tidx;
+                }
+                keys[s] = ks.str();
+                signs[s] = sg;
+                weights[s] = grp_l1;
+                seeds[s] = static_cast<unsigned>(master());
+            }
+        } else {
+            std::vector<std::discrete_distribution<int>> node_dists;
+            if (opt.opt_sampling) {
+                node_dists.resize(chosen_tree.nodes.size());
+                for (size_t nid = 0; nid < chosen_tree.nodes.size(); ++nid) {
+                    const int g = chosen_tree.nodes[nid].gate;
+                    if (g < 0) continue;
+                    const auto& bq = M.block_qp(g);
+                    std::vector<double> probs(bq.terms.size());
+                    for (size_t i = 0; i < bq.terms.size(); ++i) {
+                        const int cid = chosen_tree.nodes[nid].children.at(bq.terms[i].type_idx);
+                        probs[i] = std::fabs(bq.terms[i].w) * chosen_tree.nodes[cid].sub_l1;
+                    }
+                    node_dists[nid] = std::discrete_distribution<int>(probs.begin(), probs.end());
+                }
+            }
+            std::vector<std::pair<int, int>> path;
+            for (int s = 0; s < N; ++s) {
+                path.clear();
+                int node = 0, sg = 1;
+                double w_path = opt.opt_sampling ? chosen_tree.l1_total : 1.0;
+                while (chosen_tree.nodes[node].gate >= 0) {
+                    const int g = chosen_tree.nodes[node].gate;
+                    const int tidx = opt.opt_sampling ? node_dists[node](master) : dists[g](master);
+                    const BlockTerm& tm = M.block_qp(g).terms[tidx];
+                    if (tm.w < 0.0) sg = -sg;
+                    if (!opt.opt_sampling) w_path *= M.l1(g);
+                    path.push_back({g, tidx});
+                    node = chosen_tree.nodes[node].children.at(tm.type_idx);
+                }
+                std::sort(path.begin(), path.end());
+                std::ostringstream ks;
+                for (size_t i = 0; i < path.size(); ++i) {
+                    if (i) ks << ',';
+                    ks << path[i].first << ':' << path[i].second;
+                }
+                keys[s] = ks.str();
+                signs[s] = sg;
+                weights[s] = w_path;
+                seeds[s] = static_cast<unsigned>(master());
+            }
+        }
+
+        // Pre-parse group_body once and compile each distinct sample circuit once (measuring all n qubits).
+        std::vector<Op> body_ops;
+        body_ops.reserve(group_body.size());
+        for (const auto& ln : group_body) body_ops.push_back(parse_op(ln));
+
+        std::vector<std::vector<int>> grp_zqs(grp.obs_idx.size());
+        for (size_t k = 0; k < grp.obs_idx.size(); ++k) {
+            for (const auto& [q, _] : observables[grp.obs_idx[k]].terms) grp_zqs[k].push_back(q);
+        }
+
+        const std::vector<std::string> distinct = [&] {
+            const std::set<std::string> d(keys.begin(), keys.end());
+            return std::vector<std::string>(d.begin(), d.end());
+        }();
+        const int n_distinct = static_cast<int>(distinct.size());
+        bres.n_compiled += n_distinct;
+
+        struct BCompiled {
+            MbqcPattern pattern;
+            MbqcPrefix prefix;
+            int live = 0;
+            bool is_cliff = false;
+            std::vector<double> exact_vals; // +1, -1, or 0 for each obs in grp
+        };
+        std::vector<BCompiled> compiled(static_cast<size_t>(n_distinct));
+        const int n_comp_thr = std::max(1, std::min(opt.num_threads, std::max(1, n_distinct)));
+        std::vector<PbcStateMbqc> probe_ws;
+        probe_ws.reserve(static_cast<size_t>(n_comp_thr));
+        for (int th = 0; th < n_comp_thr; ++th) probe_ws.emplace_back(0);
+
+        run_in_blocks_indexed(n_distinct, n_comp_thr, [&](int tid, int i) {
+            BCompiled& c = compiled[static_cast<size_t>(i)];
+            const std::string& key = distinct[static_cast<size_t>(i)];
+            std::vector<int> term_of(M.t(), -1);
+            if (!key.empty()) {
+                size_t pos = 0;
+                while (pos < key.size()) {
+                    size_t comma = key.find(',', pos);
+                    if (comma == std::string::npos) comma = key.size();
+                    size_t colon = key.find(':', pos);
+                    const int g = std::stoi(key.substr(pos, colon - pos));
+                    const int tidx = std::stoi(key.substr(colon + 1, comma - colon - 1));
+                    term_of[g] = tidx;
+                    pos = comma + 1;
+                }
+            }
+            std::vector<Op> ops;
+            ops.reserve(body_ops.size() + 32);
+            int bj = 0;
+            for (const Op& op : body_ops) {
+                if (is_magic_op(op.g)) {
+                    const int gidx = bj++;
+                    const int tidx = term_of[gidx];
+                    if (tidx >= 0) {
+                        const BlockQP& bq = M.block_qp(gidx);
+                        const int qs[3] = {op.a, op.b, op.c};
+                        emit_block_term(ops, bq.terms.at(tidx), qs, bq.k);
+                        continue;
+                    }
+                }
+                ops.push_back(op);
+            }
+            int kept_b = 0;
+            for (const auto& op : ops) kept_b += is_magic_op(op.g);
+            if (kept_b == 0) {
+                c.is_cliff = true;
+                c.live = 0;
+                c.exact_vals.resize(grp.obs_idx.size());
+                for (size_t k = 0; k < grp.obs_idx.size(); ++k) {
+                    const int ev = eval_clifford_zmask_ops(n, ops, grp_zqs[k]);
+                    c.exact_vals[k] = (ev < 0) ? 0.0 : (ev == 0 ? 1.0 : -1.0);
+                }
+                return;
+            }
+            if (!opt.fork_order) {
+                std::vector<int> ren(M.t(), -1);
+                int cc = 0;
+                for (int j = 0; j < M.t(); ++j) if (term_of[j] < 0) ren[j] = cc++;
+                std::vector<int> order2, rem_orig, V_orig;
+                std::vector<uint8_t> pat_orig;
+                for (int j : order) {
+                    if (term_of[j] < 0) {
+                        order2.push_back(ren[j]);
+                        rem_orig.push_back(j);
+                    } else {
+                        V_orig.push_back(j);
+                        pat_orig.push_back(static_cast<uint8_t>(M.block_qp(j).terms.at(term_of[j]).type_idx));
+                    }
+                }
+                std::vector<uint8_t> lower_mask;
+                if (low_phys) {
+                    std::vector<std::vector<int>> mids;
+                    const auto profs = M.profiles_blocks(V_orig, rem_orig, {pat_orig}, 0, &mids);
+                    lower_mask.assign(rem_orig.size(), 0);
+                    for (size_t ri = 0; ri < rem_orig.size(); ++ri) {
+                        const int kb = M.block_size(rem_orig[ri]);
+                        if (kb >= 2 && mids[0][ri] + 1 < profs[0][ri] + kb) lower_mask[ri] = 1;
+                    }
+                }
+                ops = resynth_pinned(n, ops, order2, lower_mask);
+            }
+            std::vector<std::string> out;
+            out.reserve(ops.size() + static_cast<size_t>(n) + 8);
+            out.push_back("OPENQASM 2.0;\n");
+            out.push_back("include \"qelib1.inc\";\n");
+            out.push_back("qreg q_stab[" + std::to_string(n) + "];\n");
+            out.push_back("creg c_stab[" + std::to_string(n) + "];\n");
+            for (const auto& op : ops) out.push_back(op_line(op));
+            for (int q = 0; q < n; ++q) {
+                out.push_back("measure q_stab[" + std::to_string(q) + "] -> c_stab[" +
+                              std::to_string(q) + "];\n");
+            }
+            QuCirc sc = QuCirc::from_lines(out);
+            sc.set_free_gadgets(false);
+            sc.set_group_mode(opt.fork_order ? 4 : 3);
+            if (!opt.fork_order) sc.set_skip_t_opt(true);
+            sc.set_rus_cap(opt.rus_cap);
+            MsiResult msi = sc.msi_circuit("", "", false);
+            c.pattern = MbqcPattern::from_msi(msi);
+            if (!(c.pattern.rus_mode && c.pattern.t_count > 64)) {
+                c.prefix = build_mbqc_prefix(c.pattern);
+            }
+            c.live = run_single_shot_mbqc_fast(
+                c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                probe_ws[tid], true, opt.greedy_order, 1u, SvMode::Compressed).live_peak;
+        });
+
+        std::map<std::string, int> index_of;
+        for (int i = 0; i < n_distinct; ++i) {
+            index_of[distinct[static_cast<size_t>(i)]] = i;
+            bres.live_max = std::max(bres.live_max, compiled[static_cast<size_t>(i)].live);
+        }
+        std::vector<int> key_idx(N);
+        for (int s = 0; s < N; ++s) key_idx[s] = index_of.at(keys[s]);
+
+        const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
+        std::vector<PbcStateMbqc> shot_ws;
+        shot_ws.reserve(static_cast<size_t>(n_shot_thr));
+        for (int th = 0; th < n_shot_thr; ++th) {
+            shot_ws.emplace_back(0);
+            shot_ws.back().comp.pivot_policy = pivot_policy_default();
+            shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
+            shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
+            shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+        }
+        if (opt.backend) {
+            shot_ws.front().comp.backend = opt.backend;
+            shot_ws.front().comp.backend_limit = std::min(opt.cap, std::min(63, opt.backend->max_live_qubits()));
+        }
+
+        const size_t n_obs_g = grp.obs_idx.size();
+        std::vector<double> obs_sum(n_obs_g, 0.0), obs_sum2(n_obs_g, 0.0);
+        std::vector<double> grp_wsum(static_cast<size_t>(N), 0.0);
+        std::vector<int> shot_live(static_cast<size_t>(N), 0);
+        std::vector<std::vector<double>> per_shot_vals(
+            n_obs_g, std::vector<double>(static_cast<size_t>(N), 0.0));
+
+        run_in_blocks_indexed(N, n_shot_thr, [&](int tid, int s) {
+            const BCompiled& c = compiled[static_cast<size_t>(key_idx[s])];
+            const double sw_fac = static_cast<double>(signs[s]) * weights[s];
+            if (c.is_cliff) {
+                shot_live[static_cast<size_t>(s)] = 0;
+                double wtot = 0.0;
+                for (size_t k = 0; k < n_obs_g; ++k) {
+                    const double v = sw_fac * c.exact_vals[k];
+                    per_shot_vals[k][static_cast<size_t>(s)] = v;
+                    wtot += observables[grp.obs_idx[k]].coeff * v;
+                }
+                grp_wsum[static_cast<size_t>(s)] = wtot;
+                return;
+            }
+            const SingleShot r = run_single_shot_mbqc_fast(
+                c.pattern, c.prefix.valid ? &c.prefix : nullptr,
+                shot_ws[tid], false, opt.greedy_order, seeds[s], SvMode::Compressed);
+            if (static_cast<int>(r.outcome.size()) != n)
+                throw std::runtime_error("hybrid_cap_batch: unexpected outcome length " +
+                                         std::to_string(r.outcome.size()) + " != " + std::to_string(n));
+            shot_live[static_cast<size_t>(s)] = r.live_peak;
+            double wtot = 0.0;
+            for (size_t k = 0; k < n_obs_g; ++k) {
+                int par = 0;
+                for (int q : grp_zqs[k]) par ^= (r.outcome[static_cast<size_t>(q)] == '1');
+                const double v = sw_fac * (par ? -1.0 : 1.0);
+                per_shot_vals[k][static_cast<size_t>(s)] = v;
+                wtot += observables[grp.obs_idx[k]].coeff * v;
+            }
+            grp_wsum[static_cast<size_t>(s)] = wtot;
+        });
+
+        for (int lv : shot_live) {
+            bres.live_max = std::max(bres.live_max, lv);
+            if (lv > opt.cap) ++bres.n_over_cap;
+        }
+        const double dN = static_cast<double>(N);
+        for (size_t k = 0; k < n_obs_g; ++k) {
+            for (int s = 0; s < N; ++s) {
+                const double v = per_shot_vals[k][static_cast<size_t>(s)];
+                obs_sum[k] += v;
+                obs_sum2[k] += v * v;
+            }
+            const double mean = obs_sum[k] / dN;
+            const double var = (N > 1) ? std::max(0.0, (obs_sum2[k] - dN * mean * mean) / (dN - 1.0)) : 0.0;
+            const size_t oi = grp.obs_idx[k];
+            bres.observables[oi] = {
+                observables[oi].label, observables[oi].coeff, mean,
+                std::sqrt(var / dN), static_cast<int>(gi), N
+            };
+        }
+        double gw_sum = 0.0, gw_sum2 = 0.0;
+        for (int s = 0; s < N; ++s) {
+            const double w = grp_wsum[static_cast<size_t>(s)];
+            gw_sum += w;
+            gw_sum2 += w * w;
+        }
+        const double g_mean = gw_sum / dN;
+        const double g_var = (N > 1) ? std::max(0.0, (gw_sum2 - dN * g_mean * g_mean) / (dN - 1.0)) : 0.0;
+        bres.weighted_sum += g_mean;
+        total_weighted_var += g_var / dN;
+    }
+
+    bres.weighted_stderr = std::sqrt(std::max(0.0, total_weighted_var));
+    bres.total_time_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
+    return bres;
 }
 
 }  // namespace cap

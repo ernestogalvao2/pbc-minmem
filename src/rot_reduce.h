@@ -80,6 +80,8 @@ struct GroupPassStats {
     int n_completed = 0;               //   ... unread qubits completed by stabilizer completion (Avenue 2)
     int sweeps = 0;                    // closure sweeps
     int cut_before = 0, cut_after = 0; // mode 4: largest register predicted, circuit / new order
+    long area_before = 0, area_after = 0; // mode 4: sum_k L_k (total qubit-step area) before / after
+    int fb_rounds_before = 0, fb_rounds_after = 0; // mode 4: sequential disjoint-support commuting layers
     int moved = 0;                     //   ... magic gates not at their old position
     int frame_lines = 0;               //   ... Clifford lines added by the frame changes
     int rot_in = 0, rot_out = 0;       // [rotations] rz lines before / after (not in magic_in/out:
@@ -88,7 +90,7 @@ struct GroupPassStats {
 
 // lines: gadget-free circuit (registers q_stab / c_stab, gates h s cx t tdg cs csdg ccz and
 // rz(theta), final measurements), q_count data qubits.  mode 1, 2, 3 or 4 (see above).
-// complete_mode: -1 = use global complete_readouts_mode(), 0/1/2 = thread-safe per-call override.
+// complete_mode: -1 = use global complete_readouts_mode(), 0/1/2/3 = thread-safe per-call override.
 // no_t_merge: when true, keep each T/Tdg gate as its own 1-gate group (no cross-block T merging).
 // Rewritten in place.
 GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int mode,
@@ -134,8 +136,20 @@ int& identity_event_test_keep();
 
 // [Avenue 2] Partial-readout stabilizer completion for modes 3-4 when m < n:
 // 0 = off (default, preserves golden outputs), 1 = z (computational Z completion on unread
-// qubits), 2 = xyz (local Pauli coordinate descent over {Z, X, Y} per unread qubit).
+// qubits), 2 = xyz (local Pauli coordinate descent over {Z, X, Y} per unread qubit),
+// 3 = joint (Paper 1 Theorem 3.2 / Appendix B.1 polynomial-time joint commuting completion).
 int& complete_readouts_mode();
+
+// When true, --reorder also accepts a reordered schedule that ties the peak live
+// register if it strictly lowers the total qubit-step area sum_k L_k.
+bool& min_area_mode();
+
+// [Session 2] Slack-aware / budget-constrained reorder objective.
+enum class ReorderOpt { Width, Area, MaxAge, Cx, FeedbackDepth };
+const char* reorder_opt_name(ReorderOpt o);
+ReorderOpt parse_reorder_opt(const std::string& s);
+int& target_width_budget();      // -1 = unconstrained (minimize peak width)
+ReorderOpt& reorder_opt_mode();  // default Width
 
 // Test hook (control of test_review_fixes Group 17): when nonzero, adds a non-commuting X on
 // measured[0] during stabilizer completion (destroys the output law).  0 everywhere else.

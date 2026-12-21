@@ -245,6 +245,180 @@ int rank_of(const std::vector<Bits>& vs) {
     return static_cast<int>(piv_rows.size());
 }
 
+// ---------- [Paper 1 Theorem 3.2 / Appendix B.1] Joint commuting readout completion ----------
+// Symplectic GF(2) helpers over n-qubit SP vectors (ignoring phases; r is set Hermitian at output).
+inline void sp_xor(SP& a, const SP& b) {
+    xor_into(a.x, b.x);
+    xor_into(a.z, b.z);
+}
+
+inline int sp_top_bit(const SP& p, int n) {
+    const int zt = top_bit(p.z);
+    if (zt >= 0) return n + zt;
+    return top_bit(p.x);
+}
+
+std::vector<SP> symp_basis(const std::vector<SP>& rows, int n) {
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<SP> piv_rows;
+    piv_rows.reserve(rows.size());
+    for (const SP& r0 : rows) {
+        SP r = r0;
+        r.r = 0;
+        while (true) {
+            const int p = sp_top_bit(r, n);
+            if (p < 0) break;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(r));
+                break;
+            }
+            sp_xor(r, piv_rows[idx]);
+        }
+    }
+    return piv_rows;
+}
+
+// Intersect span(space) with the symplectic orthogonal of tests.
+std::vector<SP> commuting_subspace(const std::vector<SP>& space,
+                                   const std::vector<SP>& tests, int n) {
+    std::vector<SP> out = symp_basis(space, n);
+    for (const SP& a : tests) {
+        int piv = -1;
+        for (int i = 0; i < static_cast<int>(out.size()); ++i) {
+            if (symp(a, out[i])) { piv = i; break; }
+        }
+        if (piv < 0) continue;
+        SP p = out[piv];
+        out.erase(out.begin() + piv);
+        for (SP& x : out) {
+            if (symp(a, x)) sp_xor(x, p);
+        }
+    }
+    return out;
+}
+
+// Extend an isotropic basis `chosen` to a maximal isotropic subspace inside `chosen + space`.
+void enlarge_isotropic(std::vector<SP>& chosen, const std::vector<SP>& space, int n) {
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<SP> piv_rows;
+    piv_rows.reserve(n);
+    auto add_to_echelon = [&](const SP& v0) -> bool {
+        SP v = v0;
+        v.r = 0;
+        while (true) {
+            const int p = sp_top_bit(v, n);
+            if (p < 0) return false;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(v));
+                return true;
+            }
+            sp_xor(v, piv_rows[idx]);
+        }
+    };
+    for (const SP& c : chosen) add_to_echelon(c);
+
+    std::vector<SP> W = commuting_subspace(space, chosen, n);
+    while (!W.empty()) {
+        int pick = -1;
+        for (int i = 0; i < static_cast<int>(W.size()); ++i) {
+            SP v = W[i];
+            v.r = 0;
+            bool indep = false;
+            while (true) {
+                const int p = sp_top_bit(v, n);
+                if (p < 0) break;
+                const int idx = piv_idx[p];
+                if (idx < 0) { indep = true; break; }
+                sp_xor(v, piv_rows[idx]);
+            }
+            if (indep) { pick = i; break; }
+        }
+        if (pick < 0) break;
+        SP v = W[pick];
+        v.r = 0;
+        chosen.push_back(v);
+        add_to_echelon(v);
+        W = commuting_subspace(W, {v}, n);
+    }
+}
+
+// Compute a single commuting completion (n - |outs_orig| Hermitian Paulis) attaining
+// L_*(D_k) = (1/2) rank Omega(J_{D_k}) simultaneously at every cut of the given event order.
+std::vector<SP> joint_complete_for_order(int n,
+                                         const std::vector<SP>& outs_orig,
+                                         const std::vector<std::vector<SP>>& ev_axes) {
+    const int nw = (n + 63) / 64;
+    const int K = static_cast<int>(ev_axes.size());
+    std::vector<SP> units;
+    units.reserve(2 * n);
+    std::vector<SP> zeds;
+    zeds.reserve(n);
+    for (int q = 0; q < n; ++q) {
+        SP px = unit_pauli(nw); flipb(px.x, q);
+        SP pz = unit_pauli(nw); flipb(pz.z, q);
+        units.push_back(px);
+        units.push_back(pz);
+        zeds.push_back(std::move(pz));
+    }
+
+    // Backward pass: Qperp[k] = O^perp ∩ ⋂_{j >= k} A_j^perp
+    std::vector<std::vector<SP>> Qperp(K + 1);
+    Qperp[K] = commuting_subspace(units, outs_orig, n);
+    for (int k = K - 1; k >= 0; --k)
+        Qperp[k] = commuting_subspace(Qperp[k + 1], ev_axes[k], n);
+
+    // Forward pass: grow a single isotropic subgroup B across H_k = Qperp[k] ∩ S_k^perp
+    // (equivalently S_k = <Z_1..Z_n> ∩ ⋂_{j < k} A_j^perp, wait: H_k = P_k ∩ Q_k^perp = S_k^perp ∩ Qperp[k]).
+    std::vector<SP> S = zeds;
+    std::vector<SP> B;
+    B.reserve(n);
+    for (int k = 0; k <= K; ++k) {
+        const std::vector<SP> Hk = commuting_subspace(Qperp[k], S, n);
+        enlarge_isotropic(B, Hk, n);
+        if (k < K) S = commuting_subspace(S, ev_axes[k], n);
+    }
+
+    // Adjoin O and extend to a maximal commuting group B_full of dimension n.
+    std::vector<SP> seed = outs_orig;
+    seed.insert(seed.end(), B.begin(), B.end());
+    std::vector<SP> B_full = symp_basis(seed, n);
+    enlarge_isotropic(B_full, units, n);
+
+    // Extract exactly n - |outs_orig| generators independent modulo span(outs_orig).
+    std::vector<int> piv_idx(2 * n, -1);
+    std::vector<SP> piv_rows;
+    piv_rows.reserve(n);
+    auto add_check = [&](const SP& v0) -> bool {
+        SP v = v0;
+        v.r = 0;
+        while (true) {
+            const int p = sp_top_bit(v, n);
+            if (p < 0) return false;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(piv_rows.size());
+                piv_rows.push_back(std::move(v));
+                return true;
+            }
+            sp_xor(v, piv_rows[idx]);
+        }
+    };
+    for (const SP& o : outs_orig) add_check(o);
+    std::vector<SP> extra;
+    extra.reserve(n - static_cast<int>(outs_orig.size()));
+    for (SP b : B_full) {
+        if (add_check(b)) {
+            b.r = xz_overlap(b) & 1;   // Hermitian phase i^{|x & z|}
+            extra.push_back(std::move(b));
+        }
+    }
+    return extra;
+}
+
 // The register after the early readouts, as a function of the SET D of magic gates already done
 // (rotation frame, |0^n> input, readouts O_1..O_m):  S_D = Z-type Paulis commuting with every
 // axis in D (input stabilizers left), C_D = readout products commuting with every axis not in D
@@ -298,39 +472,165 @@ struct CutFn {
     }
 };
 
+// [Paper 1 Theorem 3.2 / Appendix B.3] Direct order-independent partial-readout cut cost:
+//   L_*(D) = (1/2) rank Omega(J_D),   J_D = P_D ∩ Q_D,
+//   P_D = S_0 + span{R_j : j in D} = {(x, z) : x in span{x(R_j) : j in D}},
+//   Q_D = O   + span{R_j : j not in D}.
+// Lets --reorder --complete-readouts joint score candidate prefix sets directly without committing
+// to a fixed completion basis during search.
+struct LStarCut {
+    int n = 0, K = 0, nw = 0;
+    std::vector<SP> outs;
+    std::vector<std::vector<SP>> ev_axes;
+    std::map<Bits, int> cache;
+
+    int L(const Bits& D) {
+        auto it = cache.find(D);
+        if (it != cache.end()) return it->second;
+
+        // 1. Echelon basis of X_D = span{A.x : e in D, A in ev_axes[e]}.
+        std::vector<int> xpiv_idx(n, -1);
+        std::vector<Bits> xpiv;
+        xpiv.reserve(n);
+        for (int e = 0; e < K; ++e) {
+            if (!getb(D, e)) continue;
+            for (const SP& A : ev_axes[e]) {
+                Bits rx = A.x;
+                while (true) {
+                    const int p = top_bit(rx);
+                    if (p < 0) break;
+                    const int idx = xpiv_idx[p];
+                    if (idx < 0) {
+                        xpiv_idx[p] = static_cast<int>(xpiv.size());
+                        xpiv.push_back(std::move(rx));
+                        break;
+                    }
+                    xor_into(rx, xpiv[idx]);
+                }
+            }
+        }
+
+        // 2. Intersect Q_D = span(outs ∪ future axes) with P_D = {q : q.x in X_D}.
+        std::vector<int> qpiv_idx(n, -1);
+        std::vector<Bits> qpiv_rx;
+        std::vector<SP> qpiv_full;
+        std::vector<SP> j_raw;
+        auto feed_q = [&](const SP& q0) {
+            SP full = q0;
+            full.r = 0;
+            Bits rx = full.x;
+            // Reduce rx modulo X_D (does not alter full).
+            while (true) {
+                const int p = top_bit(rx);
+                if (p < 0) break;
+                const int idx = xpiv_idx[p];
+                if (idx < 0) break;
+                xor_into(rx, xpiv[idx]);
+            }
+            // Reduce (rx, full) modulo existing Q pivots.
+            while (true) {
+                const int p = top_bit(rx);
+                if (p < 0) {
+                    j_raw.push_back(std::move(full));
+                    break;
+                }
+                const int idx = qpiv_idx[p];
+                if (idx < 0) {
+                    qpiv_idx[p] = static_cast<int>(qpiv_rx.size());
+                    qpiv_rx.push_back(std::move(rx));
+                    qpiv_full.push_back(std::move(full));
+                    break;
+                }
+                xor_into(rx, qpiv_rx[idx]);
+                sp_xor(full, qpiv_full[idx]);
+            }
+        };
+        for (const SP& o : outs) feed_q(o);
+        for (int e = 0; e < K; ++e) {
+            if (getb(D, e)) continue;
+            for (const SP& A : ev_axes[e]) feed_q(A);
+        }
+
+        // 3. Deduplicate J_D and compute (1/2) rank Omega(J_D) over GF(2).
+        const std::vector<SP> j_basis = symp_basis(j_raw, n);
+        const int d = static_cast<int>(j_basis.size());
+        if (d <= 1) {
+            cache[D] = 0;
+            return 0;
+        }
+        const int dw = (d + 63) / 64;
+        std::vector<Bits> omega(d, Bits(dw, 0));
+        for (int i = 0; i < d; ++i) {
+            for (int j = i + 1; j < d; ++j) {
+                if (symp(j_basis[i], j_basis[j])) {
+                    flipb(omega[i], j);
+                    flipb(omega[j], i);
+                }
+            }
+        }
+        const int rk = rank_of(omega);
+        const int val = rk / 2;
+        cache[D] = val;
+        return val;
+    }
+};
+
 // [P2.2, 2026-12-05] Exact Gamma-kernel cut-entropy evaluator (note Prop. 5.9 / hybrid_cap CapModel)
-// for full-readout single-axis circuits (m == n, each event has 1 axis).
-// Computes K_D once per frontier state D in O(K^3/64), then L(D U {j}) = S(D) + rank_j(K_D) - 1
-// in O(K) bit ops per candidate j.
+// for full-readout circuits (m == n), supporting both single-axis events and multi-axis
+// commuting-group / multi-qubit-block events.
+// Computes K_D once per frontier state D in O(E^3/64), then
+//   L(D U {j}) = S(D) + rank_j(K_D) - len(j)
+// in O(len(j) * E) bit ops per candidate j.
 struct GammaCut {
-    int K = 0, tw = 0;                              // tw = words for 2*K bits
-    std::vector<Bits> G;                            // K stabilizer generators on 2*K bits [x | z]
+    int K = 0;                                      // number of events
+    int E = 0;                                      // total atomic axes across all events
+    int tw = 0;                                     // words for 2*E bits
+    std::vector<int> ev_start;                      // event e -> first atomic axis index
+    std::vector<int> ev_len;                        // event e -> number of atomic axes
+    std::vector<Bits> G;                            // E stabilizer generators on 2*E bits [x | z]
     bool valid = false;
 
-    static GammaCut build(int n, const std::vector<SP>& axes, const std::vector<SP>& outs) {
+    static GammaCut build_grouped(int n, const std::vector<std::vector<SP>>& event_axes,
+                                  const std::vector<SP>& outs) {
         GammaCut gc;
-        const int K = static_cast<int>(axes.size());
+        const int K = static_cast<int>(event_axes.size());
         if (static_cast<int>(outs.size()) != n || K == 0) return gc;
-        const int nw = (n + 63) / 64;
-        const int tw = (2 * K + 63) / 64;
         gc.K = K;
+        gc.ev_start.resize(K);
+        gc.ev_len.resize(K);
+        std::vector<SP> axes;
+        int total_e = 0;
+        for (int e = 0; e < K; ++e) {
+            gc.ev_start[e] = total_e;
+            gc.ev_len[e] = static_cast<int>(event_axes[e].size());
+            if (gc.ev_len[e] == 0) return gc;
+            total_e += gc.ev_len[e];
+        }
+        axes.reserve(total_e);
+        for (int e = 0; e < K; ++e)
+            for (const SP& a : event_axes[e]) axes.push_back(a);
+
+        const int E = total_e;
+        const int nw = (n + 63) / 64;
+        const int tw = (2 * E + 63) / 64;
+        gc.E = E;
         gc.tw = tw;
 
         struct Gen { SP data; Bits env; };
         std::vector<Gen> gens;
-        gens.reserve(n + K);
+        gens.reserve(n + E);
         for (int q = 0; q < n; ++q) {
             Gen g{unit_pauli(nw), Bits(tw, 0)};
             setb(g.data.z, q, true);
-            for (int j = 0; j < K; ++j)
+            for (int j = 0; j < E; ++j)
                 if (getb(axes[j].x, q)) flipb(g.env, j);
             gens.push_back(std::move(g));
         }
-        for (int j = 0; j < K; ++j) {
+        for (int j = 0; j < E; ++j) {
             Gen g{axes[j], Bits(tw, 0)};
-            for (int l = j + 1; l < K; ++l)
+            for (int l = j + 1; l < E; ++l)
                 if (symp(axes[j], axes[l])) flipb(g.env, l);
-            flipb(g.env, K + j);
+            flipb(g.env, E + j);
             gens.push_back(std::move(g));
         }
         const int ng = static_cast<int>(gens.size());
@@ -360,9 +660,9 @@ struct GammaCut {
             }
             if (zero) null.push_back(std::move(hist));
         }
-        std::vector<int> ech_idx(2 * K, -1);
+        std::vector<int> ech_idx(2 * E, -1);
         std::vector<Bits> ech_rows;
-        ech_rows.reserve(K);
+        ech_rows.reserve(E);
         for (const Bits& h : null) {
             Bits e(tw, 0);
             for (int i = 0; i < ng; ++i)
@@ -381,21 +681,34 @@ struct GammaCut {
                 }
             }
         }
-        gc.valid = (static_cast<int>(gc.G.size()) == K);
+        gc.valid = (static_cast<int>(gc.G.size()) == E);
         return gc;
+    }
+
+    static GammaCut build(int n, const std::vector<SP>& axes, const std::vector<SP>& outs) {
+        std::vector<std::vector<SP>> grouped(axes.size());
+        for (size_t i = 0; i < axes.size(); ++i) grouped[i] = {axes[i]};
+        return build_grouped(n, grouped, outs);
     }
 
     int set_entropy_kernel(const Bits& D, std::vector<Bits>& kernel) const {
         Bits mask(tw, 0);
         int d_cnt = 0;
-        for (int j = 0; j < K; ++j)
-            if (getb(D, j)) { flipb(mask, j); flipb(mask, K + j); ++d_cnt; }
-        std::vector<int> piv_idx(2 * K, -1);
+        for (int e = 0; e < K; ++e) {
+            if (!getb(D, e)) continue;
+            const int a0 = ev_start[e], len = ev_len[e];
+            for (int u = 0; u < len; ++u) {
+                flipb(mask, a0 + u);
+                flipb(mask, E + a0 + u);
+            }
+            d_cnt += len;
+        }
+        std::vector<int> piv_idx(2 * E, -1);
         std::vector<Bits> piv_row, piv_full;
-        piv_row.reserve(K);
-        piv_full.reserve(K);
+        piv_row.reserve(E);
+        piv_full.reserve(E);
         kernel.clear();
-        for (int i = 0; i < K; ++i) {
+        for (int i = 0; i < E; ++i) {
             Bits row = G[i];
             for (int w = 0; w < tw; ++w) row[w] &= mask[w];
             Bits full = G[i];
@@ -415,19 +728,71 @@ struct GammaCut {
             }
             if (zero) kernel.push_back(std::move(full));
         }
-        return (K - static_cast<int>(kernel.size())) - d_cnt;
+        return (E - static_cast<int>(kernel.size())) - d_cnt;
     }
 
-    int rank_at(const std::vector<Bits>& ker, int j) const {
-        int seen = 0;
+    // Delta L(D U {j}) - L(D) = rank(ker|_{axes(j)}) - len(j).
+    int delta_at(const std::vector<Bits>& ker, int j) const {
+        const int a0 = ev_start[j];
+        const int len = ev_len[j];
+        if (len == 1) {
+            int seen = 0;
+            for (const Bits& k : ker) {
+                const int val = (getb(k, a0) ? 1 : 0) | (getb(k, E + a0) ? 2 : 0);
+                if (val) {
+                    seen |= 1 << val;
+                    if (__builtin_popcount(seen) >= 2) return 1;  // rank 2 - 1
+                }
+            }
+            return (seen ? 1 : 0) - 1;
+        }
+        const int cols = 2 * len;
+        if (cols <= 64) {
+            uint64_t piv[64] = {0};
+            int rank = 0;
+            for (const Bits& k : ker) {
+                uint64_t row = 0;
+                for (int u = 0; u < len; ++u) {
+                    if (getb(k, a0 + u))     row |= uint64_t(1) << u;
+                    if (getb(k, E + a0 + u)) row |= uint64_t(1) << (len + u);
+                }
+                while (row) {
+                    const int p = 63 - __builtin_clzll(row);
+                    if (piv[p]) row ^= piv[p];
+                    else {
+                        piv[p] = row;
+                        if (++rank == cols) return rank - len;
+                        break;
+                    }
+                }
+            }
+            return rank - len;
+        }
+        // Fallback for very wide groups (> 32 axes)
+        const int rw = (cols + 63) / 64;
+        std::vector<int> piv_idx(cols, -1);
+        std::vector<Bits> piv_rows;
+        piv_rows.reserve(cols);
         for (const Bits& k : ker) {
-            const int val = (getb(k, j) ? 1 : 0) | (getb(k, K + j) ? 2 : 0);
-            if (val) {
-                seen |= 1 << val;
-                if (__builtin_popcount(seen) >= 2) return 2;
+            Bits row(rw, 0);
+            for (int u = 0; u < len; ++u) {
+                if (getb(k, a0 + u))     flipb(row, u);
+                if (getb(k, E + a0 + u)) flipb(row, len + u);
+            }
+            while (true) {
+                const int p = top_bit(row);
+                if (p < 0) break;
+                const int idx = piv_idx[p];
+                if (idx >= 0) xor_into(row, piv_rows[idx]);
+                else {
+                    piv_idx[p] = static_cast<int>(piv_rows.size());
+                    piv_rows.push_back(std::move(row));
+                    if (static_cast<int>(piv_rows.size()) == cols) return cols - len;
+                    break;
+                }
             }
         }
-        return seen ? 1 : 0;
+        return static_cast<int>(piv_rows.size()) - len;
     }
 
     int L(const Bits& D) const {
@@ -698,6 +1063,32 @@ uint64_t coset_min(uint64_t x, const std::vector<uint64_t>& gens) {
 int& two_sided_test_shift() { static int shift = 0; return shift; }
 
 int& complete_readouts_mode() { static int m = 0; return m; }
+bool& min_area_mode() { static bool m = false; return m; }
+
+const char* reorder_opt_name(ReorderOpt o) {
+    switch (o) {
+        case ReorderOpt::Width:         return "width";
+        case ReorderOpt::Area:          return "area";
+        case ReorderOpt::MaxAge:        return "max-age";
+        case ReorderOpt::Cx:            return "cx";
+        case ReorderOpt::FeedbackDepth: return "feedback-depth";
+    }
+    return "width";
+}
+
+ReorderOpt parse_reorder_opt(const std::string& s) {
+    if (s == "width") return ReorderOpt::Width;
+    if (s == "area") return ReorderOpt::Area;
+    if (s == "max-age" || s == "max_age" || s == "age") return ReorderOpt::MaxAge;
+    if (s == "cx" || s == "cnot") return ReorderOpt::Cx;
+    if (s == "feedback-depth" || s == "feedback_depth" || s == "fb-depth" || s == "depth")
+        return ReorderOpt::FeedbackDepth;
+    throw std::invalid_argument(
+        "--opt must be width, area, max-age, cx, or feedback-depth");
+}
+
+int& target_width_budget() { static int w = -1; return w; }
+ReorderOpt& reorder_opt_mode() { static ReorderOpt o = ReorderOpt::Width; return o; }
 
 int& complete_readouts_test_bad() { static int b = 0; return b; }
 
@@ -1184,6 +1575,10 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     // every cut D, and since m_comp == n, GammaCut also activates for --reorder. Final circuit
     // measure lines remain strictly the m true readouts.
     const int eff_complete = (complete_mode >= 0) ? complete_mode : complete_readouts_mode();
+    const std::vector<SP> outs_orig = outs;
+    std::vector<SP> extra_xyz_for_joint;
+    bool did_joint_completion = false;
+    std::vector<SP> extra_joint_in;
     if (mode >= 3 && eff_complete > 0 && !outs.empty() &&
         static_cast<int>(measured_set.size()) < n && events.size() >= 2) {
         std::vector<int> unread;
@@ -1191,93 +1586,108 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             if (!measured_set.count(q)) unread.push_back(q);
         const int cmode = eff_complete;
         const int ucnt = static_cast<int>(unread.size());
-        std::vector<SP> extra;
-        extra.reserve(ucnt);
-        for (int q : unread) extra.push_back(IZ[q]);
 
-        if (cmode >= 2 && ucnt > 0) {
-            // Coordinate descent over local Pauli basis U_q in {Z_q, X_q, Y_q} per unread qubit
-            const int K = static_cast<int>(events.size());
-            const int kw = (K + 63) / 64;
-            bool single_all = true;
-            std::vector<SP> s_axes;
-            s_axes.reserve(K);
-            for (int e = 0; e < K; ++e) {
-                if (events[e].prec.size() != 1) { single_all = false; break; }
-                s_axes.push_back(events[e].prec[0]);
-            }
-            auto eval_comp = [&](const std::vector<SP>& ex) -> std::pair<int, long> {
-                std::vector<SP> full_o = outs;
-                full_o.insert(full_o.end(), ex.begin(), ex.end());
-                if (single_all) {
-                    GammaCut gc = GammaCut::build(n, s_axes, full_o);
-                    if (gc.valid) {
-                        Bits D(kw, 0);
-                        int mx = gc.L(D);
-                        long area = mx;
-                        for (int e = 0; e + 1 < K; ++e) {
-                            flipb(D, e);
-                            const int lv = gc.L(D);
-                            mx = std::max(mx, lv);
-                            area += lv;
+        auto compute_xyz_extra = [&]() -> std::vector<SP> {
+            std::vector<SP> extra;
+            extra.reserve(ucnt);
+            for (int q : unread) extra.push_back(IZ[q]);
+            if (ucnt > 0) {
+                // Coordinate descent over local Pauli basis U_q in {Z_q, X_q, Y_q} per unread qubit
+                const int K = static_cast<int>(events.size());
+                const int kw = (K + 63) / 64;
+                std::vector<std::vector<SP>> ev_axes_c(K);
+                for (int e = 0; e < K; ++e) ev_axes_c[e] = events[e].prec;
+                auto eval_comp = [&](const std::vector<SP>& ex) -> std::pair<int, long> {
+                    std::vector<SP> full_o = outs_orig;
+                    full_o.insert(full_o.end(), ex.begin(), ex.end());
+                    {
+                        GammaCut gc = GammaCut::build_grouped(n, ev_axes_c, full_o);
+                        if (gc.valid) {
+                            Bits D(kw, 0);
+                            int mx = gc.L(D);
+                            long area = mx;
+                            for (int e = 0; e + 1 < K; ++e) {
+                                flipb(D, e);
+                                const int lv = gc.L(D);
+                                mx = std::max(mx, lv);
+                                area += lv;
+                            }
+                            return {mx, area};
                         }
-                        return {mx, area};
                     }
-                }
-                const int mm = static_cast<int>(full_o.size());
-                const int mmw = (mm + 63) / 64;
-                CutFn cf;
-                cf.n = n; cf.m = mm; cf.K = K; cf.nw = nw; cf.outs = std::move(full_o);
-                cf.xr.resize(K); cf.om.resize(K);
-                for (int e = 0; e < K; ++e)
-                    for (const SP& A : events[e].prec) {
-                        cf.xr[e].push_back(A.x);
-                        Bits r(mmw, 0);
-                        for (int k = 0; k < mm; ++k) if (symp(cf.outs[k], A)) flipb(r, k);
-                        cf.om[e].push_back(std::move(r));
+                    const int mm = static_cast<int>(full_o.size());
+                    const int mmw = (mm + 63) / 64;
+                    CutFn cf;
+                    cf.n = n; cf.m = mm; cf.K = K; cf.nw = nw; cf.outs = std::move(full_o);
+                    cf.xr.resize(K); cf.om.resize(K);
+                    for (int e = 0; e < K; ++e)
+                        for (const SP& A : events[e].prec) {
+                            cf.xr[e].push_back(A.x);
+                            Bits r(mmw, 0);
+                            for (int k = 0; k < mm; ++k) if (symp(cf.outs[k], A)) flipb(r, k);
+                            cf.om[e].push_back(std::move(r));
+                        }
+                    Bits D(kw, 0);
+                    int mx = cf.L(D);
+                    long area = mx;
+                    for (int e = 0; e + 1 < K; ++e) {
+                        flipb(D, e);
+                        const int lv = cf.L(D);
+                        mx = std::max(mx, lv);
+                        area += lv;
                     }
-                Bits D(kw, 0);
-                int mx = cf.L(D);
-                long area = mx;
-                for (int e = 0; e + 1 < K; ++e) {
-                    flipb(D, e);
-                    const int lv = cf.L(D);
-                    mx = std::max(mx, lv);
-                    area += lv;
-                }
-                return {mx, area};
-            };
-            // Precompute Z, X, Y candidates for each unread qubit
-            std::vector<std::array<SP, 3>> cands(ucnt);
-            for (int i = 0; i < ucnt; ++i) {
-                const int q = unread[i];
-                cands[i][0] = IZ[q];
-                cands[i][1] = IX[q];
-                SP iy = smul(IX[q], IZ[q]);
-                iy.r = (iy.r + 1) & 3;
-                cands[i][2] = std::move(iy);
-            }
-            auto best_sc = eval_comp(extra);
-            for (int rnd = 0; rnd < 2; ++rnd) {
-                bool changed = false;
+                    return {mx, area};
+                };
+                // Precompute Z, X, Y candidates for each unread qubit
+                std::vector<std::array<SP, 3>> cands(ucnt);
                 for (int i = 0; i < ucnt; ++i) {
-                    SP keep = extra[i];
-                    for (int b = 0; b < 3; ++b) {
-                        extra[i] = cands[i][b];
-                        const auto sc = eval_comp(extra);
-                        if (sc < best_sc) {
-                            best_sc = sc;
-                            keep = cands[i][b];
-                            changed = true;
-                        }
-                    }
-                    extra[i] = std::move(keep);
+                    const int q = unread[i];
+                    cands[i][0] = IZ[q];
+                    cands[i][1] = IX[q];
+                    SP iy = smul(IX[q], IZ[q]);
+                    iy.r = (iy.r + 1) & 3;
+                    cands[i][2] = std::move(iy);
                 }
-                if (!changed) break;
+                auto best_sc = eval_comp(extra);
+                for (int rnd = 0; rnd < 2; ++rnd) {
+                    bool changed = false;
+                    for (int i = 0; i < ucnt; ++i) {
+                        SP keep = extra[i];
+                        for (int b = 0; b < 3; ++b) {
+                            extra[i] = cands[i][b];
+                            const auto sc = eval_comp(extra);
+                            if (sc < best_sc) {
+                                best_sc = sc;
+                                keep = cands[i][b];
+                                changed = true;
+                            }
+                        }
+                        extra[i] = std::move(keep);
+                    }
+                    if (!changed) break;
+                }
             }
+            return extra;
+        };
+
+        std::vector<SP> extra;
+        if (cmode == 3) {
+            // [Paper 1 Theorem 3.2] Polynomial-time joint commuting completion on unread qubits.
+            const int K = static_cast<int>(events.size());
+            std::vector<std::vector<SP>> ev_axes_in(K);
+            for (int e = 0; e < K; ++e) ev_axes_in[e] = events[e].prec;
+            extra_joint_in = joint_complete_for_order(n, outs_orig, ev_axes_in);
+            extra = extra_joint_in;
+            did_joint_completion = true;
+            if (mode == 4) extra_xyz_for_joint = compute_xyz_extra();
+        } else if (cmode >= 2) {
+            extra = compute_xyz_extra();
+        } else {
+            extra.reserve(ucnt);
+            for (int q : unread) extra.push_back(IZ[q]);
         }
         outs.insert(outs.end(), extra.begin(), extra.end());
-        st.n_completed = ucnt;
+        st.n_completed = static_cast<int>(extra.size());
         if (complete_readouts_test_bad() && !measured.empty()) {
             // Planted-error control: add X on a MEASURED qubit (anticommutes with true readout Z)
             outs.push_back(IX[measured[0]]);
@@ -1297,29 +1707,9 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     bool reordered = false;
     if (mode == 4 && !outs.empty() && events.size() >= 2) {
         const int K = static_cast<int>(events.size());
-        const int m = static_cast<int>(outs.size());
-        const int mw = (m + 63) / 64, kw = (K + 63) / 64;
-        CutFn cf;
-        cf.n = n; cf.m = m; cf.K = K; cf.nw = nw; cf.outs = outs;
-        cf.xr.resize(K); cf.om.resize(K);
-        bool single_axis_all = (m == n);
-        std::vector<SP> single_axes;
-        if (single_axis_all) single_axes.reserve(K);
-        for (int e = 0; e < K; ++e) {
-            if (events[e].prec.size() != 1) single_axis_all = false;
-            else if (single_axis_all) single_axes.push_back(events[e].prec[0]);
-            for (const SP& A : events[e].prec) {
-                cf.xr[e].push_back(A.x);
-                Bits r(mw, 0);
-                for (int k = 0; k < m; ++k) if (symp(outs[k], A)) flipb(r, k);
-                cf.om[e].push_back(std::move(r));
-            }
-        }
-        GammaCut gc;
-        if (single_axis_all) gc = GammaCut::build(n, single_axes, outs);
-        const bool use_gc = gc.valid;
-
+        const int kw = (K + 63) / 64;
         std::vector<Bits> pred(K, Bits(kw, 0));       // e must come before f
+        std::vector<Bits> succ_mask(K, Bits(kw, 0));  // f must come after e
         for (int f = 0; f < K; ++f)
             for (int e = 0; e < f; ++e) {
                 bool anti = false;
@@ -1327,143 +1717,659 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                     for (const SP& B : events[f].prec) if (symp(A, B)) { anti = true; break; }
                     if (anti) break;
                 }
-                if (anti) flipb(pred[f], e);
+                if (anti) { flipb(pred[f], e); flipb(succ_mask[e], f); }
             }
+        std::vector<Bits> ev_supp(K, Bits(nw, 0));
+        for (int e = 0; e < K; ++e) {
+            for (const SP& A : events[e].prec) {
+                for (int w = 0; w < nw; ++w) ev_supp[e][w] |= (A.x[w] | A.z[w]);
+            }
+        }
+        auto ev_overlap = [&](int a, int b) -> bool {
+            for (int w = 0; w < nw; ++w)
+                if (ev_supp[a][w] & ev_supp[b][w]) return true;
+            return false;
+        };
         auto available = [&](const Bits& D, int j) {
             if (getb(D, j)) return false;
             for (int w = 0; w < kw; ++w) if (pred[j][w] & ~D[w]) return false;
             return true;
         };
-        auto eval_L = [&](const Bits& D) -> int {
-            return use_gc ? gc.L(D) : cf.L(D);
-        };
-        auto eval_order = [&](const std::vector<int>& ord, int& mx_out, long& area_out) {
-            Bits D(kw, 0);
-            const int l0 = eval_L(D);
-            mx_out = l0;
-            area_out = l0;
-            if (use_gc) {
-                std::vector<Bits> ker;
-                for (int step = 0; step + 1 < K; ++step) {
-                    flipb(D, ord[step]);
-                    const int cur = gc.L(D);
-                    mx_out = std::max(mx_out, cur);
-                    area_out += cur;
-                }
-            } else {
-                for (int step = 0; step + 1 < K; ++step) {
-                    flipb(D, ord[step]);
-                    const int cur = cf.L(D);
-                    mx_out = std::max(mx_out, cur);
-                    area_out += cur;
-                }
-            }
-        };
+        const int cut_budget = target_width_budget();
+        const ReorderOpt opt_m = reorder_opt_mode();
+        const bool default_obj = (cut_budget < 0 && opt_m == ReorderOpt::Width);
+        (void)succ_mask;
+        (void)ev_overlap;
 
-        const Bits empty(kw, 0);
         std::vector<int> circuit_order(K);
         for (int e = 0; e < K; ++e) circuit_order[e] = e;
-        int mx0 = 0;
-        long area0 = 0;
-        eval_order(circuit_order, mx0, area0);
+        const Bits empty(kw, 0);
 
-        struct Cand { Bits D; std::vector<int> order; int mx, cur; long area; };
-        auto better = [](const Cand& a, const Cand& b) {
-            if (a.mx != b.mx) return a.mx < b.mx;
-            if (a.cur != b.cur) return a.cur < b.cur;
-            if (a.area != b.area) return a.area < b.area;
-            return a.order < b.order;
+        struct OrderMetrics {
+            int mx = 0;
+            long area = 0;
+            long max_age_est = 0;
+            long cx_est = 0;
+            int fb_rounds = 0;
         };
-        const int B = use_gc
-            ? (K <= 400 ? 30 : std::max(4, static_cast<int>(30.0 * 400 * 400 / (1.0 * K * K))))
-            : (K <= 200 ? 30 : std::max(2, static_cast<int>(30.0 * 200 * 200 / (1.0 * K * K))));
-        const int L0 = eval_L(empty);
-        std::vector<Cand> front{{empty, {}, L0, L0, L0}};
-        std::vector<Bits> ker;
-        for (int step = 0; step < K; ++step) {
-            std::map<Bits, Cand> nxt;
-            for (const Cand& c : front) {
-                int SD = 0;
-                if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(c.D, ker);
-                for (int j = 0; j < K; ++j) {
-                    if (!available(c.D, j)) continue;
-                    Cand d{c.D, c.order, 0, 0, c.area};
-                    flipb(d.D, j);
-                    d.order.push_back(j);
-                    if (step + 1 == K) d.cur = 0;
-                    else if (use_gc) d.cur = SD + gc.rank_at(ker, j) - 1;
-                    else d.cur = cf.L(d.D);
-                    d.mx = std::max(c.mx, d.cur);
-                    d.area += d.cur;
-                    auto it = nxt.find(d.D);
-                    if (it == nxt.end() || better(d, it->second)) nxt[d.D] = std::move(d);
-                }
+        auto excess_of = [&](int mx) -> int {
+            return (cut_budget >= 0) ? std::max(0, mx - cut_budget) : 0;
+        };
+        auto secondary_of = [&](const OrderMetrics& m) -> long {
+            switch (opt_m) {
+                case ReorderOpt::Width:         return m.mx;
+                case ReorderOpt::Area:          return m.area;
+                case ReorderOpt::MaxAge:        return m.max_age_est;
+                case ReorderOpt::Cx:            return m.cx_est;
+                case ReorderOpt::FeedbackDepth: return m.fb_rounds;
             }
-            front.clear();
-            for (auto& kv : nxt) front.push_back(std::move(kv.second));
-            std::sort(front.begin(), front.end(), better);
-            if (static_cast<int>(front.size()) > B) front.resize(B);
-        }
-
-        // Candidate 1: beam search winner
-        std::vector<int> best_order = front.at(0).order;
-        int best_mx = front.at(0).mx;
-        long best_area = front.at(0).area;
-
-        // Candidate 2: greedy cut-width order (fast fallback / tie-breaker)
-        {
-            Bits D(kw, 0);
-            std::vector<int> gord;
-            gord.reserve(K);
-            int gmx = L0;
-            long garea = L0;
+            return m.mx;
+        };
+        auto better_metrics = [&](const OrderMetrics& a, const OrderMetrics& b) -> bool {
+            if (default_obj) {
+                if (a.mx != b.mx) return a.mx < b.mx;
+                return min_area_mode() && a.area < b.area;
+            }
+            const int ea = excess_of(a.mx), eb = excess_of(b.mx);
+            if (ea != eb) return ea < eb;
+            const long sa = secondary_of(a), sb = secondary_of(b);
+            if (sa != sb) return sa < sb;
+            if (a.mx != b.mx) return a.mx < b.mx;
+            return a.area < b.area;
+        };
+        auto compute_aux_metrics = [&](const std::vector<int>& ord, OrderMetrics& m) {
+            std::vector<int> first_q(n, -1), last_q(n, -1);
+            Bits prev_supp(nw, 0);
+            Bits layer_supp(nw, 0);
+            Bits layer_evs(kw, 0);
+            int rounds = ord.empty() ? 0 : 1;
+            long cx_est = 0;
             for (int step = 0; step < K; ++step) {
-                int SD = 0;
-                if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(D, ker);
-                int best_j = -1, best_l = 0;
-                for (int j = 0; j < K; ++j) {
-                    if (!available(D, j)) continue;
-                    int lj = 0;
-                    if (step + 1 < K) {
-                        if (use_gc) lj = SD + gc.rank_at(ker, j) - 1;
-                        else { Bits D2 = D; flipb(D2, j); lj = cf.L(D2); }
+                const int e = ord[step];
+                const Bits& sup = ev_supp[e];
+                for (int w = 0; w < nw; ++w) {
+                    cx_est += popc(sup[w] & ~prev_supp[w]);
+                    uint64_t s = sup[w];
+                    while (s) {
+                        const int q = (w << 6) + __builtin_ctzll(s);
+                        s &= s - 1ULL;
+                        if (q < n) {
+                            if (first_q[q] < 0) first_q[q] = step;
+                            last_q[q] = step;
+                        }
                     }
-                    if (best_j < 0 || lj < best_l) { best_j = j; best_l = lj; }
                 }
-                flipb(D, best_j);
-                gord.push_back(best_j);
-                if (step + 1 < K) { gmx = std::max(gmx, best_l); garea += best_l; }
+                prev_supp = sup;
+                bool conflict = false;
+                for (int w = 0; w < nw && !conflict; ++w)
+                    if (sup[w] & layer_supp[w]) conflict = true;
+                for (int w = 0; w < kw && !conflict; ++w)
+                    if (pred[e][w] & layer_evs[w]) conflict = true;
+                if (conflict) {
+                    ++rounds;
+                    layer_supp.assign(nw, 0);
+                    layer_evs.assign(kw, 0);
+                }
+                for (int w = 0; w < nw; ++w) layer_supp[w] |= sup[w];
+                flipb(layer_evs, e);
             }
-            if (gmx < best_mx || (gmx == best_mx && garea < best_area)) {
-                best_order = std::move(gord);
-                best_mx = gmx;
-                best_area = garea;
+            long max_span = 0;
+            for (int q = 0; q < n; ++q) {
+                if (first_q[q] >= 0) {
+                    max_span = std::max(max_span, static_cast<long>(last_q[q] - first_q[q] + 1));
+                }
             }
-        }
+            m.max_age_est = max_span;
+            m.cx_est = cx_est;
+            m.fb_rounds = rounds;
+        };
 
-        // Candidate 3: commuting qubit-reuse seeded order (note Open Question 2)
-        if (n <= 128 && ops.size() <= 4000) {
-            std::vector<int> ev_ops(K);
-            for (int e = 0; e < K; ++e) ev_ops[e] = events[e].op;
-            auto rord = qubit_reuse_event_order(n, ops, ev_ops, pred);
-            if (static_cast<int>(rord.size()) == K) {
-                int rmx = 0;
-                long rarea = 0;
-                eval_order(rord, rmx, rarea);
-                if (rmx < best_mx || (rmx == best_mx && rarea < best_area)) {
-                    best_order = std::move(rord);
-                    best_mx = rmx;
-                    best_area = rarea;
+        struct OrderEval {
+            std::vector<int> order;
+            OrderMetrics m;
+            OrderMetrics m0;
+            int mx = 0;
+            long area = 0;
+            int mx0 = 0;
+            long area0 = 0;
+        };
+
+        auto eval_order_with_outs = [&](const std::vector<SP>& outs_cand,
+                                        const std::vector<int>& ord,
+                                        OrderMetrics& out_m) {
+            const int m = static_cast<int>(outs_cand.size());
+            const int mw = (m + 63) / 64;
+            CutFn cf;
+            GammaCut gc;
+            bool use_gc = false;
+            if (m == n) {
+                std::vector<std::vector<SP>> ev_axes(K);
+                for (int e = 0; e < K; ++e) ev_axes[e] = events[e].prec;
+                gc = GammaCut::build_grouped(n, ev_axes, outs_cand);
+                use_gc = gc.valid;
+            }
+            if (!use_gc) {
+                cf.n = n; cf.m = m; cf.K = K; cf.nw = nw; cf.outs = outs_cand;
+                cf.xr.resize(K); cf.om.resize(K);
+                for (int e = 0; e < K; ++e)
+                    for (const SP& A : events[e].prec) {
+                        cf.xr[e].push_back(A.x);
+                        Bits r(mw, 0);
+                        for (int k = 0; k < m; ++k) if (symp(outs_cand[k], A)) flipb(r, k);
+                        cf.om[e].push_back(std::move(r));
+                    }
+            }
+            Bits D(kw, 0);
+            const int l0 = use_gc ? gc.L(D) : cf.L(D);
+            out_m.mx = l0;
+            out_m.area = l0;
+            for (int step = 0; step + 1 < K; ++step) {
+                flipb(D, ord[step]);
+                const int cur = use_gc ? gc.L(D) : cf.L(D);
+                out_m.mx = std::max(out_m.mx, cur);
+                out_m.area += cur;
+            }
+            compute_aux_metrics(ord, out_m);
+        };
+
+        auto find_best_order = [&](const std::vector<SP>& outs_cand) -> OrderEval {
+            const int m = static_cast<int>(outs_cand.size());
+            const int mw = (m + 63) / 64;
+            CutFn cf;
+            cf.n = n; cf.m = m; cf.K = K; cf.nw = nw; cf.outs = outs_cand;
+            cf.xr.resize(K); cf.om.resize(K);
+            std::vector<std::vector<SP>> ev_axes;
+            if (m == n) ev_axes.resize(K);
+            for (int e = 0; e < K; ++e) {
+                if (m == n) ev_axes[e] = events[e].prec;
+                for (const SP& A : events[e].prec) {
+                    cf.xr[e].push_back(A.x);
+                    Bits r(mw, 0);
+                    for (int k = 0; k < m; ++k) if (symp(outs_cand[k], A)) flipb(r, k);
+                    cf.om[e].push_back(std::move(r));
                 }
             }
-        }
+            GammaCut gc;
+            if (m == n) gc = GammaCut::build_grouped(n, ev_axes, outs_cand);
+            const bool use_gc = gc.valid;
+            auto eval_L = [&](const Bits& D) -> int {
+                return use_gc ? gc.L(D) : cf.L(D);
+            };
+            auto eval_order = [&](const std::vector<int>& ord, OrderMetrics& out_m) {
+                Bits D(kw, 0);
+                const int l0 = eval_L(D);
+                out_m.mx = l0;
+                out_m.area = l0;
+                if (use_gc) {
+                    for (int step = 0; step + 1 < K; ++step) {
+                        flipb(D, ord[step]);
+                        const int cur = gc.L(D);
+                        out_m.mx = std::max(out_m.mx, cur);
+                        out_m.area += cur;
+                    }
+                } else {
+                    for (int step = 0; step + 1 < K; ++step) {
+                        flipb(D, ord[step]);
+                        const int cur = cf.L(D);
+                        out_m.mx = std::max(out_m.mx, cur);
+                        out_m.area += cur;
+                    }
+                }
+                compute_aux_metrics(ord, out_m);
+            };
+
+            OrderEval res;
+            eval_order(circuit_order, res.m0);
+            res.mx0 = res.m0.mx;
+            res.area0 = res.m0.area;
+
+            // Slim beam search: parent-pointer arena + exact inductive lex_rank (zero std::vector<int>
+            // order copies; 100% bit-identical tie-breaking to lexicographic order comparison).
+            struct PathNode { int parent; int ev; };
+            std::vector<PathNode> path_nodes;
+            path_nodes.reserve(static_cast<size_t>(K) * 32);
+            struct Cand {
+                Bits D;
+                int node = -1;
+                int mx = 0, cur = 0;
+                long area = 0;
+                int p_lex = 0, ev = -1;
+                int lex_rank = 0;
+            };
+            auto better = [&](const Cand& a, const Cand& b) {
+                if (default_obj) {
+                    if (a.mx != b.mx) return a.mx < b.mx;
+                    if (a.cur != b.cur) return a.cur < b.cur;
+                    if (a.area != b.area) return a.area < b.area;
+                    if (a.p_lex != b.p_lex) return a.p_lex < b.p_lex;
+                    return a.ev < b.ev;
+                }
+                const int ea = excess_of(a.mx), eb = excess_of(b.mx);
+                if (ea != eb) return ea < eb;
+                if (opt_m == ReorderOpt::Area) {
+                    if (a.area != b.area) return a.area < b.area;
+                    if (a.cur != b.cur) return a.cur < b.cur;
+                } else {
+                    if (a.cur != b.cur) return a.cur < b.cur;
+                    if (a.area != b.area) return a.area < b.area;
+                }
+                if (a.mx != b.mx) return a.mx < b.mx;
+                if (a.p_lex != b.p_lex) return a.p_lex < b.p_lex;
+                return a.ev < b.ev;
+            };
+            const int B = use_gc
+                ? (K <= 400 ? 30 : std::max(4, static_cast<int>(30.0 * 400 * 400 / (1.0 * K * K))))
+                : (K <= 200 ? 30 : std::max(2, static_cast<int>(30.0 * 200 * 200 / (1.0 * K * K))));
+            const int L0 = eval_L(empty);
+            std::vector<Cand> front{{empty, -1, L0, L0, L0, 0, -1, 0}};
+            std::vector<Bits> ker;
+            std::vector<int> lex_idx;
+            for (int step = 0; step < K; ++step) {
+                std::map<Bits, Cand> nxt;
+                for (const Cand& c : front) {
+                    int SD = 0;
+                    if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(c.D, ker);
+                    for (int j = 0; j < K; ++j) {
+                        if (!available(c.D, j)) continue;
+                        Bits D2 = c.D;
+                        flipb(D2, j);
+                        int cur_l = 0;
+                        if (step + 1 < K) {
+                            cur_l = use_gc ? (SD + gc.delta_at(ker, j)) : cf.L(D2);
+                        }
+                        const int mx_l = std::max(c.mx, cur_l);
+                        const long area_l = c.area + cur_l;
+                        Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
+                        auto it = nxt.find(d.D);
+                        if (it == nxt.end()) {
+                            nxt.emplace(d.D, std::move(d));
+                        } else if (better(d, it->second)) {
+                            it->second = std::move(d);
+                        }
+                    }
+                }
+                front.clear();
+                front.reserve(nxt.size());
+                for (auto& kv : nxt) front.push_back(std::move(kv.second));
+                if (static_cast<int>(front.size()) > B) {
+                    std::nth_element(front.begin(), front.begin() + B, front.end(), better);
+                    front.resize(B);
+                }
+                std::sort(front.begin(), front.end(), better);
+                // Commit winning paths into arena and assign exact lexicographic ranks among survivors.
+                const int nf = static_cast<int>(front.size());
+                lex_idx.resize(nf);
+                for (int i = 0; i < nf; ++i) {
+                    const int nid = static_cast<int>(path_nodes.size());
+                    path_nodes.push_back({front[i].node, front[i].ev});
+                    front[i].node = nid;
+                    lex_idx[i] = i;
+                }
+                std::sort(lex_idx.begin(), lex_idx.end(), [&](int a, int b) {
+                    if (front[a].p_lex != front[b].p_lex) return front[a].p_lex < front[b].p_lex;
+                    return front[a].ev < front[b].ev;
+                });
+                for (int r = 0; r < nf; ++r) front[lex_idx[r]].lex_rank = r;
+            }
+
+            // Candidate 1: beam search winner (reconstruct order from path_nodes arena)
+            res.order.resize(K);
+            {
+                int cur_node = front.at(0).node;
+                for (int step = K - 1; step >= 0; --step) {
+                    res.order[step] = path_nodes[cur_node].ev;
+                    cur_node = path_nodes[cur_node].parent;
+                }
+            }
+            res.m.mx = front.at(0).mx;
+            res.m.area = front.at(0).area;
+            compute_aux_metrics(res.order, res.m);
+            res.mx = res.m.mx;
+            res.area = res.m.area;
+
+            auto consider_cand = [&](std::vector<int>&& cord) {
+                if (static_cast<int>(cord.size()) != K) return;
+                OrderMetrics cm;
+                eval_order(cord, cm);
+                const bool take = default_obj
+                    ? (cm.mx < res.m.mx || (cm.mx == res.m.mx && cm.area < res.m.area))
+                    : better_metrics(cm, res.m);
+                if (take) {
+                    res.order = std::move(cord);
+                    res.m = cm;
+                    res.mx = cm.mx;
+                    res.area = cm.area;
+                }
+            };
+
+            // Candidate 2: greedy cut-width order (fast fallback / tie-breaker)
+            {
+                Bits D(kw, 0);
+                std::vector<int> gord;
+                gord.reserve(K);
+                for (int step = 0; step < K; ++step) {
+                    int SD = 0;
+                    if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(D, ker);
+                    int best_j = -1, best_l = 0;
+                    for (int j = 0; j < K; ++j) {
+                        if (!available(D, j)) continue;
+                        int lj = 0;
+                        if (step + 1 < K) {
+                            if (use_gc) lj = SD + gc.delta_at(ker, j);
+                            else { Bits D2 = D; flipb(D2, j); lj = cf.L(D2); }
+                        }
+                        if (best_j < 0 || lj < best_l) { best_j = j; best_l = lj; }
+                    }
+                    flipb(D, best_j);
+                    gord.push_back(best_j);
+                }
+                consider_cand(std::move(gord));
+            }
+
+            // Candidate 3: commuting qubit-reuse seeded order (note Open Question 2)
+            if (n <= 128 && ops.size() <= 4000) {
+                std::vector<int> ev_ops(K);
+                for (int e = 0; e < K; ++e) ev_ops[e] = events[e].op;
+                auto rord = qubit_reuse_event_order(n, ops, ev_ops, pred);
+                consider_cand(std::move(rord));
+            }
+
+            // Candidate 4: layer-packing order (disjoint-support commuting layers)
+            if (!default_obj && (opt_m == ReorderOpt::FeedbackDepth || cut_budget >= 0)) {
+                Bits D(kw, 0);
+                std::vector<int> lord;
+                lord.reserve(K);
+                Bits layer_supp(nw, 0);
+                Bits layer_evs(kw, 0);
+                while (static_cast<int>(lord.size()) < K) {
+                    int SD = 0;
+                    if (use_gc && static_cast<int>(lord.size()) + 1 < K)
+                        SD = gc.set_entropy_kernel(D, ker);
+                    int best_j = -1, best_l = 0;
+                    for (int j = 0; j < K; ++j) {
+                        if (!available(D, j)) continue;
+                        bool conflict = false;
+                        for (int w = 0; w < nw && !conflict; ++w)
+                            if (ev_supp[j][w] & layer_supp[w]) conflict = true;
+                        for (int w = 0; w < kw && !conflict; ++w)
+                            if (pred[j][w] & layer_evs[w]) conflict = true;
+                        if (conflict) continue;
+                        int lj = 0;
+                        if (static_cast<int>(lord.size()) + 1 < K) {
+                            if (use_gc) lj = SD + gc.delta_at(ker, j);
+                            else { Bits D2 = D; flipb(D2, j); lj = cf.L(D2); }
+                        }
+                        if (best_j < 0 || lj < best_l) { best_j = j; best_l = lj; }
+                    }
+                    if (best_j < 0) {
+                        layer_supp.assign(nw, 0);
+                        layer_evs.assign(kw, 0);
+                        continue;
+                    }
+                    flipb(D, best_j);
+                    for (int w = 0; w < nw; ++w) layer_supp[w] |= ev_supp[best_j][w];
+                    flipb(layer_evs, best_j);
+                    lord.push_back(best_j);
+                }
+                consider_cand(std::move(lord));
+            }
+
+            // Candidate 5: locality-first greedy order (CX / MaxAge span minimization)
+            if (!default_obj && (opt_m == ReorderOpt::Cx || opt_m == ReorderOpt::MaxAge || cut_budget >= 0)) {
+                Bits D(kw, 0);
+                std::vector<int> loc_ord;
+                loc_ord.reserve(K);
+                Bits prev_supp(nw, 0);
+                Bits open_q(nw, 0);
+                std::vector<int> rem_cnt(n, 0);
+                for (int e = 0; e < K; ++e) {
+                    for (int w = 0; w < nw; ++w) {
+                        uint64_t s = ev_supp[e][w];
+                        while (s) {
+                            const int q = (w << 6) + __builtin_ctzll(s);
+                            s &= s - 1ULL;
+                            if (q < n) ++rem_cnt[q];
+                        }
+                    }
+                }
+                for (int step = 0; step < K; ++step) {
+                    int SD = 0;
+                    if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(D, ker);
+                    int best_j = -1, best_fin = -1, best_ov = -1, best_new = 1e9, best_l = 1e9;
+                    for (int j = 0; j < K; ++j) {
+                        if (!available(D, j)) continue;
+                        int ov = 0, nw_q = 0, fin = 0;
+                        for (int w = 0; w < nw; ++w) {
+                            const uint64_t s = ev_supp[j][w];
+                            ov += popc(s & prev_supp[w]);
+                            nw_q += popc(s & ~open_q[w]);
+                            if (opt_m == ReorderOpt::MaxAge) {
+                                uint64_t tmp = s;
+                                while (tmp) {
+                                    const int q = (w << 6) + __builtin_ctzll(tmp);
+                                    tmp &= tmp - 1ULL;
+                                    if (q < n && rem_cnt[q] == 1) ++fin;
+                                }
+                            }
+                        }
+                        int lj = 0;
+                        if (step + 1 < K) {
+                            if (use_gc) lj = SD + gc.delta_at(ker, j);
+                            else { Bits D2 = D; flipb(D2, j); lj = cf.L(D2); }
+                        }
+                        const bool within = (cut_budget < 0 || lj <= cut_budget);
+                        bool pick = (best_j < 0);
+                        if (!pick) {
+                            const bool best_within = (cut_budget < 0 || best_l <= cut_budget);
+                            if (within != best_within) {
+                                pick = within;
+                            } else if (opt_m == ReorderOpt::MaxAge) {
+                                if (fin != best_fin) pick = fin > best_fin;
+                                else if (ov != best_ov) pick = ov > best_ov;
+                                else if (nw_q != best_new) pick = nw_q < best_new;
+                                else pick = lj < best_l;
+                            } else {
+                                if (ov != best_ov) pick = ov > best_ov;
+                                else if (nw_q != best_new) pick = nw_q < best_new;
+                                else pick = lj < best_l;
+                            }
+                        }
+                        if (pick) {
+                            best_j = j; best_fin = fin; best_ov = ov; best_new = nw_q; best_l = lj;
+                        }
+                    }
+                    flipb(D, best_j);
+                    prev_supp = ev_supp[best_j];
+                    for (int w = 0; w < nw; ++w) {
+                        const uint64_t s = ev_supp[best_j][w];
+                        open_q[w] |= s;
+                        uint64_t tmp = s;
+                        while (tmp) {
+                            const int q = (w << 6) + __builtin_ctzll(tmp);
+                            tmp &= tmp - 1ULL;
+                            if (q < n) --rem_cnt[q];
+                        }
+                    }
+                    loc_ord.push_back(best_j);
+                }
+                consider_cand(std::move(loc_ord));
+            }
+            return res;
+        };
 
         std::vector<int> order = circuit_order;
-        st.cut_before = st.cut_after = mx0;
-        if (best_mx < mx0) {
-            order = std::move(best_order);
-            st.cut_after = best_mx;
-            reordered = true;
+        if (did_joint_completion) {
+            // Try ordering under input-order joint completion AND under local xyz completion,
+            // then re-complete each candidate order with Theorem 3.2's optimal joint basis.
+            const std::vector<SP> outs_j_in = outs;
+            const OrderEval best_j = find_best_order(outs_j_in);
+            st.cut_before = st.cut_after = best_j.mx0;
+            st.area_before = st.area_after = best_j.area0;
+            st.fb_rounds_before = st.fb_rounds_after = best_j.m0.fb_rounds;
+
+            std::vector<SP> best_extra = extra_joint_in;
+            OrderMetrics best_m = best_j.m0;
+
+            auto try_candidate = [&](const std::vector<int>& cand_ord) {
+                std::vector<std::vector<SP>> cand_axes(K);
+                for (int step = 0; step < K; ++step) cand_axes[step] = events[cand_ord[step]].prec;
+                std::vector<SP> cand_extra = joint_complete_for_order(n, outs_orig, cand_axes);
+                std::vector<SP> cand_outs = outs_orig;
+                cand_outs.insert(cand_outs.end(), cand_extra.begin(), cand_extra.end());
+                OrderMetrics cm;
+                eval_order_with_outs(cand_outs, cand_ord, cm);
+                const bool strictly_better = default_obj
+                    ? ((cm.mx < best_m.mx) || (min_area_mode() && cm.mx == best_m.mx && cm.area < best_m.area) ||
+                       (reordered && cm.mx == best_m.mx && cm.area < best_m.area))
+                    : better_metrics(cm, best_m);
+                if (strictly_better) {
+                    order = cand_ord;
+                    best_extra = std::move(cand_extra);
+                    best_m = cm;
+                    st.cut_after = best_m.mx;
+                    st.area_after = best_m.area;
+                    st.fb_rounds_after = best_m.fb_rounds;
+                    reordered = true;
+                }
+            };
+
+            try_candidate(best_j.order);
+            if (!extra_xyz_for_joint.empty()) {
+                std::vector<SP> outs_x = outs_orig;
+                outs_x.insert(outs_x.end(), extra_xyz_for_joint.begin(), extra_xyz_for_joint.end());
+                const OrderEval best_x = find_best_order(outs_x);
+                try_candidate(best_x.order);
+            }
+            if (K <= 160 && n <= 128) {
+                // Direct L_*(D)-scored beam search + greedy order (Paper 1 Appendix B.3).
+                LStarCut lsc;
+                lsc.n = n; lsc.K = K; lsc.nw = nw; lsc.outs = outs_orig;
+                lsc.ev_axes.resize(K);
+                for (int e = 0; e < K; ++e) lsc.ev_axes[e] = events[e].prec;
+
+                struct PathNode { int parent; int ev; };
+                std::vector<PathNode> path_nodes;
+                path_nodes.reserve(static_cast<size_t>(K) * 24);
+                struct Cand {
+                    Bits D;
+                    int node = -1;
+                    int mx = 0, cur = 0;
+                    long area = 0;
+                    int p_lex = 0, ev = -1;
+                    int lex_rank = 0;
+                };
+                auto better_ls = [&](const Cand& a, const Cand& b) {
+                    if (default_obj) {
+                        if (a.mx != b.mx) return a.mx < b.mx;
+                        if (a.cur != b.cur) return a.cur < b.cur;
+                        if (a.area != b.area) return a.area < b.area;
+                        if (a.p_lex != b.p_lex) return a.p_lex < b.p_lex;
+                        return a.ev < b.ev;
+                    }
+                    const int ea = excess_of(a.mx), eb = excess_of(b.mx);
+                    if (ea != eb) return ea < eb;
+                    if (opt_m == ReorderOpt::Area) {
+                        if (a.area != b.area) return a.area < b.area;
+                        if (a.cur != b.cur) return a.cur < b.cur;
+                    } else {
+                        if (a.cur != b.cur) return a.cur < b.cur;
+                        if (a.area != b.area) return a.area < b.area;
+                    }
+                    if (a.mx != b.mx) return a.mx < b.mx;
+                    if (a.p_lex != b.p_lex) return a.p_lex < b.p_lex;
+                    return a.ev < b.ev;
+                };
+                const int B_ls = (K <= 60) ? 20 : 8;
+                const int L0 = lsc.L(empty);
+                std::vector<Cand> front{{empty, -1, L0, L0, L0, 0, -1, 0}};
+                std::vector<int> lex_idx;
+                for (int step = 0; step < K; ++step) {
+                    std::map<Bits, Cand> nxt;
+                    for (const Cand& c : front) {
+                        for (int j = 0; j < K; ++j) {
+                            if (!available(c.D, j)) continue;
+                            Bits D2 = c.D;
+                            flipb(D2, j);
+                            const int cur_l = (step + 1 < K) ? lsc.L(D2) : 0;
+                            const int mx_l = std::max(c.mx, cur_l);
+                            const long area_l = c.area + cur_l;
+                            Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
+                            auto it = nxt.find(d.D);
+                            if (it == nxt.end()) nxt.emplace(d.D, std::move(d));
+                            else if (better_ls(d, it->second)) it->second = std::move(d);
+                        }
+                    }
+                    front.clear();
+                    front.reserve(nxt.size());
+                    for (auto& kv : nxt) front.push_back(std::move(kv.second));
+                    if (static_cast<int>(front.size()) > B_ls) {
+                        std::nth_element(front.begin(), front.begin() + B_ls, front.end(), better_ls);
+                        front.resize(B_ls);
+                    }
+                    std::sort(front.begin(), front.end(), better_ls);
+                    const int nf = static_cast<int>(front.size());
+                    lex_idx.resize(nf);
+                    for (int i = 0; i < nf; ++i) {
+                        const int nid = static_cast<int>(path_nodes.size());
+                        path_nodes.push_back({front[i].node, front[i].ev});
+                        front[i].node = nid;
+                        lex_idx[i] = i;
+                    }
+                    std::sort(lex_idx.begin(), lex_idx.end(), [&](int a, int b) {
+                        if (front[a].p_lex != front[b].p_lex) return front[a].p_lex < front[b].p_lex;
+                        return front[a].ev < front[b].ev;
+                    });
+                    for (int r = 0; r < nf; ++r) front[lex_idx[r]].lex_rank = r;
+                }
+                std::vector<int> ls_ord(K);
+                int cur_node = front.at(0).node;
+                for (int step = K - 1; step >= 0; --step) {
+                    ls_ord[step] = path_nodes[cur_node].ev;
+                    cur_node = path_nodes[cur_node].parent;
+                }
+                try_candidate(ls_ord);
+
+                // Greedy L_*(D) fallback order.
+                Bits D(kw, 0);
+                std::vector<int> gord;
+                gord.reserve(K);
+                for (int step = 0; step < K; ++step) {
+                    int best_j = -1, best_l = 0;
+                    for (int j = 0; j < K; ++j) {
+                        if (!available(D, j)) continue;
+                        int lj = 0;
+                        if (step + 1 < K) {
+                            Bits D2 = D;
+                            flipb(D2, j);
+                            lj = lsc.L(D2);
+                        }
+                        if (best_j < 0 || lj < best_l) { best_j = j; best_l = lj; }
+                    }
+                    flipb(D, best_j);
+                    gord.push_back(best_j);
+                }
+                try_candidate(gord);
+            }
+
+            if (reordered) {
+                outs = outs_orig;
+                outs.insert(outs.end(), best_extra.begin(), best_extra.end());
+                st.n_completed = static_cast<int>(best_extra.size());
+                if (complete_readouts_test_bad() && !measured.empty())
+                    outs.push_back(IX[measured[0]]);
+            }
+        } else {
+            const OrderEval best = find_best_order(outs);
+            st.cut_before = st.cut_after = best.mx0;
+            st.area_before = st.area_after = best.area0;
+            st.fb_rounds_before = st.fb_rounds_after = best.m0.fb_rounds;
+            if (better_metrics(best.m, best.m0)) {
+                order = best.order;
+                st.cut_after = best.m.mx;
+                st.area_after = best.m.area;
+                st.fb_rounds_after = best.m.fb_rounds;
+                reordered = true;
+            }
         }
         if (reorder_test_violate()) {      // test control: move the first f that must follow
             bool done = false;             // some e to just before e (an invalid order)

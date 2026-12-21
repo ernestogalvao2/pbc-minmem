@@ -402,67 +402,92 @@ void pauli_mult_into(int q_count, const uint8_t* v1, const uint8_t* v2,
     dst[nc - 1] = (gsum == 2) ? 1 : 0;
 }
 
-std::vector<int> nullspace(BitMatrix& matrix) {
-    int n_rows = matrix.num_rows();
-    int total_cols = matrix.num_cols();
-    int t_count = (total_cols - 2) / 3;
-    int sel_cols = 2 * t_count;
-    int last = n_rows - 1;
+static bool nullspace_reduce_last(BitMatrix& matrix, int& sel_cols_out) {
+    const int n_rows = matrix.num_rows();
+    const int total_cols = matrix.num_cols();
+    const int t_count = (total_cols - 2) / 3;
+    const int sel_cols = 2 * t_count;
+    sel_cols_out = sel_cols;
+    const int last = n_rows - 1;
 
     // Initialize col_to_row_ cache on first use.
     if (matrix.col_to_row_.empty())
         matrix.col_to_row_.assign(sel_cols, -1);
 
-    // Ensure all previous rows have cached pivots.
-    // (Rows added via is_independent already have them; rows added manually
-    //  in tests or via matrix copy may not.)
-    for (int r = 0; r < last; ++r) {
-        if (matrix.pivot_col_[r] < 0) {
-            int c = matrix.first_set_bit(r, 0, sel_cols);
-            if (c >= 0) {
-                matrix.pivot_col_[r] = c;
-                matrix.col_to_row_[c] = r;
+    // Ensure any newly pushed uncached rows before `last` have cached pivots.
+    if (matrix.cached_rows_ < last) {
+        for (int r = matrix.cached_rows_; r < last; ++r) {
+            if (matrix.pivot_col_[r] < 0) {
+                const int c = matrix.first_set_bit(r, 0, sel_cols);
+                if (c >= 0) {
+                    matrix.pivot_col_[r] = c;
+                    matrix.col_to_row_[c] = r;
+                }
             }
         }
+        matrix.cached_rows_ = last;
     }
 
-    // Row-reduce the last row using cached pivots.
-    // Jump directly to each set bit (avoids scanning all sel_cols columns).
-    // Correctness: pivot rows have 0s before their pivot column (REF invariant),
-    // so XOR-ing with pivot_row[c] can only set bits at columns >= c.
-    // Left-to-right scan therefore handles all newly introduced bits.
-    {
-        int c = 0;
-        while (true) {
-            c = matrix.first_set_bit(last, c, sel_cols);
-            if (c < 0) break;
-            int r = matrix.col_to_row_[c];
+    // Row-reduce the last row using cached pivots (word-by-word scan, zero-branch jump).
+    const int nw = matrix.n_words_;
+    uint64_t* __restrict__ last_row = matrix.row_ptr(last);
+    const int* __restrict__ c2r = matrix.col_to_row_.data();
+    const int full_sel = sel_cols >> 6;
+    const int rem_sel = sel_cols & 63;
+    const uint64_t tail_mask = rem_sel ? ((uint64_t(1) << rem_sel) - 1) : ~uint64_t(0);
+    const int sel_words = (sel_cols + 63) >> 6;
+
+    int first_free = -1;
+    for (int w = 0; w < sel_words; ++w) {
+        const uint64_t wmask = (w == full_sel && rem_sel) ? tail_mask : ~uint64_t(0);
+        uint64_t cur = last_row[w] & wmask;
+        while (cur) {
+            const int bit = __builtin_ctzll(cur);
+            const int c = (w << 6) + bit;
+            const int r = c2r[c];
             if (r >= 0) {
-                matrix.xor_row(last, r);
-                // bit c is now 0; next first_set_bit from c finds the next set bit
+                const uint64_t* __restrict__ pr = matrix.row_ptr(r);
+                for (int k = w; k < nw; ++k) last_row[k] ^= pr[k];
+                cur = last_row[w] & wmask;
+                // Mask off already-passed free bits in word w (bits < bit).
+                if (bit > 0) cur &= ~((uint64_t(1) << bit) - 1);
             } else {
-                ++c;  // free column, advance past it
+                if (first_free < 0) first_free = c;
+                cur &= cur - 1;
             }
         }
     }
 
-    // Check if the last row is zero in the first sel_cols columns
-    if (matrix.is_zero_prefix(last, sel_cols)) {
-        // Dependent: extract the kernel from tracking columns
-        std::vector<int> kernel = matrix.extract(last, sel_cols + 1, n_rows);
+    if (first_free < 0) {
+        return true;  // Dependent: all bits in [0, sel_cols) are zero
+    }
+    // Independent: first_free is guaranteed to be the smallest set bit in [0, sel_cols).
+    matrix.pivot_col_[last] = first_free;
+    matrix.col_to_row_[first_free] = last;
+    matrix.cached_rows_ = n_rows;
+    return false;
+}
+
+std::vector<int> nullspace(BitMatrix& matrix) {
+    const int n_rows = matrix.num_rows();
+    int sel_cols = 0;
+    if (nullspace_reduce_last(matrix, sel_cols)) {
+        std::vector<int> kernel = matrix.extract(n_rows - 1, sel_cols + 1, n_rows);
         matrix.pop_back();
         return kernel;
-    } else {
-        // Independent: find the new pivot column and update cache.
-        int flagged = matrix.first_set_bit(last, 0, sel_cols);
-        assert(flagged >= 0);
-        matrix.pivot_col_[last] = flagged;
-        matrix.col_to_row_[flagged] = last;
-        // No back-substitution: REF (not RREF) suffices for kernel extraction.
-        // Future rows reduce left-to-right; since pivot rows have 0s before
-        // their pivot, XOR can only introduce bits at higher columns → correct.
-        return {};  // empty → independent
     }
+    return {};
+}
+
+bool nullspace_into(BitMatrix& matrix, std::vector<int>& out_indices) {
+    const int n_rows = matrix.num_rows();
+    int sel_cols = 0;
+    if (nullspace_reduce_last(matrix, sel_cols)) {
+        matrix.extract_set_bits(n_rows - 1, sel_cols + 1, n_rows - 1, out_indices);
+        matrix.pop_back();
+        return true;
+    }
+    return false;
 }
 
 std::pair<std::vector<PauliOperator>, std::vector<int>> initialize_lists(

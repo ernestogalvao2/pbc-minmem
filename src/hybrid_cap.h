@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "hw_profile.h"
 #include "pbc_compiler.h"
 
 #include <cstdint>
@@ -112,10 +113,16 @@ public:
     // anticommutation of gate blocks i and j (precedence: an order must keep i before j if i < j)
     bool anti(int i, int j) const { return anti_[i].get(j); }
     bool valid_order(const std::vector<int>& order) const;
+    // [Session 4] Structural getters for hardware-aware virtualization cost.
+    std::vector<int> block_support_qubits(int j) const;
+    int block_weight(int j) const;
+    int block_anticomm_degree(int j) const { return anti_[j].popcount(); }
 
-    // Single-axis fast path: S_b(A_k) for k = 0..|order| (bit i = type of V[i]).
+    // Single-axis fast paths: S_b(A_k) for k = 0..|order| (bit i = type of V[i]).
     std::vector<std::vector<int>> profiles(const std::vector<int>& V, const std::vector<int>& order,
                                            const std::vector<uint32_t>& patterns, int ctrl = 0) const;
+    std::vector<std::vector<int>> profiles64(const std::vector<int>& V, const std::vector<int>& order,
+                                             const std::vector<uint64_t>& patterns, int ctrl = 0) const;
     // General multi-block path (Block-Level Lemma V): each pattern is a vector of type indices
     // pat[i] in [0, n_types(V[i])) for i = 0..|V|-1.
     // If mid_out != nullptr, also fills (*mid_out)[pi][k] = S_mid(A_k, E_{order[k]}) for k=0..|order|-1
@@ -165,12 +172,34 @@ Worst worst(const CapModel& M, const std::vector<int>& V, const std::vector<int>
             bool lower_physical = true);
 std::vector<int> rest(const std::vector<int>& order, const std::vector<int>& V);
 
+// [Session 4] Hardware-aware virtualization cost functional J(V):
+//   w_reg * max(0, reg - cap) + w_var * log(l1^2) + w_cx * cx_hat + w_age * age_hat + w_fb * D_fb
+struct HwVirtCost {
+    const hw::DeviceProfile* profile = nullptr;
+    double w_reg = 100.0;
+    double w_var = 1.0;
+    double w_cx  = 0.0;
+    double w_age = 0.0;
+    double w_fb  = 0.0;
+    double w_sens = 0.0;                  // [Session 5] weight for feedback blast-radius sensitivity
+    std::vector<double> gate_sensitivity; // [Session 5] per-block sensitivity score
+    bool enabled() const {
+        return profile != nullptr || w_cx > 0.0 || w_age > 0.0 || w_fb > 0.0 ||
+               (w_sens > 0.0 && !gate_sensitivity.empty());
+    }
+};
+
 struct Selection { std::vector<int> V; int reg = 0; bool exact = true; };
 // greedy: add the gadget minimising (worst register, worst area) over ALL patterns, until the
 // worst register <= cap (or max_v gadgets).  When angle_aware = true (heterogeneous rz angles),
 // prefers minimum log(l1^2) per unit register/area reduction.
 Selection select_robust(const CapModel& M, const std::vector<int>& order, int cap, int max_v,
-                        bool angle_aware = false, bool lower_physical = true);
+                        bool angle_aware = false, bool lower_physical = true,
+                        const HwVirtCost* hw_cost = nullptr);
+// [Session 4] Beam-guided robust selector scaling past max_v = 16 (uses sound bound_profile past EXACT_BUDGET).
+Selection select_robust_beam(const CapModel& M, const std::vector<int>& order, int cap, int max_v,
+                             int beam_w = 4, bool angle_aware = false, bool lower_physical = true,
+                             const HwVirtCost* hw_cost = nullptr);
 // control only (tests): greedy on the all-type-0 pattern, NOT robust
 Selection select_identity(const CapModel& M, const std::vector<int>& order, int cap,
                           bool lower_physical = true);
@@ -203,7 +232,8 @@ struct AdaptiveTree {
 // angle_aware = true: branch-weighted cost using exact l1, f0, f1 for heterogeneous rz angles.
 AdaptiveTree select_adaptive(const CapModel& M, const std::vector<int>& order, int cap,
                              int max_depth, int max_leaves = 4096, bool excess_key = false,
-                             bool angle_aware = false, bool lower_physical = true);
+                             bool angle_aware = false, bool lower_physical = true,
+                             const HwVirtCost* hw_cost = nullptr);
 
 // Prune a static robust virtual set V into an adaptive decision tree by stopping each branch
 // as soon as its pattern register <= cap. Guarantees leaves <= 2^|V| and max_depth <= |V|.
@@ -250,9 +280,16 @@ struct CapOptions {
     int num_threads = 1;
     int greedy_order = -1;
     int rus_cap = 20;
+    // Unread-qubit completion for --cap: 3 = joint (Paper 1 Thm 3.2, default, achieves
+    // floor((t+1)/3)+1 on the base circuit), 1 = legacy Z completion on unread qubits.
+    int complete_readouts = 3;
     int max_v = 16;              // max depth / static gadgets (2^v samples x 3^v kinds)
     int max_leaves = 4096;       // safety cap on adaptive tree leaves
     int beam_width = 30;
+    int robust_beam_width = 4;   // [Session 4] beam width for select_robust_beam
+    HwVirtCost hw_cost;          // [Session 4] hardware-aware virtualization cost functional
+    int over_cap_budget = 0;     // [Session 4] max extra virtualized gates when reg_base <= cap
+    double over_cap_max_l1 = 2.5;// [Session 4] max L1 norm multiplier for over-cap virtualization
     // [review 2026-12-05, P1.5] true: every shot through the string pipeline, as before that
     // change (default: the tableau pipeline on a pattern built once per sample circuit; same
     // samples).  Kept for the comparison in test_hybrid_cap.
@@ -261,6 +298,7 @@ struct CapOptions {
     bool ctrl_flip_z_sign = false;   // wrong quasi-probability weight
     bool ctrl_identity_select = false;   // non-robust selection
     bool ctrl_reject_leaves = false; // control K1: reject deep/odd leaves -> biased estimate
+    LiveBackend* backend = nullptr;  // borrowed for this single-worker call only
 };
 
 struct CapResult {
@@ -268,6 +306,7 @@ struct CapResult {
     int64_t nr_samples = 0;      // [review 2026-12-05, bug 6: was int]
     double l1_norm = 1;          // static: prod_{j in V} l1_j; adaptive: rms weight sqrt(E[W^2])
     double total_time_s = 0;
+    double plan_time_s = 0;      // offline planning + sample-circuit compilation before shots
     int t_in = 0, t_opt = 0, n_deleted = 0, n_blocks_reduced = 0, t_red = 0;   // magic blocks: input, after opt, deleted, partially reduced, left
     int n_rot_in = 0, n_rot_red = 0;                     // continuous-angle rz(theta) gates: input, after reduction
     int n_cs_in = 0, n_cs_red = 0;                       // CS/CS† gates: input, after reduction
@@ -289,9 +328,49 @@ struct CapResult {
     int live_max = 0;            // largest live register across all executed shots (and probes)
     int n_over_cap = 0;          // executed shots (or probe shots if N == 0) exceeding the cap
     int magic_min = 0, magic_max = 0;   // magic qubits per compiled sample (after its pass)
+    int over_cap_virtualized = 0;// [Session 4] extra gates virtualized while reg_base <= cap
+    double hw_cost_before = 0.0; // [Session 4] J(empty) before virtualization
+    double hw_cost_after = 0.0;  // [Session 4] J(V) after virtualization
     std::vector<double> xi;      // per-sample values (sign * weight * (-1)^bit)
 };
 
 CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, const CapOptions& opt);
+
+// [Session 4] Multi-observable batch Task 2 (QWC grouping + shared sample compilation & shot pool).
+struct PauliObservable {
+    double coeff = 1.0;
+    std::string label;           // original text representation
+    std::vector<std::pair<int, char>> terms; // sorted (qubit, 'X'|'Y'|'Z')
+};
+
+struct BatchObservableResult {
+    std::string label;
+    double coeff = 1.0;
+    double estimate = 0.0;
+    double stderr_est = 0.0;
+    int group_idx = 0;
+    int64_t shots = 0;
+};
+
+struct BatchCapResult {
+    std::vector<BatchObservableResult> observables;
+    double weighted_sum = 0.0;
+    double weighted_stderr = 0.0;
+    int n_groups = 0;
+    int n_compiled = 0;
+    int64_t total_shots = 0;
+    int live_max = 0;
+    int n_over_cap = 0;
+    double max_l1_norm = 1.0;
+    double total_time_s = 0.0;
+};
+
+std::vector<PauliObservable> parse_observables_text(const std::string& text, int n_qubits);
+std::vector<PauliObservable> load_observables_file(const std::string& path, int n_qubits);
+int eval_clifford_zmask_qasm(int n, const std::vector<std::string>& lines,
+                             const std::vector<int>& z_qubits);
+BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& circuit,
+                                const std::vector<PauliObservable>& observables,
+                                const CapOptions& opt);
 
 }  // namespace cap

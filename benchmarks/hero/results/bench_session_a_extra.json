@@ -1,0 +1,106 @@
+{
+  "direct_mps_100q_ms": 182.39,
+  "direct_mps_eagle127_d5_1sh": "timeout_60s",
+  "direct_extstab_100q_mib": 46116860184273880,
+  "syc_K16_nd50_s2024": {
+    "t_emitted": 114,
+    "native_2q": 217,
+    "w_peak": 14,
+    "aer_extstab_mib": 69135504,
+    "exact_100k_8T_s": 24.97,
+    "hist": {
+      "0": 49653,
+      "1": 50347
+    }
+  },
+  "syc_K18_nd50_s2021": {
+    "t_emitted": 200,
+    "native_2q": 319,
+    "w_peak": 17,
+    "exact_20k_8T_s": 74.41,
+    "hist": {
+      "0": 10000,
+      "1": 10000
+    }
+  },
+  "multicore_clean": [
+    {
+      "circuit": "Ising-1D (100q, W=4)",
+      "shots": 10000,
+      "threads": {
+        "1": {
+          "wall_ms": 5737.0,
+          "compile_ms": 509.2,
+          "shots_ms": 5210.0
+        },
+        "2": {
+          "wall_ms": 4340.1,
+          "compile_ms": 419.0,
+          "shots_ms": 3899.5
+        },
+        "4": {
+          "wall_ms": 3258.4,
+          "compile_ms": 521.9,
+          "shots_ms": 2708.9
+        },
+        "8": {
+          "wall_ms": 2527.9,
+          "compile_ms": 595.1,
+          "shots_ms": 1899.2
+        }
+      }
+    },
+    {
+      "circuit": "Eagle O17 (59q, W=12)",
+      "shots": 10000,
+      "threads": {
+        "1": {
+          "wall_ms": 6497.3,
+          "compile_ms": 989.8,
+          "shots_ms": 5500.1
+        },
+        "2": {
+          "wall_ms": 4869.9,
+          "compile_ms": 698.3,
+          "shots_ms": 4166.2
+        },
+        "4": {
+          "wall_ms": 3548.0,
+          "compile_ms": 837.2,
+          "shots_ms": 2704.5
+        },
+        "8": {
+          "wall_ms": 2758.3,
+          "compile_ms": 999.0,
+          "shots_ms": 1751.6
+        }
+      }
+    },
+    {
+      "circuit": "Sycamore K18/nd40 (53q, W=15)",
+      "shots": 10000,
+      "threads": {
+        "1": {
+          "wall_ms": 7934.0,
+          "compile_ms": 435.4,
+          "shots_ms": 7491.5
+        },
+        "2": {
+          "wall_ms": 5564.2,
+          "compile_ms": 244.0,
+          "shots_ms": 5315.1
+        },
+        "4": {
+          "wall_ms": 4220.1,
+          "compile_ms": 320.8,
+          "shots_ms": 3893.3
+        },
+        "8": {
+          "wall_ms": 3025.5,
+          "compile_ms": 397.4,
+          "shots_ms": 2620.0
+        }
+      }
+    }
+  ]
+}

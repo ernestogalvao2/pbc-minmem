@@ -16,6 +16,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <numeric>
 #include <sstream>
@@ -57,37 +58,41 @@ int64_t hoeffding_samples(double l1_squared, double precision, double confidence
     return static_cast<int64_t>(raw);
 }
 
-// [bug 7] See pbc_compiler.h.
-void run_in_blocks(int total, int num_threads, const std::function<void(int)>& item) {
+// [bug 7 / Session 6] Dynamic atomic chunk work-stealing across workers.
+// Eliminates straggler imbalance on heterogeneous P/E cores (Apple Silicon,
+// Intel hybrid) and variable-cost RUS / Task 2 adaptive shots on HPC nodes.
+void run_in_blocks_indexed(int total, int num_threads, const std::function<void(int, int)>& item) {
     const int nthreads = std::max(1, std::min(num_threads, total));
     if (nthreads <= 1) {
-        for (int i = 0; i < total; ++i) item(i);
+        for (int i = 0; i < total; ++i) item(0, i);
         return;
     }
     std::exception_ptr first_err;
     std::mutex err_mtx;
     std::atomic<bool> stop{false};
+    std::atomic<int> next_idx{0};
+    const int chunk = std::max(1, std::min(32, total / (nthreads * 8)));
     std::vector<std::thread> threads;
     threads.reserve(nthreads);
     auto join_all = [&]() { for (auto& th : threads) if (th.joinable()) th.join(); };
 
-    const int per_thread = total / nthreads;
-    const int remainder = total % nthreads;
-    int start = 0;
     try {
         for (int t = 0; t < nthreads; ++t) {
-            const int end = start + per_thread + (t < remainder ? 1 : 0);
-            threads.emplace_back([&, start, end]() {
+            threads.emplace_back([&, t]() {
                 try {
-                    for (int i = start; i < end && !stop.load(std::memory_order_relaxed); ++i)
-                        item(i);
+                    while (!stop.load(std::memory_order_relaxed)) {
+                        const int start = next_idx.fetch_add(chunk, std::memory_order_relaxed);
+                        if (start >= total) break;
+                        const int end = std::min(total, start + chunk);
+                        for (int i = start; i < end && !stop.load(std::memory_order_relaxed); ++i)
+                            item(t, i);
+                    }
                 } catch (...) {
                     std::lock_guard<std::mutex> lk(err_mtx);
                     if (!first_err) first_err = std::current_exception();
                     stop.store(true, std::memory_order_relaxed);
                 }
             });
-            start = end;
         }
     } catch (...) {                       // a thread could not be started
         stop.store(true, std::memory_order_relaxed);
@@ -96,6 +101,10 @@ void run_in_blocks(int total, int num_threads, const std::function<void(int)>& i
     }
     join_all();
     if (first_err) std::rethrow_exception(first_err);
+}
+
+void run_in_blocks(int total, int num_threads, const std::function<void(int)>& item) {
+    run_in_blocks_indexed(total, num_threads, [&](int /*tid*/, int i) { item(i); });
 }
 
 // Sum of Y-indicator entries on magic qubits (for tie-breaking in greedy).
@@ -855,9 +864,11 @@ void LiveCount::on_quantum_measurement(int q_count, int t_count, const PauliOper
         block_size.assign(t_count, 1);         // T-only path (no blocks yet): one each
         for (int j = 0; j < t_count; ++j) block_of[j] = j;
         active.assign(t_count, 0);
+        synced_blocks = 0;
     }
-    // [P2.1] Sync any blocks appended dynamically (compact RUS rung pool).
-    for (const auto& b : blocks) {
+    // [P2.1] Incrementally sync any newly added dynamic RUS blocks.
+    for (size_t bi = synced_blocks; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
         if (b.first < t_count && block_size[b.first] != b.size) {
             for (int u = 0; u < b.size; ++u) {
                 block_of.at(b.first + u) = b.first;
@@ -865,10 +876,44 @@ void LiveCount::on_quantum_measurement(int q_count, int t_count, const PauliOper
             }
         }
     }
+    synced_blocks = blocks.size();
     for (int j = 0; j < t_count; ++j) {
         if (!(bv[q_count + j] || bv[n + q_count + j])) continue;
         const int b = block_of[j];
         if (!active[b]) { active[b] = 1; activated += block_size[j]; }
+    }
+    peak = std::max(peak, activated - n_meas);
+    ++n_meas;
+}
+
+void LiveCount::on_quantum_measurement_packed(int t_count, const uint64_t* mx, const uint64_t* mz,
+                                              const std::vector<MagicBlock>& blocks) {
+    if (block_of.empty()) {
+        block_of.resize(t_count);
+        block_size.assign(t_count, 1);
+        for (int j = 0; j < t_count; ++j) block_of[j] = j;
+        active.assign(t_count, 0);
+        synced_blocks = 0;
+    }
+    for (size_t bi = synced_blocks; bi < blocks.size(); ++bi) {
+        const auto& b = blocks[bi];
+        if (b.first < t_count && block_size[b.first] != b.size) {
+            for (int u = 0; u < b.size; ++u) {
+                block_of.at(b.first + u) = b.first;
+                block_size.at(b.first + u) = b.size;
+            }
+        }
+    }
+    synced_blocks = blocks.size();
+    const int wm = (t_count + 63) / 64;
+    for (int w = 0; w < wm; ++w) {
+        uint64_t sup = mx[w] | mz[w];
+        while (sup) {
+            const int j = (w << 6) + __builtin_ctzll(sup);
+            sup &= sup - 1;
+            const int b = block_of[j];
+            if (!active[b]) { active[b] = 1; activated += block_size[j]; }
+        }
     }
     peak = std::max(peak, activated - n_meas);
     ++n_meas;
@@ -1008,35 +1053,591 @@ SkeletonCounts dephased_skeleton_counts(const std::vector<std::string>& msi_line
 // Dense register cap: 2^26 amplitudes = 1 GB (peak ~1.5 GB while a qubit is added or
 // removed).  By the rank bound the register needs at most q_count + 2 qubits.
 static const int COMPRESSED_MAX_LIVE = 26;
+static const int LIVE_BACKEND_MAX_LIVE = 63;
 
-namespace {
-// i^phase X^x Z^z over slots (X before Z on each slot; Hermitian Y = i X Z).
-struct SlotPauli {
-    std::vector<uint8_t> x, z;
-    int phase = 0;
-};
-
-// P -> g P g^dagger.
-void conjugate(SlotPauli& p, const CompressedMagicState::Gate& g) {
-    switch (g.op) {
-        case 'h':                                   // X <-> Z, XZ -> ZX = -XZ
-            p.phase += 2 * (p.x[g.a] & p.z[g.a]);
-            std::swap(p.x[g.a], p.z[g.a]);
-            break;
-        case 's':                                   // X -> iXZ, Z -> Z
-            p.phase += p.x[g.a];
-            p.z[g.a] ^= p.x[g.a];
-            break;
-        case 'c':                                   // X_a -> X_a X_b, Z_b -> Z_a Z_b
-            p.x[g.b] ^= p.x[g.a];
-            p.z[g.a] ^= p.z[g.b];
-            break;
-        default:
-            throw std::logic_error("compressed statevector: bad frame gate");
+const char* pivot_policy_name(PivotPolicy p) {
+    switch (p) {
+        case PivotPolicy::Newest:    return "newest";
+        case PivotPolicy::Oldest:    return "oldest";
+        case PivotPolicy::Deadline:  return "deadline";
+        case PivotPolicy::Weighted:  return "weighted";
+        case PivotPolicy::Lookahead: return "lookahead";
+        case PivotPolicy::HwAware:   return "hw-aware";
     }
-    p.phase &= 3;
+    return "newest";
 }
-}  // namespace
+
+PivotPolicy parse_pivot_policy(const std::string& s) {
+    if (s == "newest" || s == "lifo") return PivotPolicy::Newest;
+    if (s == "oldest" || s == "fifo") return PivotPolicy::Oldest;
+    if (s == "deadline") return PivotPolicy::Deadline;
+    if (s == "weighted") return PivotPolicy::Weighted;
+    if (s == "lookahead") return PivotPolicy::Lookahead;
+    if (s == "hw-aware" || s == "hw") return PivotPolicy::HwAware;
+    throw std::invalid_argument(
+        "--pivot-policy must be newest, oldest, deadline, weighted, lookahead, or hw-aware");
+}
+
+PivotPolicy& pivot_policy_default() {
+    static PivotPolicy p = PivotPolicy::Newest;
+    return p;
+}
+
+int& pivot_max_age_default() {
+    static int k = 0;
+    return k;
+}
+
+double& pivot_age_weight_default() {
+    static double w = 1.0;
+    return w;
+}
+
+int& pivot_horizon_default() {
+    static int h = 2;
+    return h;
+}
+
+static void compute_post_h_hs_gens(const CompressedMagicState& st,
+                                   uint64_t x_mask, uint64_t y_mask,
+                                   std::vector<uint64_t>& out_lx,
+                                   std::vector<uint64_t>& out_lz) {
+    const size_t ag = st.active_gens.size();
+    out_lx.resize(ag);
+    out_lz.resize(ag);
+    const uint64_t inv_ym = ~y_mask;
+    const uint64_t inv_xm = ~x_mask;
+    for (size_t i = 0; i < ag; ++i) {
+        const int g = st.active_gens[i];
+        uint64_t lx = st.live_x[g];
+        uint64_t lz = st.live_z[g];
+        if (y_mask) {
+            const uint64_t yx = lx & y_mask;
+            const uint64_t yz = lz & y_mask;
+            lx = (lx & inv_ym) | (yx ^ yz);
+            lz = (lz & inv_ym) | yx;
+        }
+        if (x_mask) {
+            const uint64_t hx = lx & x_mask;
+            const uint64_t hz = lz & x_mask;
+            lx = (lx & inv_xm) | hz;
+            lz = (lz & inv_xm) | hx;
+        }
+        out_lx[i] = lx;
+        out_lz[i] = lz;
+    }
+}
+
+static double eval_pivot_frame_weight(int k,
+                                      const std::vector<uint64_t>& post_lx,
+                                      const std::vector<uint64_t>& post_lz,
+                                      uint64_t live_sup,
+                                      int horizon) {
+    const uint64_t k_mask = uint64_t(1) << k;
+    const uint64_t other_mask = live_sup & ~k_mask;
+    const uint64_t inv_k = ~k_mask;
+    double total_wt = 0.0;
+    double active_cnt = 0.0;
+    int deg[64] = {};
+    const size_t ag = post_lx.size();
+    for (size_t i = 0; i < ag; ++i) {
+        uint64_t lx = post_lx[i];
+        uint64_t lz = post_lz[i];
+        if (other_mask && (lz & k_mask)) lz ^= other_mask;
+        lx &= inv_k;
+        lz &= inv_k;
+        const uint64_t sup = lx | lz;
+        if (sup) {
+            total_wt += static_cast<double>(__builtin_popcountll(sup));
+            active_cnt += 1.0;
+            if (horizon >= 2) {
+                uint64_t tmp = sup;
+                while (tmp) {
+                    const int b = __builtin_ctzll(tmp);
+                    tmp &= tmp - 1;
+                    ++deg[b];
+                }
+            }
+        }
+    }
+    if (horizon <= 1) return total_wt;
+    double pair_load = 0.0;
+    for (int b = 0; b < 64; ++b) {
+        if (deg[b] > 1) {
+            const double d = static_cast<double>(deg[b]);
+            pair_load += (horizon >= 3) ? (d * (d - 1.0) * 0.5) : d;
+        }
+    }
+    return total_wt + 0.5 * active_cnt + (horizon >= 3 ? 0.05 : 0.15) * pair_load;
+}
+
+static int select_pivot_slot(const CompressedMagicState& st,
+                             uint64_t live_sup,
+                             uint64_t x_mask,
+                             uint64_t y_mask) {
+    if (st.pivot_policy == PivotPolicy::Newest)
+        return 63 - __builtin_clzll(live_sup);
+    if (st.pivot_policy == PivotPolicy::Oldest)
+        return __builtin_ctzll(live_sup);
+    if ((live_sup & (live_sup - 1ULL)) == 0)
+        return __builtin_ctzll(live_sup);
+
+    auto age_of = [&](int k) -> int {
+        if (k >= 0 && k < static_cast<int>(st.slot_birth.size()))
+            return st.n_meas - st.slot_birth[static_cast<size_t>(k)];
+        return 1;
+    };
+
+    if (st.pivot_policy == PivotPolicy::Deadline) {
+        const int max_age = st.pivot_max_age;
+        if (max_age > 0) {
+            int best_k = -1;
+            int best_age = -1;
+            uint64_t m = live_sup;
+            while (m) {
+                const int k = __builtin_ctzll(m);
+                m &= m - 1ULL;
+                const int a = age_of(k);
+                if (a >= max_age && a > best_age) {
+                    best_age = a;
+                    best_k = k;
+                }
+            }
+            if (best_k >= 0) return best_k;
+        }
+        return 63 - __builtin_clzll(live_sup);
+    }
+
+    if (st.pivot_policy == PivotPolicy::HwAware && st.backend != nullptr) {
+        int ages[64] = {};
+        const int lim = std::min(st.n_live, 64);
+        for (int s = 0; s < lim; ++s) ages[s] = age_of(s);
+        const int pk = st.backend->choose_pivot(live_sup, ages, st.n_live);
+        if (pk >= 0 && pk < 64 && ((live_sup >> pk) & 1ULL)) return pk;
+    }
+
+    // Weighted, Lookahead, or HwAware fallback
+    std::vector<uint64_t> post_lx, post_lz;
+    compute_post_h_hs_gens(st, x_mask, y_mask, post_lx, post_lz);
+    const int horizon = (st.pivot_policy == PivotPolicy::Lookahead)
+        ? std::max(1, std::min(3, st.pivot_horizon))
+        : 1;
+    const double lambda = (st.pivot_policy == PivotPolicy::Weighted ||
+                           st.pivot_policy == PivotPolicy::HwAware)
+        ? st.pivot_age_weight
+        : 0.0;
+
+    int best_k = __builtin_ctzll(live_sup);
+    double best_score = 1e300;
+    uint64_t m = live_sup;
+    while (m) {
+        const int k = __builtin_ctzll(m);
+        m &= m - 1ULL;
+        const double w = eval_pivot_frame_weight(k, post_lx, post_lz, live_sup, horizon);
+        const double score = w - lambda * static_cast<double>(age_of(k));
+        if (score < best_score - 1e-12) {
+            best_score = score;
+            best_k = k;
+        }
+    }
+    return best_k;
+}
+
+// Stack-allocated magic block resource amplitudes (zero heap allocation).
+static inline size_t prepare_magic_block_small(const MagicBlock& blk,
+                                               Statevector::Complex out[8]) {
+    constexpr double S2 = 0.7071067811865475;
+    constexpr double S8 = 0.3535533905932738;  // 1 / sqrt(8)
+    switch (blk.kind) {
+        case GadgetKind::T:
+            out[0] = {S2, 0.0};
+            out[1] = {0.5, 0.5};
+            return 2;
+        case GadgetKind::Tdg:
+            out[0] = {S2, 0.0};
+            out[1] = {0.5, -0.5};
+            return 2;
+        case GadgetKind::CS:
+            out[0] = {0.5, 0.0};
+            out[1] = {0.5, 0.0};
+            out[2] = {0.5, 0.0};
+            out[3] = {0.0, 0.5};
+            return 4;
+        case GadgetKind::CSdg:
+            out[0] = {0.5, 0.0};
+            out[1] = {0.5, 0.0};
+            out[2] = {0.5, 0.0};
+            out[3] = {0.0, -0.5};
+            return 4;
+        case GadgetKind::CCZ:
+            for (int i = 0; i < 7; ++i) out[i] = {S8, 0.0};
+            out[7] = {-S8, 0.0};
+            return 8;
+        case GadgetKind::Rot:
+            out[0] = {S2, 0.0};
+            out[1] = {S2 * std::cos(blk.angle), S2 * std::sin(blk.angle)};
+            return 2;
+    }
+    throw std::logic_error("prepare_magic_block_small: unknown GadgetKind");
+}
+
+QuComputingResult qu_computing_compressed_packed(int /*q_count*/, int t_count,
+                                                 const uint64_t* mx, const uint64_t* mz,
+                                                 uint8_t sign,
+                                                 CompressedMagicState& st,
+                                                 const std::vector<MagicBlock>& blocks,
+                                                 std::mt19937& rng) {
+    const int wm = (t_count + 63) / 64;
+    if (static_cast<int>(st.slot.size()) != t_count) {
+        st.slot.assign(t_count, -1);
+        st.block_of.assign(t_count, -1);
+        st.synced_blocks = 0;
+        st.rem_stride = std::max(1, wm);
+        st.rem_val.assign(st.rem_stride, 0);
+    }
+    // [P2.1] Incrementally sync any newly added dynamic RUS blocks into st.block_of.
+    for (size_t b = st.synced_blocks; b < blocks.size(); ++b) {
+        for (int u = 0; u < blocks[b].size; ++u)
+            st.block_of.at(blocks[b].first + u) = static_cast<int>(b);
+    }
+    st.synced_blocks = blocks.size();
+    if (!st.backend && st.amps.empty()) { st.amps.assign(1, {1.0, 0.0}); st.n_live = 0; }
+
+    // 1. Activate the blocks this Pauli touches: tensor factor in its resource state,
+    //    new slots on the highest bits.  [C5, 2026-12-02] The cap is checked for all
+    //    new blocks together, before anything is allocated (as in PBC_cpp_opt).
+    int last_new_bi = -1;
+    {
+        int n_new = 0;
+        st.counted.assign(blocks.size(), 0);
+        for (int w = 0; w < wm; ++w) {
+            uint64_t sup = mx[w] | mz[w];
+            while (sup) {
+                const int j = (w << 6) + __builtin_ctzll(sup);
+                sup &= sup - 1;
+                if (st.slot[j] >= 0) continue;
+                const int bi = st.block_of[j];
+                if (bi < 0)
+                    throw std::logic_error("qu_computing_compressed: magic qubit outside every block");
+                if (!st.counted[bi]) {
+                    st.counted[bi] = 1;
+                    n_new += blocks[bi].size;
+                    last_new_bi = bi;
+                }
+            }
+        }
+        if (st.backend) {
+            if (st.n_live + n_new > st.backend_limit || st.n_live + n_new > LIVE_BACKEND_MAX_LIVE)
+                throw std::runtime_error("live backend: requested register exceeds configured capacity");
+        } else if (st.n_live + n_new > COMPRESSED_MAX_LIVE) {
+            throw std::runtime_error("statevector mode (compressed): more than " +
+                                     std::to_string(COMPRESSED_MAX_LIVE) +
+                                     " live magic qubits in one shot (use --dummy)");
+        }
+    }
+    bool has_deferred = false;
+    int deferred_live = -1;
+    Statevector::Complex def_amps[8];
+    const bool allow_defer = (!st.backend && st.pivot_policy == PivotPolicy::Newest &&
+                              last_new_bi >= 0 && blocks[last_new_bi].size == 1);
+    const bool track_age = (st.pivot_policy == PivotPolicy::Deadline ||
+                            st.pivot_policy == PivotPolicy::Weighted ||
+                            st.pivot_policy == PivotPolicy::HwAware);
+    for (int w = 0; w < wm; ++w) {
+        uint64_t sup = mx[w] | mz[w];
+        while (sup) {
+            const int j = (w << 6) + __builtin_ctzll(sup);
+            sup &= sup - 1;
+            if (st.slot[j] >= 0) continue;
+            const int bi = st.block_of[j];
+            if (bi < 0)
+                throw std::logic_error("qu_computing_compressed: magic qubit outside every block");
+            const MagicBlock& blk = blocks[bi];
+            if (st.backend) {
+                st.backend->prepare({blk.kind, st.n_live, blk.size, blk.angle});
+            } else if (allow_defer && bi == last_new_bi) {
+                prepare_magic_block_small(blk, def_amps);
+                has_deferred = true;
+                deferred_live = st.n_live;
+            } else {
+                Statevector::Complex blk_amps[8];
+                const size_t bdim = prepare_magic_block_small(blk, blk_amps);
+                const size_t old_dim = st.amps.size();
+                st.scratch_amps.resize(old_dim * bdim);
+                sv_tensor_magic_block(st.amps.data(), old_dim, blk_amps, bdim,
+                                      st.scratch_amps.data(), st.sv_threads);
+                st.amps.swap(st.scratch_amps);
+            }
+            const size_t old_rem_sz = st.rem_x.size();
+            st.rem_x.resize(old_rem_sz + static_cast<size_t>(2 * blk.size) * st.rem_stride, 0);
+            st.rem_z.resize(old_rem_sz + static_cast<size_t>(2 * blk.size) * st.rem_stride, 0);
+            for (int u = 0; u < blk.size; ++u) {
+                const int s = st.n_slots++;
+                st.slot[blk.first + u] = s;
+                st.pos.push_back(st.n_live + u);
+                if (track_age) st.slot_birth.push_back(st.n_meas);
+                const int g0 = 2 * s;
+                const uint64_t bit_u = uint64_t(1) << (st.n_live + u);
+                // g0 = U X_s U^dagger = X_{live+u}; g0+1 = U Z_s U^dagger = Z_{live+u}
+                st.live_x.push_back(bit_u);
+                st.live_z.push_back(0);
+                st.gen_ph.push_back(0);
+                st.gen_rem_words.push_back(0);
+                st.active_gens.push_back(g0);
+
+                st.live_x.push_back(0);
+                st.live_z.push_back(bit_u);
+                st.gen_ph.push_back(0);
+                st.gen_rem_words.push_back(0);
+                st.active_gens.push_back(g0 + 1);
+            }
+            st.n_live += blk.size;
+        }
+    }
+    st.max_live = std::max(st.max_live, st.n_live);
+
+    // 2. Evaluate U P U^dagger directly by multiplying the O(weight) frame generators
+    //    for the magic qubits in supp(P).  In X-before-Z convention:
+    //    (i^a X^x1 Z^z1)(i^b X^x2 Z^z2) = i^{a + b + 2*popc(z1 & x2)} X^{x1^x2} Z^{z1^z2}.
+    const int rw = (st.n_removed + 63) >> 6;
+    st.acc_rx.assign(rw, 0);
+    st.acc_rz.assign(rw, 0);
+    uint64_t* __restrict__ arx = st.acc_rx.data();
+    uint64_t* __restrict__ arz = st.acc_rz.data();
+    const int rstride = st.rem_stride;
+    uint64_t acc_lx = 0, acc_lz = 0;
+    int sp_phase = 0;
+
+    auto mul_gen = [&](int g) {
+        int dot = __builtin_popcountll(acc_lz & st.live_x[g]);
+        acc_lx ^= st.live_x[g];
+        acc_lz ^= st.live_z[g];
+        const int grw = st.gen_rem_words[g];
+        if (grw > 0) {
+            const size_t base = static_cast<size_t>(g) * rstride;
+            const uint64_t* __restrict__ gx = st.rem_x.data() + base;
+            const uint64_t* __restrict__ gz = st.rem_z.data() + base;
+            for (int w = 0; w < grw; ++w) {
+                dot += __builtin_popcountll(arz[w] & gx[w]);
+                arx[w] ^= gx[w];
+                arz[w] ^= gz[w];
+            }
+        }
+        sp_phase = (sp_phase + st.gen_ph[g] + 2 * dot) & 3;
+    };
+
+    for (int w = 0; w < wm; ++w) {
+        uint64_t sup = mx[w] | mz[w];
+        while (sup) {
+            const int bit = __builtin_ctzll(sup);
+            sup &= sup - 1;
+            const int j = (w << 6) + bit;
+            const uint64_t x = (mx[w] >> bit) & 1;
+            const uint64_t z = (mz[w] >> bit) & 1;
+            const int s = st.slot[j];
+            if (x) mul_gen(2 * s);
+            if (z) mul_gen(2 * s + 1);
+            if (x & z) sp_phase = (sp_phase + 1) & 3;   // Y_s = i X_s Z_s
+        }
+    }
+
+    // 3. Removed slots carry a known Z value; any remaining X there means anti-commutation.
+    int val_par = 0;
+    for (int w = 0; w < rw; ++w) {
+        if (arx[w])
+            throw std::logic_error("qu_computing_compressed: Pauli anti-commutes with an "
+                                   "earlier quantum measurement");
+        val_par += __builtin_popcountll(arz[w] & st.rem_val[w]);
+    }
+    sp_phase = (sp_phase + 2 * val_par) & 3;
+
+    // 4. Reduce the live part to i^phase Z_pivot, update active frame generators in one
+    //    bit-parallel pass, fuse CX + prob0 + shrink on the statevector, and remove pivot.
+    const uint64_t live_sup = acc_lx | acc_lz;
+
+    std::uniform_real_distribution<double> dist(0.0, 1.0);
+    // Eager's sv.reset of its auxiliary qubit draws one number before every quantum
+    // measurement after the first (t > 1); reproduced so that the outcomes coincide.
+    if (st.eager_rng && st.n_meas > 0 && t_count > 1) (void)dist(rng);
+    ++st.n_meas;
+    auto materialize_deferred = [&]() {
+        if (!has_deferred) return;
+        const size_t old_dim = st.amps.size();
+        st.scratch_amps.resize(old_dim * 2);
+        sv_tensor_magic_block(st.amps.data(), old_dim, def_amps, 2,
+                              st.scratch_amps.data(), st.sv_threads);
+        st.amps.swap(st.scratch_amps);
+        has_deferred = false;
+    };
+
+    int raw;
+    if (live_sup == 0) {
+        materialize_deferred();
+        // +-identity on the live register: the outcome is already fixed.
+        if (sp_phase & 1)
+            throw std::logic_error("qu_computing_compressed: non-Hermitian Pauli");
+        const double p0 = (sp_phase == 0) ? 1.0 : 0.0;
+        raw = (dist(rng) < p0) ? 0 : 1;            // same RNG use as the other modes
+    } else {
+        const uint64_t y_mask = acc_lx & acc_lz;
+        const uint64_t x_mask = acc_lx & ~acc_lz;
+        // Each Y qubit adds +1 to sp_phase under S then H (Y -> -X -> -Z).
+        sp_phase = (sp_phase + __builtin_popcountll(y_mask)) & 3;
+        if (sp_phase & 1)
+            throw std::logic_error("qu_computing_compressed: non-Hermitian Pauli");
+
+        // Choose pivot qubit in live_sup according to st.pivot_policy.
+        const int k = select_pivot_slot(st, live_sup, x_mask, y_mask);
+        const uint64_t k_mask = uint64_t(1) << k;
+        const uint64_t other_mask = live_sup & ~k_mask;
+
+        uint64_t bit;
+        if (st.backend) {
+            const int b = st.backend->measure_release(
+                {st.n_live, k, x_mask, y_mask, other_mask, dist(rng), sp_phase == 2,
+                 st.next_gates_feedback, st.next_causal_depth});
+            if (b != 0 && b != 1)
+                throw std::runtime_error("live backend: expected a binary measurement");
+            bit = static_cast<uint64_t>(b);
+            raw = b ^ (sp_phase == 2);
+        } else if (has_deferred && k == deferred_live) {
+            // Deferred top-qubit fusion: never allocate 2^W amplitudes when the
+            // newly activated single-qubit magic block is immediately the pivot.
+            constexpr double INV_S2 = 0.7071067811865475;
+            Statevector::Complex ta0 = def_amps[0];
+            Statevector::Complex ta1 = def_amps[1];
+            if ((y_mask >> k) & 1ULL) {
+                const Statevector::Complex b(-ta1.imag(), ta1.real());
+                const Statevector::Complex n0 = (ta0 + b) * INV_S2;
+                const Statevector::Complex n1 = (ta0 - b) * INV_S2;
+                ta0 = n0; ta1 = n1;
+            } else if ((x_mask >> k) & 1ULL) {
+                const Statevector::Complex n0 = (ta0 + ta1) * INV_S2;
+                const Statevector::Complex n1 = (ta0 - ta1) * INV_S2;
+                ta0 = n0; ta1 = n1;
+            }
+            const uint64_t x_lo = x_mask & ~k_mask;
+            const uint64_t y_lo = y_mask & ~k_mask;
+            const size_t d_old = st.amps.size();
+            const double na0 = std::norm(ta0);
+            const double na1 = std::norm(ta1);
+
+            double pk0;
+            if (std::abs(na0 - na1) < 1e-15) {
+                sv_apply_h_hs_masks(st.amps.data(), d_old, x_lo, y_lo, st.sv_threads);
+                pk0 = 0.5;
+            } else if (other_mask == 0) {
+                sv_apply_h_hs_masks(st.amps.data(), d_old, x_lo, y_lo, st.sv_threads);
+                pk0 = na0;
+            } else if (((x_lo | y_lo) & ~uint64_t(1023)) == 0) {
+                const double e0 = sv_apply_low_h_hs_and_parity0(
+                    st.amps.data(), d_old, x_lo, y_lo, other_mask, st.sv_threads);
+                pk0 = na0 * e0 + na1 * (1.0 - e0);
+            } else {
+                sv_apply_h_hs_masks(st.amps.data(), d_old, x_lo, y_lo, st.sv_threads);
+                const double e0 = sv_parity0_prob(st.amps.data(), d_old, other_mask, st.sv_threads);
+                pk0 = na0 * e0 + na1 * (1.0 - e0);
+            }
+
+            const double p0 = (sp_phase == 0) ? pk0 : 1.0 - pk0;
+            raw = (dist(rng) < p0) ? 0 : 1;
+            bit = static_cast<uint64_t>(raw ^ (sp_phase == 2 ? 1 : 0));
+            const double prob = (raw == 0) ? p0 : 1.0 - p0;
+            const double inv = 1.0 / std::sqrt(prob);
+
+            const Statevector::Complex c0 = (bit == 0 ? ta0 : ta1) * inv;
+            const Statevector::Complex c1 = (bit == 0 ? ta1 : ta0) * inv;
+            sv_apply_parity_diag_inplace(st.amps.data(), d_old, other_mask, c0, c1, st.sv_threads);
+            has_deferred = false;
+        } else {
+            materialize_deferred();
+            const size_t d = st.amps.size();
+            const size_t half = d >> 1;
+            sv_apply_h_hs_masks(st.amps.data(), d, x_mask, y_mask, st.sv_threads);
+            const double pk0 = sv_fused_prob0(st.amps.data(), d, k, other_mask, st.sv_threads);
+
+            const double p0 = (sp_phase == 0) ? pk0 : 1.0 - pk0;   // P(Pauli = +1)
+            raw = (dist(rng) < p0) ? 0 : 1;
+            bit = static_cast<uint64_t>(raw ^ (sp_phase == 2 ? 1 : 0));
+            const double prob = (raw == 0) ? p0 : 1.0 - p0;
+            const double inv = 1.0 / std::sqrt(prob);
+
+            st.scratch_amps.resize(half);
+            sv_fused_shrink(st.amps.data(), d, k, other_mask, bit, inv,
+                            st.scratch_amps.data(), st.sv_threads);
+            st.amps.swap(st.scratch_amps);
+        }
+
+        // Update all active frame generators with (hs on y_mask, h on x_mask, cx on other_mask->k),
+        // freeze bit k into removed slot rm, compact live bits > k down by 1, and retire dead gens.
+        const int rm = st.n_removed;
+        const int rm_w = rm >> 6;
+        const uint64_t rm_bit = uint64_t(1) << (rm & 63);
+        const uint64_t low_m = (uint64_t(1) << k) - 1ULL;
+        const uint64_t inv_ym = ~y_mask;
+        const uint64_t inv_xm = ~x_mask;
+        uint64_t* __restrict__ lx_arr = st.live_x.data();
+        uint64_t* __restrict__ lz_arr = st.live_z.data();
+        uint8_t*  __restrict__ ph_arr = st.gen_ph.data();
+        int*      __restrict__ grw_arr = st.gen_rem_words.data();
+
+        size_t ai = 0;
+        while (ai < st.active_gens.size()) {
+            const int g = st.active_gens[ai];
+            uint64_t lx = lx_arr[g];
+            uint64_t lz = lz_arr[g];
+            int ph = ph_arr[g];
+            if (y_mask) {
+                const uint64_t yx = lx & y_mask;
+                const uint64_t yz = lz & y_mask;
+                ph += __builtin_popcountll(yx) + 2 * __builtin_popcountll(yx & ~yz);
+                lx = (lx & inv_ym) | (yx ^ yz);
+                lz = (lz & inv_ym) | yx;
+            }
+            if (x_mask) {
+                const uint64_t hx = lx & x_mask;
+                const uint64_t hz = lz & x_mask;
+                ph += 2 * __builtin_popcountll(hx & hz);
+                lx = (lx & inv_xm) | hz;
+                lz = (lz & inv_xm) | hx;
+            }
+            if (other_mask) {
+                const uint64_t px_par = static_cast<uint64_t>(__builtin_parityll(lx & other_mask));
+                lx ^= (px_par << k);
+                if (lz & k_mask) lz ^= other_mask;
+            }
+            const uint64_t xk = (lx >> k) & 1ULL;
+            const uint64_t zk = (lz >> k) & 1ULL;
+            if (xk | zk) {
+                const size_t base = static_cast<size_t>(g) * rstride + rm_w;
+                if (xk) st.rem_x[base] |= rm_bit;
+                if (zk) st.rem_z[base] |= rm_bit;
+                if (rm_w + 1 > grw_arr[g]) grw_arr[g] = rm_w + 1;
+            }
+            lx = (lx & low_m) | ((lx >> 1) & ~low_m);
+            lz = (lz & low_m) | ((lz >> 1) & ~low_m);
+            lx_arr[g] = lx;
+            lz_arr[g] = lz;
+            ph_arr[g] = static_cast<uint8_t>(ph & 3);
+            if ((lx | lz) == 0) {
+                st.active_gens[ai] = st.active_gens.back();
+                st.active_gens.pop_back();
+                continue;
+            }
+            ++ai;
+        }
+        if (bit) st.rem_val[rm_w] |= rm_bit;
+        if (track_age && k >= 0 && k < static_cast<int>(st.slot_birth.size())) {
+            st.slot_birth.erase(st.slot_birth.begin() + k);
+        }
+        ++st.n_removed;
+        --st.n_live;
+    }
+
+    int outcome = raw;
+    if (sign == 1) outcome ^= 1;
+    return {outcome, 0};
+}
 
 QuComputingResult qu_computing_compressed(int q_count, int t_count,
                                           const PauliOperator& current_Pauli,
@@ -1044,155 +1645,12 @@ QuComputingResult qu_computing_compressed(int q_count, int t_count,
                                           const std::vector<MagicBlock>& blocks,
                                           std::mt19937& rng) {
     const int n = q_count + t_count;
-    const auto& bv = current_Pauli.bin_vec;
-    if (static_cast<int>(st.slot.size()) != t_count) {
-        st.slot.assign(t_count, -1);
-        st.block_of.assign(t_count, -1);
-    }
-    // [P2.1] Sync any newly added dynamic RUS blocks into st.block_of.
-    for (int b = static_cast<int>(blocks.size()) - 1; b >= 0; --b) {
-        if (st.block_of.at(blocks[b].first) == b) break;
-        for (int u = 0; u < blocks[b].size; ++u)
-            st.block_of.at(blocks[b].first + u) = b;
-    }
-    if (st.amps.empty()) { st.amps.assign(1, {1.0, 0.0}); st.n_live = 0; }
-
-    // 1. Activate the blocks this Pauli touches: tensor factor in its resource state,
-    //    new slots on the highest bits.  [C5, 2026-12-02] The cap is checked for all
-    //    new blocks together, before anything is allocated (as in PBC_cpp_opt).
-    {
-        int n_new = 0;
-        std::vector<char> counted(blocks.size(), 0);
-        for (int j = 0; j < t_count; ++j) {
-            if (!(bv[q_count + j] || bv[n + q_count + j]) || st.slot[j] >= 0) continue;
-            const int bi = st.block_of[j];
-            if (bi < 0)
-                throw std::logic_error("qu_computing_compressed: magic qubit outside every block");
-            if (!counted[bi]) { counted[bi] = 1; n_new += blocks[bi].size; }
-        }
-        if (st.n_live + n_new > COMPRESSED_MAX_LIVE)
-            throw std::runtime_error("statevector mode (compressed): more than " +
-                                     std::to_string(COMPRESSED_MAX_LIVE) +
-                                     " live magic qubits in one shot (use --dummy)");
-    }
-    for (int j = 0; j < t_count; ++j) {
-        bool touched = bv[q_count + j] || bv[n + q_count + j];
-        if (!touched || st.slot[j] >= 0) continue;
-        const int bi = st.block_of[j];
-        if (bi < 0)
-            throw std::logic_error("qu_computing_compressed: magic qubit outside every block");
-        const MagicBlock& blk = blocks[bi];
-        Statevector bs(blk.size);
-        MagicBlock local = blk;
-        local.first = 0;
-        prepare_magic_block(bs, local);
-        const size_t old_dim = st.amps.size();
-        std::vector<Statevector::Complex> next(old_dim * bs.amps.size());
-        for (size_t b = 0; b < bs.amps.size(); ++b)
-            for (size_t i = 0; i < old_dim; ++i)
-                next[i + b * old_dim] = st.amps[i] * bs.amps[b];
-        st.amps = std::move(next);
-        for (int u = 0; u < blk.size; ++u) {
-            st.slot[blk.first + u] = static_cast<int>(st.pos.size());
-            st.pos.push_back(st.n_live + u);
-            st.value.push_back(-1);
-        }
-        st.n_live += blk.size;
-    }
-    st.max_live = std::max(st.max_live, st.n_live);
-
-    // 2. The unsigned magic part of the Pauli, in slots, moved through the frame.
-    const int ns = static_cast<int>(st.pos.size());
-    SlotPauli sp;
-    sp.x.assign(ns, 0);
-    sp.z.assign(ns, 0);
-    for (int j = 0; j < t_count; ++j) {
-        const uint8_t x = bv[q_count + j], z = bv[n + q_count + j];
-        if (!x && !z) continue;
-        const int s = st.slot[j];
-        sp.x[s] = x;
-        sp.z[s] = z;
-        sp.phase += x & z;                          // Y = i X Z
-    }
-    sp.phase &= 3;
-    for (const auto& g : st.frame) conjugate(sp, g);
-
-    // 3. Removed slots carry a known Z value; an X there would mean that this Pauli
-    //    anti-commutes with an earlier quantum measurement.
-    for (int s = 0; s < ns; ++s) {
-        if (st.pos[s] >= 0) continue;
-        if (sp.x[s])
-            throw std::logic_error("qu_computing_compressed: Pauli anti-commutes with an "
-                                   "earlier quantum measurement");
-        if (sp.z[s]) {
-            sp.phase += 2 * st.value[s];
-            sp.z[s] = 0;
-        }
-    }
-    sp.phase &= 3;
-
-    // 4. Reduce the live part to i^phase Z_pivot with h, s, cx (applied to the state,
-    //    the Pauli and the frame), then measure and remove the pivot.
-    std::vector<int> support;
-    for (int s = 0; s < ns; ++s)
-        if (st.pos[s] >= 0 && (sp.x[s] || sp.z[s])) support.push_back(s);
-
-    std::uniform_real_distribution<double> dist(0.0, 1.0);
-    // Eager's sv.reset of its auxiliary qubit draws one number before every quantum
-    // measurement after the first (t > 1); reproduced so that the outcomes coincide.
-    if (st.eager_rng && st.n_meas > 0 && t_count > 1) (void)dist(rng);
-    ++st.n_meas;
-    int raw;
-    if (support.empty()) {
-        // +-identity on the live register: the outcome is already fixed.
-        if (sp.phase & 1)
-            throw std::logic_error("qu_computing_compressed: non-Hermitian Pauli");
-        const double p0 = (sp.phase == 0) ? 1.0 : 0.0;
-        raw = (dist(rng) < p0) ? 0 : 1;            // same RNG use as the other modes
-    } else {
-        Statevector sv(std::move(st.amps));
-        auto apply = [&](char op, int a, int b) {
-            const CompressedMagicState::Gate g{op, a, b};
-            conjugate(sp, g);
-            st.frame.push_back(g);
-            if (op == 'h') sv.h(st.pos[a]);
-            else if (op == 's') sv.s(st.pos[a]);
-            else sv.cx(st.pos[a], st.pos[b]);
-        };
-        for (int s : support) {
-            if (sp.x[s] && sp.z[s]) apply('s', s, -1);   // Y -> -X
-            if (sp.x[s]) apply('h', s, -1);              // X -> Z
-        }
-        const int pivot = support.back();
-        for (int s : support)
-            if (s != pivot) apply('c', s, pivot);        // Z_s Z_p -> Z_p
-        if (sp.phase & 1)
-            throw std::logic_error("qu_computing_compressed: non-Hermitian Pauli");
-
-        const int k = st.pos[pivot];
-        const double pk0 = sv.prob0(k);
-        const double p0 = (sp.phase == 0) ? pk0 : 1.0 - pk0;   // P(Pauli = +1)
-        raw = (dist(rng) < p0) ? 0 : 1;
-        const int bit = raw ^ (sp.phase == 2 ? 1 : 0);
-        const double prob = (raw == 0) ? p0 : 1.0 - p0;
-
-        const size_t half = sv.amps.size() / 2;
-        const size_t low = (size_t(1) << k) - 1;
-        const double inv = 1.0 / std::sqrt(prob);
-        std::vector<Statevector::Complex> out(half);
-        for (size_t i = 0; i < half; ++i)
-            out[i] = sv.amps[((i & ~low) << 1) | (size_t(bit) << k) | (i & low)] * inv;
-        st.amps = std::move(out);
-        st.pos[pivot] = -1;
-        st.value[pivot] = static_cast<int8_t>(bit);
-        for (int s = 0; s < ns; ++s)
-            if (st.pos[s] > k) --st.pos[s];
-        --st.n_live;
-    }
-
-    int outcome = raw;
-    if (bv.back() == 1) outcome ^= 1;
-    return {outcome, 0};
+    const int wm = (t_count + 63) / 64;
+    std::vector<uint64_t> mx(wm, 0), mz(wm, 0);
+    pack_magic_from_binvec(current_Pauli.bin_vec.data(), q_count, t_count, n,
+                           mx.data(), mz.data(), wm);
+    return qu_computing_compressed_packed(q_count, t_count, mx.data(), mz.data(),
+                                          current_Pauli.bin_vec.back(), st, blocks, rng);
 }
 
 // [#2] One quantum measurement on the statevector in the requested representation.
@@ -1658,9 +2116,16 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
     const int wm = (t_count + 63) / 64;
 
     // [P3.1, 2026-12-05] Keep packed 64-bit magic-Pauli cache synced with pipc_Paulis.
-    const int n_pipc_magic = static_cast<int>(state.pipc_Paulis.size()) - q_count;
-    if (state.packed_wm != wm || static_cast<int>(state.packed_pipc_sign.size()) != n_pipc_magic) {
-        sync_packed_pipc(state);
+    int n_pipc_magic = 0;
+    if (state.lazy_pipc) {
+        state.packed_wm = wm;
+        state.packed_full_w = state.tab.n_words();
+        n_pipc_magic = static_cast<int>(state.packed_pipc_sign.size());
+    } else {
+        n_pipc_magic = static_cast<int>(state.pipc_Paulis.size()) - q_count;
+        if (state.packed_wm != wm || static_cast<int>(state.packed_pipc_sign.size()) != n_pipc_magic) {
+            sync_packed_pipc(state);
+        }
     }
     if (static_cast<int>(state.scratch_mx.size()) < wm) {
         state.scratch_mx.resize(wm);
@@ -1669,22 +2134,86 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
 
     int outcome = 0;
 
-    // 1. Fast packed commutation check against Z_0..Z_{q-1} and packed pipc_Paulis[q..].
+    // [Session 2] Ensure structural causal feedback-depth arrays are sized.
+    if (static_cast<int>(state.q_fb_depth.size()) < n) state.q_fb_depth.resize(n, 0);
+    if (static_cast<int>(state.pipc_fb_depth.size()) < q_count) state.pipc_fb_depth.resize(q_count, 0);
+    int d_in = state.q_fb_depth[meas.qubit_idx];
+    for (int b : meas.cond) {
+        if (b >= 0 && b < static_cast<int>(state.cbit_fb_depth.size()))
+            d_in = std::max(d_in, state.cbit_fb_depth[b]);
+    }
+    int m_depth = meas.gates_feedback ? d_in : 0;
+
+    // 1. Fast sparse packed commutation check against Z_0..Z_{q-1} and packed pipc_Paulis[q..].
     int index_ac = state.tab.first_stab_x_bit(row_idx, q_count);
     uint8_t cur_sign = 0;
+    bool trivial = false;
     if (index_ac == -1) {
         state.tab.extract_magic_packed(row_idx, q_count, t_count,
                                        state.scratch_mx.data(), state.scratch_mz.data(), cur_sign);
         const uint64_t* mx = state.scratch_mx.data();
         const uint64_t* mz = state.scratch_mz.data();
-        for (int k = 0; k < n_pipc_magic; ++k) {
-            const uint64_t* px = &state.packed_pipc_x[static_cast<size_t>(k) * wm];
-            const uint64_t* pz = &state.packed_pipc_z[static_cast<size_t>(k) * wm];
-            uint64_t acc = 0;
-            for (int w = 0; w < wm; ++w) acc ^= (mx[w] & pz[w]) ^ (mz[w] & px[w]);
-            if (__builtin_popcountll(acc) & 1) {
-                index_ac = q_count + k;
-                break;
+        // Collect only non-zero magic words (typically 1-2 words even when t=500, wm=8).
+        int nz_idx[8];
+        int nnz = 0;
+        for (int w = 0; w < wm; ++w) {
+            if (mx[w] | mz[w]) {
+                if (nnz < 8) nz_idx[nnz] = w;
+                ++nnz;
+            }
+        }
+        if (nnz == 0) {
+            trivial = true;
+        } else if (n_pipc_magic > 0) {
+            const uint64_t* px_base = state.packed_pipc_x.data();
+            const uint64_t* pz_base = state.packed_pipc_z.data();
+            if (nnz == 1) {
+                const int w0 = nz_idx[0];
+                const uint64_t x0 = mx[w0], z0 = mz[w0];
+                const uint64_t* pxp = px_base + w0;
+                const uint64_t* pzp = pz_base + w0;
+                for (int k = 0; k < n_pipc_magic; ++k, pxp += wm, pzp += wm) {
+                    if (__builtin_popcountll((x0 & *pzp) ^ (z0 & *pxp)) & 1) {
+                        index_ac = q_count + k;
+                        break;
+                    }
+                }
+            } else if (nnz == 2) {
+                const int w0 = nz_idx[0], w1 = nz_idx[1];
+                const uint64_t x0 = mx[w0], z0 = mz[w0], x1 = mx[w1], z1 = mz[w1];
+                for (int k = 0; k < n_pipc_magic; ++k) {
+                    const size_t base = static_cast<size_t>(k) * wm;
+                    const uint64_t acc = ((x0 & pz_base[base + w0]) ^ (z0 & px_base[base + w0])) ^
+                                         ((x1 & pz_base[base + w1]) ^ (z1 & px_base[base + w1]));
+                    if (__builtin_popcountll(acc) & 1) {
+                        index_ac = q_count + k;
+                        break;
+                    }
+                }
+            } else if (nnz <= 8) {
+                for (int k = 0; k < n_pipc_magic; ++k) {
+                    const size_t base = static_cast<size_t>(k) * wm;
+                    uint64_t acc = 0;
+                    for (int i = 0; i < nnz; ++i) {
+                        const int w = nz_idx[i];
+                        acc ^= (mx[w] & pz_base[base + w]) ^ (mz[w] & px_base[base + w]);
+                    }
+                    if (__builtin_popcountll(acc) & 1) {
+                        index_ac = q_count + k;
+                        break;
+                    }
+                }
+            } else {
+                for (int k = 0; k < n_pipc_magic; ++k) {
+                    const uint64_t* px = px_base + static_cast<size_t>(k) * wm;
+                    const uint64_t* pz = pz_base + static_cast<size_t>(k) * wm;
+                    uint64_t acc = 0;
+                    for (int w = 0; w < wm; ++w) acc ^= (mx[w] & pz[w]) ^ (mz[w] & px[w]);
+                    if (__builtin_popcountll(acc) & 1) {
+                        index_ac = q_count + k;
+                        break;
+                    }
+                }
             }
         }
     }
@@ -1707,10 +2236,24 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
 
         const int sP = state.pipc_outcomes[index_ac];
         const int sQ = outcome;
+        if (sP != 0 || sQ != 0) {
+            const int d_ac = (index_ac < static_cast<int>(state.pipc_fb_depth.size()))
+                ? state.pipc_fb_depth[index_ac] : 0;
+            d_in = std::max(d_in, d_ac);
+            state.q_fb_depth[meas.qubit_idx] = std::max(state.q_fb_depth[meas.qubit_idx], d_ac);
+            m_depth = meas.gates_feedback ? d_in : 0;
+        }
 
         // Apply V-gate correction directly in packed words using row_idx as Q!
         if (index_ac < q_count) {
             state.tab.backward_v_with_row(index_ac, nullptr, row_idx, sP, sQ);
+        } else if (state.lazy_pipc) {
+            const int k = index_ac - q_count;
+            const int fw = state.packed_full_w;
+            state.tab.backward_v_with_packed_row(
+                &state.packed_pipc_full_x[static_cast<size_t>(k) * fw],
+                &state.packed_pipc_full_z[static_cast<size_t>(k) * fw],
+                state.packed_pipc_sign[k], row_idx, sP, sQ);
         } else {
             state.tab.backward_v_with_row(-1, &state.pipc_Paulis[index_ac], row_idx, sP, sQ);
         }
@@ -1719,11 +2262,7 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
         ++state.n_ac_steps;                                  // [P5]
 
     } else {
-        // Commutes with all PIPC Paulis.  Check triviality in packed magic words.
-        bool trivial = true;
-        for (int w = 0; w < wm; ++w) {
-            if (state.scratch_mx[w] | state.scratch_mz[w]) { trivial = false; break; }
-        }
+        // Commutes with all PIPC Paulis.  (`trivial` already computed above.)
         if (trivial) {
             outcome = static_cast<int>(cur_sign);
             if (state.record_all_paulis) {
@@ -1738,9 +2277,9 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
 
             const int total_cols = 3 * t_count + 2;
             const int sel_cols = 2 * t_count;
-            std::vector<int> kernel;
+            bool dependent = false;
             if (n_pipc_magic == 0) {
-                if (state.matrix.total_cols_ == 0) state.matrix = BitMatrix(total_cols);
+                if (state.matrix.total_cols_ != total_cols) state.matrix.reset(total_cols);
                 const int r = state.matrix.push_row();
                 state.matrix.set_magic_packed(r, state.scratch_mx.data(), state.scratch_mz.data(),
                                               t_count, cur_sign);
@@ -1751,37 +2290,80 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
                 state.matrix.set_magic_packed(r, state.scratch_mx.data(), state.scratch_mz.data(),
                                               t_count, cur_sign);
                 state.matrix.set(r, sel_cols + 1 + position, 1);
-                kernel = nullspace(state.matrix);
+                dependent = nullspace_into(state.matrix, state.kernel_scratch);
             }
 
-            if (!kernel.empty()) {
+            if (dependent) {
                 // Dependent: compute product sign directly in packed magic words!
-                std::vector<uint64_t> prod_x(wm, 0), prod_z(wm, 0);
+                state.prod_x.assign(wm, 0);
+                state.prod_z.assign(wm, 0);
+                uint64_t* px_acc = state.prod_x.data();
+                uint64_t* pz_acc = state.prod_z.data();
                 uint8_t prod_s = 0;
                 outcome = 0;
-                const int nr_rows = static_cast<int>(kernel.size());
-                for (int i = 0; i < nr_rows - 1; ++i) {
-                    if (kernel[i] == 1) {
-                        outcome = (outcome + state.pipc_outcomes[i + q_count]) & 1;
-                        const uint64_t* px = &state.packed_pipc_x[static_cast<size_t>(i) * wm];
-                        const uint64_t* pz = &state.packed_pipc_z[static_cast<size_t>(i) * wm];
-                        int gs = packed_g_sum(prod_x.data(), prod_z.data(), px, pz, wm);
-                        gs = ((gs + 2 * prod_s + 2 * state.packed_pipc_sign[i]) % 4 + 4) % 4;
-                        for (int w = 0; w < wm; ++w) {
-                            prod_x[w] ^= px[w];
-                            prod_z[w] ^= pz[w];
-                        }
-                        prod_s = (gs == 2) ? 1 : 0;
+                int d_dep = d_in;
+                for (int i : state.kernel_scratch) {
+                    outcome = (outcome + state.pipc_outcomes[i + q_count]) & 1;
+                    if (i + q_count < static_cast<int>(state.pipc_fb_depth.size()))
+                        d_dep = std::max(d_dep, state.pipc_fb_depth[i + q_count]);
+                    const uint64_t* px = &state.packed_pipc_x[static_cast<size_t>(i) * wm];
+                    const uint64_t* pz = &state.packed_pipc_z[static_cast<size_t>(i) * wm];
+                    int gs = packed_g_sum(px_acc, pz_acc, px, pz, wm);
+                    gs = ((gs + 2 * prod_s + 2 * state.packed_pipc_sign[i]) % 4 + 4) % 4;
+                    for (int w = 0; w < wm; ++w) {
+                        px_acc[w] ^= px[w];
+                        pz_acc[w] ^= pz[w];
                     }
+                    prod_s = (gs == 2) ? 1 : 0;
                 }
                 outcome = (outcome + prod_s + cur_sign) & 1;
+                m_depth = meas.gates_feedback ? d_dep : 0;
                 if (state.record_all_paulis) {
                     state.all_Paulis.push_back(state.tab.extract_z_pauli(meas.qubit_idx));
                 }
                 if (state.ac_stats) state.ac_stats->record(AcStats::Cls::Dependent, meas.num_if_lines > 0);
                 ++state.n_dd_steps;                          // [P5]
+            } else if (state.lazy_pipc) {
+                // Independent (fast packed path: zero PauliOperator byte-vector allocations).
+                state.live.on_quantum_measurement_packed(t_count, state.scratch_mx.data(),
+                                                         state.scratch_mz.data(),
+                                                         state.magic_blocks);
+                if (state.dummy) {
+                    std::uniform_int_distribution<int> coin(0, 1);
+                    outcome = coin(state.rng);
+                } else {
+                    if (!state.first_qm)
+                        state.state_vector.clear();
+                    if (state.magic_blocks.empty())
+                        state.magic_blocks = blocks_from_tdg(t_count, state.tdg_indices);
+                    state.comp.eager_rng = !state.rus_mode;
+                    state.comp.next_gates_feedback = meas.gates_feedback;
+                    const int q_depth = meas.gates_feedback ? (d_in + 1) : 0;
+                    state.comp.next_causal_depth = q_depth;
+                    outcome = qu_computing_compressed_packed(
+                        q_count, t_count, state.scratch_mx.data(), state.scratch_mz.data(),
+                        cur_sign, state.comp, state.magic_blocks, state.rng).outcome;
+                }
+                m_depth = meas.gates_feedback ? (d_in + 1) : 0;
+                state.first_qm = true;
+                state.pipc_outcomes.push_back(outcome);
+                state.pipc_fb_depth.push_back(m_depth);
+                const int fw = state.packed_full_w;
+                const size_t old_sz = state.packed_pipc_full_x.size();
+                state.packed_pipc_full_x.resize(old_sz + static_cast<size_t>(fw));
+                state.packed_pipc_full_z.resize(old_sz + static_cast<size_t>(fw));
+                uint8_t row_sg = 0;
+                state.tab.extract_row_packed(row_idx, &state.packed_pipc_full_x[old_sz],
+                                             &state.packed_pipc_full_z[old_sz], row_sg);
+                state.packed_pipc_x.insert(state.packed_pipc_x.end(),
+                                           state.scratch_mx.begin(), state.scratch_mx.begin() + wm);
+                state.packed_pipc_z.insert(state.packed_pipc_z.end(),
+                                           state.scratch_mz.begin(), state.scratch_mz.begin() + wm);
+                state.packed_pipc_sign.push_back(cur_sign);
+
+                if (state.ac_stats) state.ac_stats->record(AcStats::Cls::Independent, meas.num_if_lines > 0);
             } else {
-                // Independent: needs quantum measurement.
+                // Independent: needs quantum measurement (full PauliOperator path).
                 PauliOperator current_Pauli = state.tab.extract_z_pauli(meas.qubit_idx);
                 if (state.greedy_order >= 0) {
                     current_Pauli = greedy(q_count, t_count,
@@ -1794,7 +2376,7 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
                     cur_sign = current_Pauli.bin_vec.back();
                     // Re-insert post-greedy Pauli into matrix_backup.
                     if (n_pipc_magic == 0) {
-                        if (matrix_backup.total_cols_ == 0) matrix_backup = BitMatrix(total_cols);
+                        if (matrix_backup.total_cols_ != total_cols) matrix_backup.reset(total_cols);
                         const int r = matrix_backup.push_row();
                         matrix_backup.set_magic_packed(r, state.scratch_mx.data(),
                                                        state.scratch_mz.data(), t_count, cur_sign);
@@ -1805,7 +2387,7 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
                         matrix_backup.set_magic_packed(r, state.scratch_mx.data(),
                                                        state.scratch_mz.data(), t_count, cur_sign);
                         matrix_backup.set(r, sel_cols + 1 + position, 1);
-                        nullspace(matrix_backup);
+                        nullspace_into(matrix_backup, state.kernel_scratch);
                     }
                     state.matrix = std::move(matrix_backup);
                 }
@@ -1819,16 +2401,20 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
                         state.state_vector.clear();
                     if (state.magic_blocks.empty())
                         state.magic_blocks = blocks_from_tdg(t_count, state.tdg_indices);
+                    state.comp.next_gates_feedback = meas.gates_feedback;
+                    const int q_depth = meas.gates_feedback ? (d_in + 1) : 0;
+                    state.comp.next_causal_depth = q_depth;
                     auto qr = measure_magic(state.sv_mode, state.rus_mode, q_count, t_count,
                                             current_Pauli, state.state_vector, state.lazy,
                                             state.comp, state.magic_blocks, state.rng);   // [#2]
                     outcome = qr.outcome;
                 }
-
+                m_depth = meas.gates_feedback ? (d_in + 1) : 0;
                 state.first_qm = true;
                 if (state.record_all_paulis) state.all_Paulis.push_back(current_Pauli);
                 state.pipc_Paulis.push_back(std::move(current_Pauli));
                 state.pipc_outcomes.push_back(outcome);
+                state.pipc_fb_depth.push_back(m_depth);
                 // Append packed magic words to cache (zero byte-unpack).
                 state.packed_pipc_x.insert(state.packed_pipc_x.end(),
                                            state.scratch_mx.begin(), state.scratch_mx.begin() + wm);
@@ -1853,8 +2439,25 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
         if (static_cast<int>(state.cbits.size()) <= meas.cbit)
             state.cbits.resize(meas.cbit + 1, -1);
         state.cbits[meas.cbit] = static_cast<int8_t>(outcome);
+        if (static_cast<int>(state.cbit_fb_depth.size()) <= meas.cbit)
+            state.cbit_fb_depth.resize(meas.cbit + 1, 0);
+        state.cbit_fb_depth[meas.cbit] = m_depth;
     }
     for (const auto& c : meas.corrections) {
+        // Propagate structural causal feedback depth regardless of shot outcome.
+        if (c.op != 'f') {
+            int cd = m_depth;
+            for (int b : c.cond) {
+                if (b >= 0 && b < static_cast<int>(state.cbit_fb_depth.size()))
+                    cd = std::max(cd, state.cbit_fb_depth[b]);
+            }
+            if (c.a >= 0 && c.a < static_cast<int>(state.q_fb_depth.size()))
+                state.q_fb_depth[c.a] = std::max(state.q_fb_depth[c.a], cd);
+            if (c.op == 'c' && c.b >= 0 && c.b < static_cast<int>(state.q_fb_depth.size())) {
+                const int mx = std::max(state.q_fb_depth[c.a], state.q_fb_depth[c.b]);
+                state.q_fb_depth[c.a] = state.q_fb_depth[c.b] = std::max(mx, cd);
+            }
+        }
         bool apply = true;
         for (int b : c.cond) {
             if (b >= static_cast<int>(state.cbits.size()) || state.cbits[b] < 0)
@@ -1872,13 +2475,39 @@ void compiling_mbqc(PbcStateMbqc& state, const MbqcMeasurement& meas) {
     }
 }
 
-// ---------- run_one_shot_mbqc ----------
+// ---------- MbqcPrefix & run_one_shot_mbqc ----------
+
+MbqcPrefix build_mbqc_prefix(const MbqcPattern& pattern) {
+    MbqcPrefix pref;
+    const int n = pattern.q_count + pattern.t_count;
+    pref.tab = CliffordTableau(n);
+    const int n_gates = static_cast<int>(pattern.gates.size());
+    const int first_meas_pos = pattern.measurements.empty()
+                                   ? std::numeric_limits<int>::max()
+                                   : pattern.measurements[0].circuit_pos;
+    int gk = 0;
+    while (gk < n_gates && pattern.gates[gk].circuit_pos < first_meas_pos) {
+        const auto& g = pattern.gates[gk++];
+        switch (g.op) {
+            case 'h': pref.tab.backward_h(g.a); break;
+            case 's': pref.tab.backward_s(g.a); break;
+            case 'd': pref.tab.backward_sdg(g.a); break;
+            case 'c': pref.tab.backward_cx(g.a, g.b); break;
+        }
+    }
+    pref.gate_end = gk;
+    pref.valid = true;
+    return pref;
+}
 
 static ShotResult run_one_shot_mbqc_impl(
         const MbqcPattern& pattern,
         bool dummy, int greedy_order, unsigned shot_seed,
         int shot_index, int paths_to_file, SvMode sv_mode,
-        bool use_compact_rus) {
+        bool use_compact_rus,
+        PbcStateMbqc* ws = nullptr,
+        const MbqcPrefix* prefix = nullptr,
+        bool compute_stats = true) {
 
     const int q_count = pattern.q_count;
     const int full_t  = pattern.t_count;
@@ -1907,29 +2536,85 @@ static ShotResult run_one_shot_mbqc_impl(
     }
     const int n = q_count + t_local;
 
-    PbcStateMbqc state(n);
+    const bool use_prefix = (!use_compact_rus && prefix && prefix->valid && prefix->tab.n == n);
+    PbcStateMbqc local_state(ws ? 0 : n);
+    if (!ws) {
+        local_state.comp.pivot_policy = pivot_policy_default();
+        local_state.comp.pivot_max_age = pivot_max_age_default();
+        local_state.comp.pivot_age_weight = pivot_age_weight_default();
+        local_state.comp.pivot_horizon = pivot_horizon_default();
+    }
+    PbcStateMbqc& state = ws ? *ws : local_state;
+
+    if (use_prefix) {
+        state.tab.reset_from(prefix->tab);
+    } else if (ws) {
+        state.tab.reset_identity(n);
+    }
     state.q_count      = q_count;
     state.t_count      = t_local;
     state.dummy        = dummy;
     state.greedy_order = greedy_order;
+    state.count_rule   = false;
+    state.ac_stats     = nullptr;
+    state.first_qm     = false;
+    state.n_gadget_meas = 0;
+    state.rus_failures = 0;
+    state.n_ac_steps   = 0;
+    state.n_dd_steps   = 0;
+    state.output_idx.clear();
+    state.state_vector.clear();
+    state.lazy = LazyMagicState{};
+    state.comp.reset();
+    state.live.reset();
     if (!use_compact_rus) {
-        state.tdg_indices  = pattern.tdg_indices;
-        state.magic_blocks = pattern.magic_blocks;
+        if (state.bound_pattern != &pattern) {
+            state.tdg_indices  = pattern.tdg_indices;
+            state.magic_blocks = pattern.magic_blocks;
+            state.bound_pattern = &pattern;
+        }
     } else {
-        state.magic_blocks.reserve(t_local);
+        state.bound_pattern = nullptr;
+        state.tdg_indices.clear();
+        state.magic_blocks.clear();
+        if (static_cast<int>(state.magic_blocks.capacity()) < t_local)
+            state.magic_blocks.reserve(t_local);
     }
     state.cbits.assign(pattern.num_cbits, -1);
+    state.q_fb_depth.assign(n, 0);
+    state.cbit_fb_depth.assign(pattern.num_cbits, 0);
+    state.pipc_fb_depth.assign(q_count, 0);
     state.rus_mode = pattern.rus_mode;                       // [M5]
     state.sv_mode = sv_mode;                                 // [#2]
     state.record_all_paulis = (shot_index < paths_to_file);  // [P3.1]
+    const SvMode sv_eff = resolve_sv_mode(sv_mode, pattern.rus_mode);
+    state.lazy_pipc = (greedy_order < 0 && !state.record_all_paulis &&
+                       (dummy || sv_eff == SvMode::Compressed));
     state.rng.seed(shot_seed);
 
-    auto [init_Paulis, init_outcomes] = initialize_lists(q_count, t_local);
-    state.pipc_Paulis = init_Paulis;
-    state.pipc_outcomes = init_outcomes;
+    state.matrix.reset(3 * t_local + 2);
+    const int wm = (t_local + 63) / 64;
+    state.packed_wm = wm;
+    state.packed_full_w = state.tab.n_words();
+    state.packed_pipc_x.clear();
+    state.packed_pipc_z.clear();
+    state.packed_pipc_full_x.clear();
+    state.packed_pipc_full_z.clear();
+    state.packed_pipc_sign.clear();
     state.reduced_pipc_cache.clear();
-    if (state.record_all_paulis) state.all_Paulis = init_Paulis;
-    state.all_outcomes = init_outcomes;
+    state.all_Paulis.clear();
+
+    if (state.lazy_pipc) {
+        state.pipc_Paulis.clear();
+        state.pipc_outcomes.assign(q_count, 0);
+        state.all_outcomes.assign(q_count, 0);
+    } else {
+        auto [init_Paulis, init_outcomes] = initialize_lists(q_count, t_local);
+        state.pipc_Paulis = std::move(init_Paulis);
+        state.pipc_outcomes = init_outcomes;
+        if (state.record_all_paulis) state.all_Paulis = state.pipc_Paulis;
+        state.all_outcomes = std::move(init_outcomes);
+    }
 
     bool overflow = false;
     auto map_q = [&](int orig_q) -> int {
@@ -1963,6 +2648,9 @@ static ShotResult run_one_shot_mbqc_impl(
                 const int tb = map_q(g.b);
                 if (overflow) return;
                 state.tab.backward_cx(g.a, tb);
+                const int d = std::max(state.q_fb_depth[g.a], state.q_fb_depth[tb]);
+                state.q_fb_depth[g.a] = d;
+                state.q_fb_depth[tb] = d;
                 break;
             }
         }
@@ -1973,12 +2661,14 @@ static ShotResult run_one_shot_mbqc_impl(
     const int n_gates = static_cast<int>(pattern.gates.size());
     const int n_meas  = static_cast<int>(pattern.measurements.size());
     const bool has_last_use = static_cast<int>(pattern.last_use.size()) == q_count + full_t;
-    int gk = 0, mk = 0;
+    int gk = use_prefix ? prefix->gate_end : 0;
+    int mk = 0;
     while (gk < n_gates || mk < n_meas) {
         if (gk < n_gates && (mk >= n_meas || pattern.gates[gk].circuit_pos < pattern.measurements[mk].circuit_pos)) {
             apply_gate(pattern.gates[gk++]);
             if (overflow) return run_one_shot_mbqc_impl(pattern, dummy, greedy_order, shot_seed,
-                                                        shot_index, paths_to_file, sv_mode, false);
+                                                        shot_index, paths_to_file, sv_mode, false,
+                                                        ws, prefix, compute_stats);
         } else {
             const auto& m = pattern.measurements[mk++];
             bool run = true;
@@ -1998,12 +2688,34 @@ static ShotResult run_one_shot_mbqc_impl(
             } else {
                 const int lq = map_q(m.qubit_idx);
                 if (overflow) return run_one_shot_mbqc_impl(pattern, dummy, greedy_order, shot_seed,
-                                                            shot_index, paths_to_file, sv_mode, false);
+                                                            shot_index, paths_to_file, sv_mode, false,
+                                                            ws, prefix, compute_stats);
                 MbqcMeasurement lm = m;
                 lm.qubit_idx = lq;
                 lm.corrections.clear();
                 compiling_mbqc(state, lm);
                 for (const auto& c : m.corrections) {
+                    if (c.op != 'f') {
+                        int cd = (m.cbit >= 0 && m.cbit < static_cast<int>(state.cbit_fb_depth.size()))
+                            ? state.cbit_fb_depth[m.cbit] : 0;
+                        for (int b : c.cond)
+                            if (b >= 0 && b < static_cast<int>(state.cbit_fb_depth.size()))
+                                cd = std::max(cd, state.cbit_fb_depth[b]);
+                        if (c.a >= 0 && c.a < static_cast<int>(state.q_fb_depth.size()))
+                            state.q_fb_depth[c.a] = std::max(state.q_fb_depth[c.a], cd);
+                        if (c.op == 'c') {
+                            const int ca = (c.a < q_count) ? c.a
+                                : (c.a - q_count < static_cast<int>(orig_to_local.size()) && orig_to_local[c.a - q_count] >= 0
+                                    ? q_count + orig_to_local[c.a - q_count] : -1);
+                            const int cb = (c.b < q_count) ? c.b
+                                : (c.b - q_count < static_cast<int>(orig_to_local.size()) && orig_to_local[c.b - q_count] >= 0
+                                    ? q_count + orig_to_local[c.b - q_count] : -1);
+                            if (ca >= 0 && ca < n && cb >= 0 && cb < n) {
+                                const int mx = std::max(state.q_fb_depth[ca], state.q_fb_depth[cb]);
+                                state.q_fb_depth[ca] = state.q_fb_depth[cb] = std::max(mx, cd);
+                            }
+                        }
+                    }
                     bool apply = true;
                     for (int b : c.cond) {
                         if (b >= static_cast<int>(state.cbits.size()) || state.cbits[b] < 0)
@@ -2019,7 +2731,8 @@ static ShotResult run_one_shot_mbqc_impl(
                             const int cb = map_q(c.b);
                             if (overflow)
                                 return run_one_shot_mbqc_impl(pattern, dummy, greedy_order, shot_seed,
-                                                              shot_index, paths_to_file, sv_mode, false);
+                                                              shot_index, paths_to_file, sv_mode, false,
+                                                              ws, prefix, compute_stats);
                             state.tab.backward_cx(ca, cb);
                             break;
                         }
@@ -2033,53 +2746,41 @@ static ShotResult run_one_shot_mbqc_impl(
         }
     }
 
-    // Compute compiled circuit resources (Scheme 1), same as run_one_shot.
+    // Compute compiled circuit resources (Scheme 1) directly from packed 64-bit magic words
+    // (64x faster than byte scans; skipped completely when compute_stats == false, e.g. Task 2 --cap).
     int shot_depth = 0;
     int shot_hs = 0;
     int shot_cx = 0;
-    int shot_measured = static_cast<int>(state.pipc_Paulis.size()) - q_count;
-    int nn = q_count + t_local;
-    for (int p = q_count; p < static_cast<int>(state.pipc_Paulis.size()); ++p) {
-        const auto& P = state.pipc_Paulis[p];
-        int pauli_cx = 0;
-        int pauli_hs = 2;
-        int pauli_depth = 2;
-        for (int j = 0; j < t_local; ++j) {
-            int x = P.bin_vec[q_count + j];
-            int z = P.bin_vec[nn + q_count + j];
-            if (x == 1 && z == 0) {
-                pauli_cx += 1;
-                pauli_depth += 1;
-            } else if (x == 0 && z == 1) {
-                pauli_cx += 1;
-                pauli_hs += 2;
-                pauli_depth += 3;
-            } else if (x == 1 && z == 1) {
-                pauli_cx += 1;
-                pauli_hs += 4;
-                pauli_depth += 4;
-            }
-        }
-        pauli_depth += 1;
-        shot_depth += pauli_depth;
-        shot_hs += pauli_hs;
-        shot_cx += pauli_cx;
-    }
-
-    // Compute total magic weight of measured Paulis.
+    const int shot_measured = static_cast<int>(state.packed_pipc_sign.size());
     double shot_weight = 0;
     int shot_max_weight = 0;
-    for (int p = q_count; p < static_cast<int>(state.pipc_Paulis.size()); ++p) {
-        int w = state.pipc_Paulis[p].magic_weight(q_count);
-        shot_weight += w;
-        shot_max_weight = std::max(shot_max_weight, w);
+    if (compute_stats) {
+        const int p_wm = state.packed_wm;
+        for (int p = 0; p < shot_measured; ++p) {
+            const uint64_t* px = &state.packed_pipc_x[static_cast<size_t>(p) * p_wm];
+            const uint64_t* pz = &state.packed_pipc_z[static_cast<size_t>(p) * p_wm];
+            int nX = 0, nZ = 0, nY = 0;
+            for (int w = 0; w < p_wm; ++w) {
+                const uint64_t x = px[w], z = pz[w];
+                nX += __builtin_popcountll(x & ~z);
+                nZ += __builtin_popcountll(~x & z);
+                nY += __builtin_popcountll(x & z);
+            }
+            const int w_tot = nX + nZ + nY;
+            shot_cx    += w_tot;
+            shot_hs    += 2 + 2 * nZ + 4 * nY;
+            shot_depth += 3 + nX + 3 * nZ + 4 * nY;
+            shot_weight += w_tot;
+            if (w_tot > shot_max_weight) shot_max_weight = w_tot;
+        }
     }
 
     // Build outcome bitstring from the output measurements (classical target in
     // c_stab), in processing order.  [item 1] by label, not by position.
     std::string outcome_str;
+    outcome_str.reserve(state.output_idx.size());
     for (int j : state.output_idx)
-        outcome_str += std::to_string(state.all_outcomes[j]);
+        outcome_str.push_back(static_cast<char>('0' + state.all_outcomes[j]));
 
     // Detailed path info for first paths_to_file shots.
     std::string path_info;
@@ -2129,18 +2830,33 @@ static ShotResult run_one_shot_mbqc_impl(
             state.n_ac_steps,                                // [P5]
             state.n_dd_steps,
             state.live.n_meas,
-            static_cast<int>(state.all_outcomes.size() - init_outcomes.size())};
+            static_cast<int>(state.all_outcomes.size()) - q_count};
 }
 
 static ShotResult run_one_shot_mbqc(
         const MbqcPattern& pattern,
         bool dummy, int greedy_order, unsigned shot_seed,
-        int shot_index, int paths_to_file, SvMode sv_mode) {
-    const bool try_compact = pattern.rus_mode && pattern.t_count > 64 &&
+        int shot_index, int paths_to_file, SvMode sv_mode,
+        PbcStateMbqc* ws = nullptr,
+        const MbqcPrefix* prefix = nullptr,
+        bool compute_stats = true) {
+    LiveBackend* device = ws ? ws->comp.backend : nullptr;
+    // A retry must never replay a partially executed device shot.
+    struct ShotGuard {
+        LiveBackend* device;
+        ~ShotGuard() { if (device) device->end_shot(); }
+    } guard{device};
+    if (device) {
+        if (dummy || resolve_sv_mode(sv_mode, pattern.rus_mode) != SvMode::Compressed)
+            throw std::invalid_argument("live backend requires compressed execution");
+        device->begin_shot();
+    }
+    const bool try_compact = !device && pattern.rus_mode && pattern.t_count > 64 &&
                              shot_index >= paths_to_file &&
                              resolve_sv_mode(sv_mode, pattern.rus_mode) != SvMode::Eager;
     return run_one_shot_mbqc_impl(pattern, dummy, greedy_order, shot_seed,
-                                  shot_index, paths_to_file, sv_mode, try_compact);
+                                  shot_index, paths_to_file, sv_mode, try_compact,
+                                  ws, prefix, compute_stats);
 }
 
 // ---------- run_pbc ----------
@@ -2164,6 +2880,10 @@ static ShotResult run_one_shot(
     for (const auto& b : magic_blocks)                       // [M5]
         if (b.kind == GadgetKind::Rot) { state.rus_mode = true; break; }
     state.sv_mode = sv_mode;                                 // [#2]
+    state.comp.pivot_policy = pivot_policy_default();
+    state.comp.pivot_max_age = pivot_max_age_default();
+    state.comp.pivot_age_weight = pivot_age_weight_default();
+    state.comp.pivot_horizon = pivot_horizon_default();
     state.rng.seed(shot_seed);
 
     auto [init_Paulis, init_outcomes] = initialize_lists(q_count, t_count);
@@ -2299,6 +3019,7 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
                   SvMode sv_mode,
                   const MsiResult* prebuilt) {
     namespace fs = std::filesystem;
+    const auto compile_start = std::chrono::steady_clock::now();
 
     // STEP 1: Gadgetize the input circuit.
     // [review 2026-12-05, P1.2] gadgetized by the caller already, or here
@@ -2363,6 +3084,9 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
                                  "needs " + std::to_string(live_probe) + " qubits, more than " +
                                  std::to_string(COMPRESSED_MAX_LIVE) + " (use --dummy)");
 
+    const auto compile_end = std::chrono::steady_clock::now();
+    const double compile_time =
+        std::chrono::duration<double>(compile_end - compile_start).count();
     auto wall_start = std::chrono::steady_clock::now();
 
     // Collect results from all shots.
@@ -2521,6 +3245,7 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
     }
 
     PbcResult result;
+    result.compile_time_s = compile_time;
     result.n_t = msi.n_t;
     result.n_cs = msi.n_cs;
     result.n_ccz = msi.n_ccz;
@@ -2999,8 +3724,12 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
                         bool use_h_gadget,
                   int rus_cap,
                   SvMode sv_mode,
-                  const MsiResult* prebuilt) {
+                  const MsiResult* prebuilt, LiveBackend* backend) {
+    if (backend && (num_threads != 1 || dummy || use_h_gadget ||
+                    (sv_mode != SvMode::Auto && sv_mode != SvMode::Compressed)))
+        throw std::invalid_argument("live backend requires one compressed MBQC worker");
     namespace fs = std::filesystem;
+    const auto compile_start = std::chrono::steady_clock::now();
 
     // STEP 1: Build the MBQC pattern from the MSI circuit.
     // [review 2026-12-05, P1.2] gadgetized by the caller already, or here
@@ -3044,31 +3773,56 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const SkeletonCounts skel =
         use_h_gadget ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
 
+    // Pre-apply the static Clifford prefix before measurement 0 once for all shots.
+    const bool use_prefix_cache = !(pattern.rus_mode && pattern.t_count > 64 &&
+                                    sv_eff != SvMode::Eager);
+    const MbqcPrefix prefix_cache = use_prefix_cache ? build_mbqc_prefix(pattern) : MbqcPrefix{};
+    const MbqcPrefix* prefix_ptr = prefix_cache.valid ? &prefix_cache : nullptr;
+
     // [C5] Probe shot: dummy outcomes, own seed, before anything is allocated.  Its
     // LiveCount gives the compressed register size (report Proposition 4); fail
     // early if statevector mode would exceed the cap.
     const int live_probe = run_one_shot_mbqc(pattern, true, greedy_order,
                                              shot_seeds.empty() ? 1u : shot_seeds[0],
-                                             shots, 0, sv_mode).live_peak;
-    if (!dummy && sv_eff == SvMode::Compressed && live_probe > COMPRESSED_MAX_LIVE)
+                                             shots, 0, sv_mode, nullptr, prefix_ptr, false).live_peak;
+    const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits()) : COMPRESSED_MAX_LIVE;
+    if (!dummy && sv_eff == SvMode::Compressed && live_probe > live_cap)
         throw std::runtime_error("statevector mode (compressed): the live magic register "
                                  "needs " + std::to_string(live_probe) + " qubits, more than " +
-                                 std::to_string(COMPRESSED_MAX_LIVE) + " (use --dummy)");
+                                 std::to_string(live_cap) + " (use --dummy)");
 
+    const auto compile_end = std::chrono::steady_clock::now();
+    const double compile_time =
+        std::chrono::duration<double>(compile_end - compile_start).count();
     auto wall_start = std::chrono::steady_clock::now();
 
     // Collect results from all shots.
     std::vector<ShotResult> shot_results(shots);
 
     int nthreads = std::max(1, std::min(num_threads, shots));
+    const int sv_threads = (!backend && !dummy && num_threads > nthreads)
+        ? std::max(1, num_threads / nthreads) : 1;
+    std::vector<PbcStateMbqc> workspaces;
+    workspaces.reserve(nthreads);
+    for (int t = 0; t < nthreads; ++t) {
+        workspaces.emplace_back(0);
+        workspaces.back().comp.pivot_policy = pivot_policy_default();
+        workspaces.back().comp.pivot_max_age = pivot_max_age_default();
+        workspaces.back().comp.pivot_age_weight = pivot_age_weight_default();
+        workspaces.back().comp.pivot_horizon = pivot_horizon_default();
+        workspaces.back().comp.sv_threads = sv_threads;
+    }
+    if (backend) {
+        workspaces.front().comp.backend = backend;
+        workspaces.front().comp.backend_limit = live_cap;
+    }
 
-    // [review 2026-12-05, bug 7] One loop for both cases: run_in_blocks runs it inline for
-    // one thread, else on the same static block partition as before; a worker's exception
-    // is rethrown here after the join (it used to end the process in std::terminate).
-    run_in_blocks(shots, nthreads, [&](int shot) {
+    // [review 2026-12-05, bug 7] One loop for both cases: run_in_blocks_indexed runs it inline for
+    // one thread, else on the same static block partition as before; each worker reuses its workspace.
+    run_in_blocks_indexed(shots, nthreads, [&](int tid, int shot) {
         shot_results[shot] = run_one_shot_mbqc(
             pattern, dummy, greedy_order, shot_seeds[shot],
-            shot, paths_to_file, sv_mode);
+            shot, paths_to_file, sv_mode, &workspaces[tid], prefix_ptr, true);
     });
 
     auto wall_end = std::chrono::steady_clock::now();
@@ -3212,6 +3966,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     }
 
     PbcResult result;
+    result.compile_time_s = compile_time;
     result.n_t = msi.n_t;
     result.n_cs = msi.n_cs;
     result.n_ccz = msi.n_ccz;
@@ -3232,6 +3987,10 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     result.skel = skel;                                   // [P5]
     result.shots_skel_mismatch = skel_mismatch;
     result.histogram      = results;
+    result.shot_first_bit.reserve(shot_results.size());
+    for (const auto& sr : shot_results) {
+        result.shot_first_bit.push_back(sr.outcome_str.empty() ? 0 : (sr.outcome_str[0] == '1' ? 1 : 0));
+    }
     result.q_count        = q_count;
     result.t_count        = t_count;
     result.cx_count       = cx_count;
@@ -3746,7 +4505,16 @@ SingleShot run_single_shot(const MsiResult& msi, bool dummy, int greedy_order, u
 
 SingleShot run_single_shot_mbqc(const MbqcPattern& pattern, bool dummy, int greedy_order,
                                 unsigned seed, SvMode sv_mode) {
-    const ShotResult r = run_one_shot_mbqc(pattern, dummy, greedy_order, seed, 0, 0, sv_mode);
+    const ShotResult r = run_one_shot_mbqc(pattern, dummy, greedy_order, seed, 0, 0, sv_mode,
+                                           nullptr, nullptr, false);
+    return {r.outcome_str, r.live_peak};
+}
+
+SingleShot run_single_shot_mbqc_fast(const MbqcPattern& pattern, const MbqcPrefix* prefix,
+                                     PbcStateMbqc& ws, bool dummy, int greedy_order,
+                                     unsigned seed, SvMode sv_mode) {
+    const ShotResult r = run_one_shot_mbqc(pattern, dummy, greedy_order, seed, 0, 0, sv_mode,
+                                           &ws, prefix, false);
     return {r.outcome_str, r.live_peak};
 }
 

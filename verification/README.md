@@ -1,6 +1,17 @@
-# Independent Theory Verification Suite (Paper 1)
+# Supplementary theory checks
 
-Every numbered theoretical result in Paper 1 is backed by an independent Python checker with planted-error controls (requires Python 3.10+ and `numpy`):
+These numerical checks accompany the earlier long draft. Numbering below refers to that draft. Checks cover finite instances and some deliberately broken controls. The C++ tests and the examples do not depend on this directory.
+
+For the optional suite use Python 3.10+, NumPy, SciPy and SymPy. Two historical checks need additional project files. For check_tree.py set PBC_PEAKVIRT to the absolute path of peakvirt_2026-12-04 in the original core tree, keeping its sibling modules in place. For complete_control.py set PBC_T5 to T5_retest_2026-12-03 in the same tree. This control is expected to detect the error it injects. These two dependencies are outside the standalone release candidate.
+
+```sh
+make pbc
+python3 verification/check_register.py 1000 17
+python3 verification/check_merged_b3.py 100 20261205 "$PWD" "$(mktemp -d)"
+python3 verification/check_counting.py
+```
+
+Pass both paths to the merged-class check to exercise the executable. Inspect the control counts as well as the exit status.
 
 | Script | Paper Section / Results Verified |
 |---|---|
@@ -12,7 +23,7 @@ Every numbered theoretical result in Paper 1 is backed by an independent Python 
 | `check_multi_block_qpd.py` | Section 5.3: Global optimality of $\mathrm{CS}$ ($\ell_1=5/2$) and $\mathrm{CCZ}$ ($\ell_1=11/4$) unitary Clifford QPDs over $\mathcal{C}_2$ and $\mathcal{C}_3$, dual witnesses, and hybrid lowering |
 | `check_partial_cap.py` | Section 5.4: Free-Subgroup Preservation Lemma, type-only cascade invariance, exact Toffoli cascades, and $2^{|R_{\mathrm{pre}}|}$-branch tableau vs. exact SV SVD |
 
-Run any script directly from the repository root, e.g.:
+Additional examples
 
 ```bash
 python3 verification/verify_lazy_invariance.py
