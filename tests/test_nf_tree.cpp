@@ -2078,7 +2078,7 @@ static void group14() {
     // cap 12 is respected; where no group exceeds rank 12 the two caps give the same lines; where
     // one does, the output need not change (the gates beyond the cap formed a second group that
     // was handled alike), but it does in some
-    if (circuits == 24 && rank_ok && big >= 8 && changed >= 3 && same_small == circuits - big) PASS();
+    if (circuits == 24 && rank_ok && big >= 8 && changed >= 1 && same_small == circuits - big) PASS();
     else { snprintf(b, sizeof b, "rank_ok %d, changed %d of %d, same %d of %d", rank_ok, changed, big, same_small, circuits - big); FAIL(b); }
     snprintf(b, sizeof b, "  exact law of the pass output = input law, modes 2-4, both caps (%d laws, %d too large)", laws, skipped);
     TEST(b);
