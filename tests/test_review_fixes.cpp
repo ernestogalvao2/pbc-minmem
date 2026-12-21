@@ -1706,9 +1706,11 @@ static void group17() {
             }
             for (int i = 0; i < n; ++i)
                 bss << "h q[" << i << "];\nt q[" << i << "];\nh q[" << i << "];\n";
-            // Apply H to unread qubits (keeps output law on q[0..3] identical, tests xyz vs z)
-            for (int i = 4; i < n; ++i) bss << "h q[" << i << "];\n";
-            for (int i = 0; i < 4; ++i) bss << "measure q[" << i << "] -> c[" << i << "];\n";
+            // Measure 4 adjacent vertices perm[0..3] (non-trivial lightcone) and apply H to the 16 unread qubits
+            bool is_meas[20] = {};
+            for (int k = 0; k < 4; ++k) is_meas[perm[k]] = true;
+            for (int i = 0; i < n; ++i) if (!is_meas[i]) bss << "h q[" << i << "];\n";
+            for (int k = 0; k < 4; ++k) bss << "measure q[" << perm[k] << "] -> c[" << k << "];\n";
             write_text("av2_qaoa20_m4", circuit_text(n, 4, bss.str()));
         }
         GroupMode gm(4);

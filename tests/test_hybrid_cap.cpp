@@ -975,7 +975,7 @@ static void test_multi_block_cs_ccz() {
     {
         const double ex = exact_p1_rz_qasm(q_ccz5);
         cap::CapOptions o;
-        o.cap = 1; o.adaptive = false; o.precision = 0.035; o.confidence = 0.99;
+        o.cap = 1; o.adaptive = false; o.precision = 0.02; o.confidence = 0.99;
         o.seed = 1901; o.ctrl_flip_z_sign = true; o.partial_reduce_blocks = false;
         const Run C = run_cap("mb_ccz5q", 1, ex, o);
         printf("(z=%+.2f) ", C.z);
@@ -1174,7 +1174,7 @@ static void test_partial_reduce() {
         const std::string qz = make_parity_qasm("circuits/bench/grover/grover_3_ccz.qasm", false);
         const double ex_z = exact_p1_rz_qasm(qz);
         cap::CapOptions o1;
-        o1.cap = 0; o1.adaptive = false; o1.precision = 0.035; o1.confidence = 0.99;
+        o1.cap = 0; o1.adaptive = false; o1.precision = 0.02; o1.confidence = 0.99;
         o1.seed = 2501; o1.ctrl_flip_z_sign = true;
         const Run C1 = run_cap("c10_grov3_z", 0, ex_z, o1);
         cap::CapOptions o2;

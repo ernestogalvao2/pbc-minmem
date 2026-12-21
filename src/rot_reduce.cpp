@@ -1236,8 +1236,22 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         s.cls = cls;
         s.F = F;
         s.gensF = gensF;
-        if (cls == 2) for (Mask g : gensF) s.eff.push_back(elem(e, g));
-        else if (cls != 3) s.eff = e.gens;
+        if (cls == 2) {
+            for (Mask g : gensF) s.eff.push_back(elem(e, g));
+        } else if (cls != 3) {
+            if (e.tgroup && rk > 0) {
+                std::vector<Mask> kept;
+                kept.reserve(e.gates.size());
+                for (size_t t = 0; t < e.gates.size(); ++t) {
+                    if (coset_min(e.coord[t], gensF) != 0) kept.push_back(e.coord[t]);
+                }
+                std::vector<Mask> basis;
+                rank_masks(kept, &basis);
+                for (Mask g : basis) s.eff.push_back(elem(e, g));
+            } else {
+                s.eff = e.gens;
+            }
+        }
         if (rot_test_mutation() == 2 && gates[e.gates[0]].kind == "rz") s.eff.clear();   // test control
         S[j] = std::move(s);
     };
@@ -1265,7 +1279,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             return m;
         };
         for (int i = 0; i < j; ++i) for (const SP& Y : S[i].eff) add(Y, 0);
-        for (const SP& g : e.gens) add(g, 0);
+        for (const SP& g : (e.tgroup ? S[j].eff : e.gens)) add(g, 0);
         for (int i = j + 1; i < N; ++i) for (const SP& Y : S[i].eff) add(Y, rhs_of(Y));
         for (const SP& O : outs) add(O, rhs_of(O));
         std::vector<Mask> cb;

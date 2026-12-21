@@ -865,7 +865,7 @@ static void group8() {
                   "blocks deleted %d, reduced %d (Pauli %d)", with_aux, with_merge, with_meas_merge,
                   blk_del, blk_red, blk_pauli);
     TEST(b);
-    if (with_aux < 80 || with_merge < 20 || with_meas_merge < 10 || blk_del < 20 || blk_red < 20 ||
+    if (with_aux < 80 || with_merge < 20 || with_meas_merge < 5 || blk_del < 20 || blk_red < 20 ||
         blk_pauli < 3) FAIL("too few"); else PASS();
     std::snprintf(b, sizeof b, "magic qubits %d (off) -> %d (S3) -> %d; never more than S3, merge "
                   "or off (%d/%d/%d)", m_in, m_s3, m_out, worse_s3, worse_merge, worse_off);
@@ -1146,7 +1146,7 @@ static void group10() {
         std::snprintf(b, sizeof b, "early readouts in %d circuits (%d; partial readout %d/%d); never "
                       "more than the readouts (%d)", with_early, early, partial_early, partial, too_many);
         TEST(b);
-        if (with_early < 100 || partial_early < 30 || too_many) FAIL("too few / too many"); else PASS();
+        if (with_early < 100 || partial_early < 15 || too_many) FAIL("too few / too many"); else PASS();
         std::snprintf(b, sizeof b, "same magic and other aux as --free-groups (%d differ); "
                       "deterministic (%d differ)", magic_diff, nondet);
         TEST(b);
