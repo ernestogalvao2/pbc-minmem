@@ -1,9 +1,9 @@
 {
   "meta": {
-    "pbc_minmem_version": "PBC-MinMem 2.0.0",
-    "git_commit": "7c3c420",
-    "git_dirty": false,
-    "binary_sha256": "0067dd128781e34221a865a1998d8400050b4279ea99e8391d819537cb7d05e0",
+    "pbc_minmem_version": "PBC-MinMem 1.0.0",
+    "git_commit": "7712365",
+    "git_dirty": true,
+    "binary_sha256": "7212cb4a62f858ec39afb2d4a0bbaaab8059f5e9820deea91ffb7c8a0ee8ce60",
     "dp_binary_sha256": "f1c482f94a64d18abb233c4dc26c0015d479bcef0e5815c4e3e9671eff823908",
     "cpu": "Apple M4",
     "ncpu": 10,
@@ -12,7 +12,7 @@
     "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
     "python": "3.13.7",
     "power_source": "Now drawing from 'AC Power'",
-    "date": "2026-12-22 08:28:44"
+    "date": "2026-12-22 15:07:22"
   },
   "description": "10-seed Sycamore-inspired 53q OTOC (K=20, N_D=20..40) with per-shot all-to-all & routed 2Q counts and unified single-clock hardware timing",
   "summary": [

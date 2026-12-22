@@ -1467,7 +1467,7 @@ def run_pennylane_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 
         "        elif g == 't': qml.T(q0)\n"
         "        elif g == 'tdg': qml.adjoint(qml.T)(q0)\n"
         "        elif g == 'cx': qml.CNOT([q0, q1])\n"
-        "        elif g == 'cz': qml.CZ([q0, q1])\n"
+        "        elif g == 'cz': qml.Hadamard(q1); qml.CNOT([q0, q1]); qml.Hadamard(q1)\n"
         "    return [qml.sample(wires=q) for q in meas]\n"
         "dev_name = 'lightning.qubit' if n <= 12 else 'null.qubit'\n"
         "dev = qml.device(dev_name, wires=n)\n"
