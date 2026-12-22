@@ -1160,7 +1160,7 @@ Within a single shot, unmeasured magic qubits remain entangled across measuremen
 Instead, \tool{} cleanly separates two orthogonal concurrency levels:
 \begin{enumerate}[leftmargin=*,nosep]
   \item \textbf{Tight low-latency control within a shot:} Pin one classical thread near the QPU controller (or directly on local control electronics for fast superconducting devices~\cite{fpga}) to run the sub-$4\,\mu\mathrm{s}$ median Pauli-frame update loop (Table~\ref{tab:latency}).
-  \item \textbf{Embarrassingly parallel execution across shots and hybrid branches:} Task~1 shots and Task~2 virtualized sample circuits are mutually independent. In Task~2, the $3{,}826$ adaptive samples of $6$-spin Ising require only $15$ distinct compiled circuits (Table~\ref{tab:hybrid}), which can be cached once and distributed across independent QPU allocations or Slurm array workers (see \code{examples/run-array.sh} and \code{docs/hpc.md}).
+  \item \textbf{Embarrassingly parallel execution across shots and hybrid branches:} Task~1 shots and Task~2 virtualized sample branches are mutually independent. In Task~2, each sampled branch is still an \emph{adaptive} PBC sub-circuit (requiring its own local in-shot feedback loop up to \flag{cap} live magic qubits), combined via known analytic quasiprobability signs and $\ell_1$ weights along its substitution path. For modest memory deficits ($W_{\mathrm{peak}}-\mathrm{cap}$ small), the adaptive decision tree stays compact---for instance, the $3{,}826$ adaptive samples of $6$-spin Ising at cap~$2$ draw from only $15$ distinct compiled sub-circuits (Table~\ref{tab:hybrid}), which can be cached once and distributed across independent QPU allocations or Slurm array workers (see \code{examples/run-array.sh} and \code{docs/hpc.md}). When $W_{\mathrm{peak}}$ far exceeds \flag{cap}, however, both the required quasiprobability sample count ($\propto \Lambda^2$) and the number of distinct branches grow exponentially (eventually hitting \flag{max-leaves} and diminishing circuit-cache reuse, as already visible when tightening $6$-spin Ising from cap~$2$ to cap~$1$ in Table~\ref{tab:hybrid}).
 \end{enumerate}
 
 \subsection{Minimal site-pilot acceptance checklist}
@@ -1386,7 +1386,7 @@ AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/An
 
 %% ============================================================================
 \begin{thebibliography}{28}
-\setlength{\itemsep}{3pt}
+\setlength{\itemsep}{2pt}
 \small
 \bibitem{bss} S.~Bravyi, G.~Smith, and J.~A.~Smolin,
   \href{https://doi.org/10.1103/PhysRevX.6.021043}{Trading classical and quantum computational resources},
