@@ -189,8 +189,7 @@ def check_pbc_rus_exactness() -> None:
     p1_exact = float(np.sum(np.abs(sv[:, 1, :, :]) ** 2))
     ez_exact = 1.0 - 2.0 * p1_exact
 
-    (HERO_ROOT / "runs").mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="verify-rus-", dir=HERO_ROOT / "runs") as td:
+    with tempfile.TemporaryDirectory(prefix="pbc-verify-rus-") as td:
         p = Path(td) / "rus4.qasm"
         p.write_text(qasm)
         js = Path(td) / "out.json"

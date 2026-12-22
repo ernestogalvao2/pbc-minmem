@@ -422,7 +422,8 @@ public:
         shot_clock_us_ += max_2q_us;
         const auto& qr = profile_.qubits[static_cast<size_t>(root)];
         shot_clock_us_ += qr.t_ro_us;
-        if (read.gates_feedback) shot_clock_us_ += profile_.t_link_us;
+        // Every adaptive PBC read is consumed by the classical controller.
+        shot_clock_us_ += profile_.t_link_us;
 
         const double birth = phys_birth_us_[static_cast<size_t>(root)];
         const double age_us = (birth >= 0.0) ? (shot_clock_us_ - birth) : 0.0;
@@ -455,6 +456,21 @@ public:
 
     void end_shot() noexcept override {
         if (in_shot_) {
+            for (int p : slot_to_phys_) {
+                const double birth = phys_birth_us_[static_cast<size_t>(p)];
+                if (birth >= 0.0) {
+                    const double age_us = shot_clock_us_ - birth;
+                    const auto& q = profile_.qubits[static_cast<size_t>(p)];
+                    const double t2_ratio = (q.t2_us > 0.0) ? (age_us / q.t2_us) : 0.0;
+                    if (age_us > max_age_us_) max_age_us_ = age_us;
+                    if (t2_ratio > max_age_over_t2_) max_age_over_t2_ = t2_ratio;
+                    sum_age_us_ += age_us;
+                    ++retired_qubits_;
+                    shot_err_idle_ += t2_ratio;
+                }
+                phys_to_slot_[static_cast<size_t>(p)] = -1;
+                phys_birth_us_[static_cast<size_t>(p)] = -1.0;
+            }
             sum_shot_time_us_ += shot_clock_us_;
             est_err_1q_ += shot_err_1q_;
             est_err_2q_ += shot_err_2q_;
@@ -483,9 +499,27 @@ public:
     }
     double max_age_us() const { return max_age_us_; }
     double max_age_over_t2() const { return max_age_over_t2_; }
-    double est_shot_fidelity() const {
+    static std::string esc_json_str(const std::string& s) {
+        std::string out;
+        out.reserve(s.size() + 8);
+        for (unsigned char c : s) {
+            switch (c) {
+                case '"':  out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:   out.push_back(static_cast<char>(c)); break;
+            }
+        }
+        return out;
+    }
+
+    double heuristic_error_proxy() const {
         return shots_ ? (sum_shot_fidelity_ / static_cast<double>(shots_)) : 1.0;
     }
+    // Deprecated alias kept for source compatibility with earlier unit tests.
+    double est_shot_fidelity() const { return heuristic_error_proxy(); }
     double routing_ctrl_us_mean() const {
         return routing_calls_ ? ((routing_ctrl_ns_ / static_cast<double>(routing_calls_)) / 1e3) : 0.0;
     }
@@ -503,7 +537,7 @@ public:
             << "  MeanAge: " << std::setprecision(1) << mean_age_us() << " us"
             << "  MaxAge: " << max_age_us() << " us"
             << "  MaxAge/T2: " << std::setprecision(4) << max_age_over_t2()
-            << "  EstFidelity: " << std::setprecision(5) << est_shot_fidelity() << "\n"
+            << "  HeuristicErrProxy: " << std::setprecision(5) << heuristic_error_proxy() << "\n"
             << "Online routing compute: " << std::setprecision(3) << routing_ctrl_us_mean()
             << " us/step  (t_link = " << profile_.t_link_us << " us)\n";
     }
@@ -511,8 +545,8 @@ public:
     void write_json(std::ostream& out) const {
         const double denom = static_cast<double>(std::max<uint64_t>(1, shots_));
         out << std::fixed
-            << "{\"profile\":\"" << profile_.name << "\""
-            << ",\"topology\":\"" << profile_.topology << "\""
+            << "{\"profile\":\"" << esc_json_str(profile_.name) << "\""
+            << ",\"topology\":\"" << esc_json_str(profile_.topology) << "\""
             << ",\"n_qubits\":" << profile_.n_qubits
             << ",\"mean_degree\":" << std::setprecision(3) << profile_.mean_degree()
             << ",\"t_link_us\":" << std::setprecision(3) << profile_.t_link_us
@@ -530,7 +564,7 @@ public:
             << ",\"est_err_2q\":" << std::setprecision(6) << (est_err_2q_ / denom)
             << ",\"est_err_ro\":" << std::setprecision(6) << (est_err_ro_ / denom)
             << ",\"est_err_idle\":" << std::setprecision(6) << (est_err_idle_ / denom)
-            << ",\"est_shot_fidelity\":" << std::setprecision(6) << est_shot_fidelity()
+            << ",\"heuristic_error_proxy\":" << std::setprecision(6) << heuristic_error_proxy()
             << ",\"routing_ctrl_us_mean\":" << std::setprecision(3) << routing_ctrl_us_mean()
             << ",\"phys_use_count\":[";
         for (size_t i = 0; i < phys_use_count_.size(); ++i) {

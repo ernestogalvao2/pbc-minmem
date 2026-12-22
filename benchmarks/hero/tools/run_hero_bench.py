@@ -86,22 +86,19 @@ def evaluate_trace_hardware_budgets(
                 clock_us += n_cx * prof.gate_2q_us
                 clock_us += prof.readout_us
                 if ev.get("gates_feedback", False):
-                    clock_us += prof.link_rtt_us
+                    clock_us += prof.link_rtt_us + ctrl_step_p50_us
                     fb_reads += 1
                 pivot = int(ev["pivot"])
                 if 0 <= pivot < len(births):
                     ages.append(clock_us - births.pop(pivot))
-        shot_us = max(1.0, clock_us)
         mean_age_us = (sum(ages) / len(ages)) if ages else 0.0
         max_age_us = max(ages) if ages else 0.0
-        extra_ctrl_us = fb_reads * ctrl_step_p50_us
-        max_age_with_ctrl = max_age_us + (max_age_us / shot_us) * extra_ctrl_us if ages else 0.0
         out.append({
             "platform": prof.name,
             "shot_ms": round(clock_us / 1e3, 3),
             "mean_age_us": round(mean_age_us, 2),
-            "max_age_us": round(max_age_with_ctrl, 2),
-            "max_age_over_t2": round(max_age_with_ctrl / prof.t2_us, 5) if prof.t2_us > 0 else 0.0,
+            "max_age_us": round(max_age_us, 2),
+            "max_age_over_t2": round(max_age_us / prof.t2_us, 5) if prof.t2_us > 0 else 0.0,
         })
     return out
 

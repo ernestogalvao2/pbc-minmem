@@ -35,15 +35,44 @@ inline std::vector<HardwareProfile> default_hardware_profiles() {
 }
 
 class HwReportBackend final : public LiveBackend {
+    struct SlotBirth {
+        double base_us = 0.0;
+        int ctrl_steps = 0;
+    };
+    struct AgePair {
+        double base_us = 0.0;
+        int ctrl_steps = 0;
+    };
     struct PlatformTracker {
         HardwareProfile prof;
-        double shot_clock_us = 0.0;
-        std::vector<double> slot_birth_us;
-        double max_qubit_age_us = 0.0;
-        double sum_qubit_age_us = 0.0;
+        double shot_base_us = 0.0;
+        int shot_ctrl_steps = 0;
+        std::vector<SlotBirth> slot_birth;
+        // Pareto-optimal frontier of retired-qubit (age_base_us, age_ctrl_steps) pairs so
+        // max_i (age_base_us_i + ctrl_step_us * age_ctrl_steps_i) is exact for any ctrl_step_us.
+        std::vector<AgePair> max_age_frontier;
+        double sum_age_base_us = 0.0;
+        uint64_t sum_age_ctrl_steps = 0;
         uint64_t retired_qubits = 0;
-        double sum_shot_time_us = 0.0;
-        double feedback_reads = 0.0;
+        double sum_shot_base_us = 0.0;
+        uint64_t sum_shot_ctrl_steps = 0;
+
+        void record_age(double base_us, int ctrl_steps) {
+            sum_age_base_us += base_us;
+            sum_age_ctrl_steps += static_cast<uint64_t>(ctrl_steps);
+            ++retired_qubits;
+            // Maintain Pareto frontier of non-dominated (base_us, ctrl_steps) pairs.
+            for (const auto& p : max_age_frontier) {
+                if (p.base_us >= base_us && p.ctrl_steps >= ctrl_steps) return;
+            }
+            max_age_frontier.erase(
+                std::remove_if(max_age_frontier.begin(), max_age_frontier.end(),
+                               [&](const AgePair& p) {
+                                   return p.base_us <= base_us && p.ctrl_steps <= ctrl_steps;
+                               }),
+                max_age_frontier.end());
+            max_age_frontier.push_back({base_us, ctrl_steps});
+        }
     };
 
     LiveBackend& inner_;
@@ -73,17 +102,18 @@ public:
         in_shot_ = true;
         ++shots_;
         for (auto& t : trackers_) {
-            t.shot_clock_us = 0.0;
-            t.slot_birth_us.clear();
+            t.shot_base_us = 0.0;
+            t.shot_ctrl_steps = 0;
+            t.slot_birth.clear();
         }
     }
 
     void prepare(const MagicBlock& block) override {
         inner_.prepare(block);
         for (auto& t : trackers_) {
-            t.shot_clock_us += t.prof.prep_us;
+            t.shot_base_us += t.prof.prep_us;
             for (int u = 0; u < block.size; ++u)
-                t.slot_birth_us.push_back(t.shot_clock_us);
+                t.slot_birth.push_back({t.shot_base_us, t.shot_ctrl_steps});
         }
     }
 
@@ -92,20 +122,17 @@ public:
         const int n_1q = __builtin_popcountll(r.h | r.sh);
         const int n_cx = __builtin_popcountll(r.controls);
         for (auto& t : trackers_) {
-            if (n_1q > 0) t.shot_clock_us += t.prof.gate_1q_us;
-            t.shot_clock_us += static_cast<double>(n_cx) * t.prof.gate_2q_us;
-            t.shot_clock_us += t.prof.readout_us;
-            if (r.gates_feedback) {
-                t.shot_clock_us += t.prof.link_rtt_us;
-                t.feedback_reads += 1.0;
-            }
-            if (r.pivot >= 0 && r.pivot < static_cast<int>(t.slot_birth_us.size())) {
-                const double age_us =
-                    t.shot_clock_us - t.slot_birth_us[static_cast<size_t>(r.pivot)];
-                t.max_qubit_age_us = std::max(t.max_qubit_age_us, age_us);
-                t.sum_qubit_age_us += age_us;
-                ++t.retired_qubits;
-                t.slot_birth_us.erase(t.slot_birth_us.begin() + r.pivot);
+            if (n_1q > 0) t.shot_base_us += t.prof.gate_1q_us;
+            t.shot_base_us += static_cast<double>(n_cx) * t.prof.gate_2q_us;
+            t.shot_base_us += t.prof.readout_us;
+            // Every adaptive PBC read is consumed by the classical controller and can steer
+            // downstream Pauli measurement bases, so link RTT and controller step apply to all reads.
+            t.shot_base_us += t.prof.link_rtt_us;
+            ++t.shot_ctrl_steps;
+            if (r.pivot >= 0 && r.pivot < static_cast<int>(t.slot_birth.size())) {
+                const auto b = t.slot_birth[static_cast<size_t>(r.pivot)];
+                t.record_age(t.shot_base_us - b.base_us, t.shot_ctrl_steps - b.ctrl_steps);
+                t.slot_birth.erase(t.slot_birth.begin() + r.pivot);
             }
         }
         return bit;
@@ -114,14 +141,12 @@ public:
     void end_shot() noexcept override {
         if (in_shot_) {
             for (auto& t : trackers_) {
-                for (double b_us : t.slot_birth_us) {
-                    const double age_us = t.shot_clock_us - b_us;
-                    t.max_qubit_age_us = std::max(t.max_qubit_age_us, age_us);
-                    t.sum_qubit_age_us += age_us;
-                    ++t.retired_qubits;
+                for (const auto& b : t.slot_birth) {
+                    t.record_age(t.shot_base_us - b.base_us, t.shot_ctrl_steps - b.ctrl_steps);
                 }
-                t.sum_shot_time_us += t.shot_clock_us;
-                t.slot_birth_us.clear();
+                t.sum_shot_base_us += t.shot_base_us;
+                t.sum_shot_ctrl_steps += static_cast<uint64_t>(t.shot_ctrl_steps);
+                t.slot_birth.clear();
             }
             in_shot_ = false;
         }
@@ -139,23 +164,25 @@ public:
     };
 
     std::vector<Row> rows(double ctrl_step_p50_us) const {
+        const double step_us = std::max(0.0, ctrl_step_p50_us);
         std::vector<Row> out;
         out.reserve(trackers_.size());
         const double denom_shots = static_cast<double>(std::max<uint64_t>(1, shots_));
         for (const auto& t : trackers_) {
-            const double mean_shot_us = t.sum_shot_time_us / denom_shots;
-            const double mean_age_us =
-                t.retired_qubits ? (t.sum_qubit_age_us / static_cast<double>(t.retired_qubits)) : 0.0;
-            const double extra_ctrl_us = (t.feedback_reads / denom_shots) * ctrl_step_p50_us;
-            const double max_age_with_ctrl_us =
-                t.max_qubit_age_us +
-                (t.retired_qubits
-                     ? (t.max_qubit_age_us / std::max(1.0, mean_shot_us)) * extra_ctrl_us
-                     : 0.0);
+            const double mean_shot_us =
+                (t.sum_shot_base_us + step_us * static_cast<double>(t.sum_shot_ctrl_steps)) / denom_shots;
+            const double mean_age_us = t.retired_qubits
+                ? ((t.sum_age_base_us + step_us * static_cast<double>(t.sum_age_ctrl_steps)) /
+                   static_cast<double>(t.retired_qubits))
+                : 0.0;
+            double max_age_us = 0.0;
+            for (const auto& p : t.max_age_frontier) {
+                max_age_us = std::max(max_age_us, p.base_us + step_us * static_cast<double>(p.ctrl_steps));
+            }
             const double t2_ratio =
-                (t.prof.t2_us > 0.0) ? (max_age_with_ctrl_us / t.prof.t2_us) : 0.0;
+                (t.prof.t2_us > 0.0) ? (max_age_us / t.prof.t2_us) : 0.0;
             out.push_back({t.prof.name, mean_shot_us / 1e3, mean_age_us,
-                           max_age_with_ctrl_us, t2_ratio, t.prof.t2_us, t.prof.link_rtt_us});
+                           max_age_us, t2_ratio, t.prof.t2_us, t.prof.link_rtt_us});
         }
         return out;
     }

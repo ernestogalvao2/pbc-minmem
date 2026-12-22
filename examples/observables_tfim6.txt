@@ -1,0 +1,17 @@
+# 15-term 6-qubit TFIM Hamiltonian matching Software Paper Sec. 4.2:
+#   H = 0.5 sum_{i=0}^5 X_i - 0.25 sum_{i=0}^4 Z_i Z_{i+1} + 0.1 sum_{i=0}^3 Z_i
+0.5 X0
+0.5 X1
+0.5 X2
+0.5 X3
+0.5 X4
+0.5 X5
+-0.25 Z0 Z1
+-0.25 Z1 Z2
+-0.25 Z2 Z3
+-0.25 Z3 Z4
+-0.25 Z4 Z5
+0.1 Z0
+0.1 Z1
+0.1 Z2
+0.1 Z3

@@ -268,22 +268,19 @@ def evaluate_wide_hardware_budgets(
                 clock_us += ev["n_cx"] * prof.gate_2q_us
                 clock_us += prof.readout_us
                 if ev.get("gates_feedback", True):
-                    clock_us += prof.link_rtt_us
+                    clock_us += prof.link_rtt_us + ctrl_step_p50_us
                     fb_reads += 1
                 p = ev["pivot"]
                 if 0 <= p < len(births):
                     ages.append(clock_us - births.pop(p))
-        shot_us = max(1.0, clock_us)
         mean_age = sum(ages) / len(ages) if ages else 0.0
         max_age = max(ages) if ages else 0.0
-        extra_ctrl = fb_reads * ctrl_step_p50_us
-        max_age_tot = max_age + (max_age / shot_us) * extra_ctrl if ages else 0.0
         out.append({
             "platform": prof.name,
             "shot_ms": round(clock_us / 1e3, 3),
             "mean_age_us": round(mean_age, 2),
-            "max_age_us": round(max_age_tot, 2),
-            "max_age_over_t2": round(max_age_tot / prof.t2_us, 5),
+            "max_age_us": round(max_age, 2),
+            "max_age_over_t2": round(max_age / prof.t2_us, 5),
         })
     return out
 

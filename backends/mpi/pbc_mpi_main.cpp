@@ -6,24 +6,30 @@
 
 #include <mpi.h>
 
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
+#include <sstream>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 static int run_self_test(MPI_Comm comm, int rank, int size) {
     namespace fs = std::filesystem;
-    int root_pid = (rank == 0) ? static_cast<int>(getpid()) : 0;
-    MPI_Bcast(&root_pid, 1, MPI_INT, 0, comm);
-    const std::string scratch = "/tmp/pbc_mpi_selftest_" + std::to_string(root_pid);
-    if (rank == 0) fs::create_directories(scratch);
-    MPI_Barrier(comm);
+    if (size < 1 || (size & (size - 1)) != 0) {
+        if (rank == 0) std::cerr << "Error: MPI rank count must be a power of 2 (got " << size << ")\n";
+        return 1;
+    }
+    const std::string scratch = "/tmp/pbc_mpi_selftest_" + std::to_string(getpid()) + "_r" + std::to_string(rank);
+    fs::create_directories(scratch);
 
     auto check_qasm = [&](const char* name, const char* qasm, int shots, int group_mode, PivotPolicy pol) -> bool {
-        if (rank == 0) {
+        {
             std::ofstream f(scratch + "/" + name + ".qasm");
             f << qasm;
         }
@@ -91,10 +97,8 @@ static int run_self_test(MPI_Comm comm, int rank, int size) {
     all_ok &= check_qasm("w10", w10, 4, 0, PivotPolicy::Newest);
     all_ok &= check_qasm("w10", w10, 4, 0, PivotPolicy::Oldest);
 
-    if (rank == 0) {
-        std::error_code ec;
-        fs::remove_all(scratch, ec);
-    }
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
     return all_ok ? 0 : 1;
 }
 
@@ -123,11 +127,26 @@ int main(int argc, char* argv[]) {
     unsigned seed = 7;
     int group_mode = 0;
     PivotPolicy pol = PivotPolicy::Newest;
+    auto parse_pos = [&](const char* raw, const char* flag) -> long long {
+        long long v = -1;
+        const auto r = std::from_chars(raw, raw + std::strlen(raw), v);
+        if (r.ec != std::errc{} || r.ptr != raw + std::strlen(raw)) {
+            if (rank == 0) std::cerr << "Error: invalid integer for " << flag << ": '" << raw << "'\n";
+            return -2;
+        }
+        return v;
+    };
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--shots" && i + 1 < argc) shots = std::atoi(argv[++i]);
-        else if (a == "--seed" && i + 1 < argc) seed = static_cast<unsigned>(std::atoi(argv[++i]));
-        else if (a == "--reorder") group_mode = 4;
+        if (a == "--shots" && i + 1 < argc) {
+            long long v = parse_pos(argv[++i], "--shots");
+            if (v < 1) { if (rank == 0 && v != -2) std::cerr << "Error: --shots must be >= 1\n"; MPI_Finalize(); return 1; }
+            shots = static_cast<int>(v);
+        } else if (a == "--seed" && i + 1 < argc) {
+            long long v = parse_pos(argv[++i], "--seed");
+            if (v < 0) { if (rank == 0 && v != -2) std::cerr << "Error: --seed must be >= 0\n"; MPI_Finalize(); return 1; }
+            seed = static_cast<unsigned>(v);
+        } else if (a == "--reorder") group_mode = 4;
         else if (a == "--two-sided") group_mode = std::max(group_mode, 3);
         else if (a == "--pivot-policy" && i + 1 < argc) {
             std::string p = argv[++i];
@@ -135,18 +154,56 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if (size < 1 || (size & (size - 1)) != 0) {
+        if (rank == 0) std::cerr << "Error: MPI rank count must be a power of 2 (got " << size << ")\n";
+        MPI_Finalize();
+        return 1;
+    }
+
+    // Ensure all ranks share an identical non-zero seed even when --seed 0 is passed.
+    if (seed == 0 && rank == 0) {
+        std::random_device rd;
+        seed = rd();
+        if (seed == 0) seed = 1u;
+    }
+    unsigned bcast_seed = seed;
+    MPI_Bcast(&bcast_seed, 1, MPI_UNSIGNED, 0, MPI_COMM_WORLD);
+    seed = bcast_seed;
+
     namespace fs = std::filesystem;
     fs::path src(argv[1]);
-    int root_pid = (rank == 0) ? static_cast<int>(getpid()) : 0;
-    MPI_Bcast(&root_pid, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    std::string wd = "/tmp/pbc_mpi_run_" + std::to_string(root_pid);
+    std::string qasm_bytes;
+    int read_ok = 1;
     if (rank == 0) {
-        fs::create_directories(wd);
-        fs::copy_file(src, fs::path(wd) / src.filename(), fs::copy_options::overwrite_existing);
+        std::ifstream fin(src);
+        if (!fin) {
+            std::cerr << "Error: cannot open input circuit: " << src.string() << "\n";
+            read_ok = 0;
+        } else {
+            std::ostringstream ss;
+            ss << fin.rdbuf();
+            qasm_bytes = ss.str();
+        }
     }
-    MPI_Barrier(MPI_COMM_WORLD);
+    MPI_Bcast(&read_ok, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    if (!read_ok) {
+        MPI_Finalize();
+        return 1;
+    }
+    unsigned long long qlen = qasm_bytes.size();
+    MPI_Bcast(&qlen, 1, MPI_UNSIGNED_LONG_LONG, 0, MPI_COMM_WORLD);
+    if (rank != 0) qasm_bytes.resize(static_cast<size_t>(qlen));
+    if (qlen > 0) MPI_Bcast(qasm_bytes.data(), static_cast<int>(qlen), MPI_CHAR, 0, MPI_COMM_WORLD);
 
+    const std::string wd = "/tmp/pbc_mpi_run_" + std::to_string(getpid()) + "_r" + std::to_string(rank);
+    int rc = 0;
     try {
+        fs::create_directories(wd);
+        {
+            std::ofstream fout(fs::path(wd) / (src.stem().string() + ".qasm"));
+            if (!fout) throw std::runtime_error("failed to stage circuit in " + wd);
+            fout << qasm_bytes;
+        }
         QuCirc::group_mode_default() = group_mode;
         pivot_policy_default() = pol;
         MpiStatevectorBackend mpi_be(MPI_COMM_WORLD);
@@ -155,17 +212,20 @@ int main(int argc, char* argv[]) {
                                          nullptr, &mpi_be);
         mpi_be.report(std::cout);
         if (rank == 0) {
-            std::cout << "Shots: " << shots << "  Wall: " << res.total_time_s
-                      << " s  Peak live: " << mpi_be.peak_live() << "\n";
+            std::cout << "Shots: " << shots << "  Seed: " << seed
+                      << "  Wall: " << res.total_time_s
+                      << " s  Peak live: " << mpi_be.peak_live() << "\nHistogram:\n";
+            for (const auto& [outcome, count] : res.histogram) {
+                std::cout << "  " << outcome << " : " << count << "\n";
+            }
         }
     } catch (const std::exception& e) {
         if (rank == 0) std::cerr << "Error: " << e.what() << "\n";
-        if (rank == 0) { std::error_code ec; fs::remove_all(wd, ec); }
-        MPI_Finalize();
-        return 1;
+        rc = 1;
     }
 
-    if (rank == 0) { std::error_code ec; fs::remove_all(wd, ec); }
+    std::error_code ec;
+    fs::remove_all(wd, ec);
     MPI_Finalize();
-    return 0;
+    return rc;
 }

@@ -288,10 +288,13 @@ struct AngleParser {
             ++p; return v;
         }
         if (s.compare(p, 2, "pi") == 0) { p += 2; return 3.14159265358979323846; }
+        // Reject non-numeric literals such as nan/inf and hexadecimal floats (0x...).
+        if (!(std::isdigit(static_cast<unsigned char>(s[p])) || s[p] == '.')) fail();
+        if (s[p] == '0' && p + 1 < s.size() && (s[p + 1] == 'x' || s[p + 1] == 'X')) fail();
         size_t used = 0;
         double v;
         try { v = std::stod(s.substr(p), &used); } catch (...) { fail(); }
-        if (used == 0) fail();
+        if (used == 0 || !std::isfinite(v)) fail();
         p += used;
         return v;
     }
@@ -302,6 +305,6 @@ double parse_angle(const std::string& expr) {
     AngleParser ap{expr};
     double v = ap.expr();
     ap.ws();
-    if (ap.p != expr.size()) ap.fail();
+    if (ap.p != expr.size() || !std::isfinite(v)) ap.fail();
     return v;
 }

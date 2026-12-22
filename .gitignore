@@ -5,14 +5,13 @@ build/
 __pycache__/
 *.pyc
 .DS_Store
-*/output/
 **/output/
+**/runs/
 MSI*.qasm
+msi*.qasm
 !circuits/ToyExample1/MSI.qasm
 !circuits/ToyExample2/MSI.qasm
 !circuits/ToyExample3/MSI.qasm
-
-/runs/
 /docs/report/*.aux
 /docs/report/*.log
 /docs/report/*.out

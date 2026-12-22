@@ -275,7 +275,7 @@ int main() {
         reorder_opt_mode() = ReorderOpt::Width;
         QuCirc qc0(dir.string(), "slack6");
         const auto msi_w = qc0.msi_circuit(dir.string(), "msi_w", false);
-        const int budget = msi_w.group.cut_after + 2;
+        const int budget = (msi_w.group.cut_after + 1) + 2;
 
         for (ReorderOpt opt : {ReorderOpt::Width, ReorderOpt::Area, ReorderOpt::MaxAge,
                                ReorderOpt::Cx, ReorderOpt::FeedbackDepth}) {
@@ -283,7 +283,7 @@ int main() {
             reorder_opt_mode() = opt;
             QuCirc qc(dir.string(), "slack6");
             MsiResult msi = qc.msi_circuit(dir.string(), "msi_opt", false);
-            require(msi.group.cut_after <= budget,
+            require(msi.group.cut_after + 1 <= budget,
                     std::string("reorder exceeded target_width under ") + reorder_opt_name(opt));
             if (opt == ReorderOpt::FeedbackDepth) {
                 require(msi.group.fb_rounds_after <= msi.group.fb_rounds_before,

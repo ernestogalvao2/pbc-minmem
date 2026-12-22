@@ -28,6 +28,8 @@ public:
     MeasurementInputError()
         : std::runtime_error(
               "Invalid circuit form: circuit has no measurements!") {}
+    explicit MeasurementInputError(const std::string& detail)
+        : std::runtime_error("Invalid circuit form: " + detail) {}
 };
 
 class StabilizerInputError : public std::runtime_error {
@@ -42,6 +44,9 @@ public:
     NonCliffordTGenInputError()
         : std::runtime_error(
               "Invalid circuit form: illegal operations are being used!") {}
+    explicit NonCliffordTGenInputError(const std::string& detail)
+        : std::runtime_error(
+              "Invalid circuit form: " + detail) {}
 };
 
 // [B1 fix, 2026-12-02] A gate acts on a qubit that was already measured
@@ -68,7 +73,7 @@ class TOnlyPathError : public std::runtime_error {
 public:
     explicit TOnlyPathError(const std::string& path)
         : std::runtime_error(path + " supports only T/T† gadgets "
-                             "(circuit contains CS/CS†/CCZ/CCX)") {}
+                             "(circuit contains non-T magic gates or rotations)") {}
 };
 
 // ---------- Verification result ----------

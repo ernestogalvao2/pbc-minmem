@@ -1,0 +1,1585 @@
+#!/usr/bin/env python3
+"""Reproducible release benchmark suite for PBC-MinMem v2.0.
+
+Generates clean, provenance-tagged JSON datasets under `--out-dir` (default:
+`build/benchmarks`, leaving tracked `results/` untouched unless `--out-dir results`
+is explicitly passed).
+
+Sections:
+  1. latency   -> bench_latency_vs_t.json
+     Inter-step controller latency vs. growing T-count at fixed (n, W).
+  2. dp        -> bench_dp_fair.json
+     Fair post-reduction exact bottleneck DP vs. beam-only, greedy-only,
+     qubit-reuse-only, and combined --reorder (incl. five_t, mixed CS/CCZ,
+     and the 200-graph gen_rankwidth_graph stress suite).
+  3. hero      -> bench_hardware_inspired.json
+     5-rotation separation, Task 1 xyz vs. joint widths, Regime-B wide_profiler
+     rows (Eagle Z62 d=20, Heron d=8, QuEra hIQP d_h=2), Task 2 live-cap rows
+     (incl. symmetric CS/CCZ mixed), and exact laptop simulations (incl. 8-angle
+     IBM Eagle curves vs. exact 19-qubit statevector).
+  4. sycamore  -> bench_sycamore_transition.json
+     10-seed Sycamore-inspired 53q OTOC transition (N_D = 20..40) with per-shot
+     all-to-all and routed 2Q counts and single-clock hardware timing metrics.
+  5. v2_suite  -> bench_v2_suite.json
+     Multi-thread CPU scaling (5-repeat medians), >=50-shot pivot-policy Pareto
+     tables with SEs, 4-architecture routing, demo_adapter 5-platform scorecards,
+     15-term TFIM-6 QWC batch estimation, --hw-virt, and 50k-shot noisy Helios
+     trajectories / blast-radius / REM normalized to exact 19q <Z_62>.
+  6. external  -> bench_external_audit.json
+     External-tool comparison audit: fresh v2.0 Qiskit Aer rerun when qiskit_aer
+     is available (statevector, extended_stabilizer, exact MPS), plus audited
+     archived Clifft 0.15.0 and PennyLane/Catalyst manifests alongside v2.0
+     PBC-MinMem runs on the identical circuits.
+
+Usage (from repository root after `make -j4 pbc libpbc bench-dp-fair demo-adapter`):
+  python3 benchmarks/run_release_benchmarks.py --section all
+  python3 benchmarks/run_release_benchmarks.py --section all --out-dir results
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import random
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+REPO = Path(__file__).resolve().parents[1]
+PBC_BIN = REPO / "build" / "pbc"
+DP_BIN = REPO / "build" / "bench_dp_fair"
+DEMO_BIN = REPO / "build" / "demo_adapter"
+HERO_DIR = REPO / "benchmarks" / "hero"
+
+sys.path.insert(0, str(HERO_DIR / "generators"))
+sys.path.insert(0, str(HERO_DIR / "tools"))
+
+from gen_ibm_ising import generate_ibm_ising_qasm  # noqa: E402
+from gen_harvard_hiqp import generate_hiqp_qasm  # noqa: E402
+from gen_google_otoc import generate_sycamore_otoc_qasm  # noqa: E402
+from gen_synthesis_bench import generate_ibm_continuous_qasm  # noqa: E402
+from fixed_circuit_metrics import parse_qasm  # noqa: E402
+from wide_profiler import profile_wide_circuit  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# Provenance & subprocess helpers
+# ---------------------------------------------------------------------------
+
+def cmd_out(args: List[str]) -> str:
+    try:
+        return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return ""
+
+
+def sha256_file(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except Exception:
+        return ""
+
+
+def sha16(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def count_qasm_original_qubits(qasm: str) -> int:
+    m = re.search(r"qreg\s+\w+\[(\d+)\]", qasm)
+    return int(m.group(1)) if m else 0
+
+
+def count_qasm_magic_in(qasm: str) -> int:
+    total = 0
+    for raw in qasm.splitlines():
+        s = raw.strip()
+        if s.startswith(("t ", "tdg ")):
+            total += 1
+        elif s.startswith(("cs ", "csdg ")):
+            total += 2
+        elif s.startswith("ccz "):
+            total += 3
+        elif s.startswith(("rz(", "p(", "u1(")):
+            total += 1
+    return total
+
+
+def host_meta() -> Dict[str, Any]:
+    cxx = os.environ.get("CXX", "g++")
+    is_mac = platform.system() == "Darwin"
+    cpu = cmd_out(["sysctl", "-n", "machdep.cpu.brand_string"]) if is_mac else ""
+    if not cpu:
+        try:
+            for ln in Path("/proc/cpuinfo").read_text().splitlines():
+                if ln.startswith("model name") and ":" in ln:
+                    cpu = ln.split(":", 1)[1].strip()
+                    break
+        except Exception:
+            pass
+    ram_gb = 0.0
+    if is_mac:
+        try:
+            ram_gb = round(int(cmd_out(["sysctl", "-n", "hw.memsize"])) / (1024 ** 3), 1)
+        except Exception:
+            pass
+    else:
+        try:
+            for ln in Path("/proc/meminfo").read_text().splitlines():
+                if ln.startswith("MemTotal:"):
+                    ram_gb = round(int(ln.split()[1]) / (1024 ** 2), 1)
+                    break
+        except Exception:
+            pass
+    git_commit = cmd_out(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]) or "exported"
+    git_dirty = bool(cmd_out(["git", "-C", str(REPO), "status", "--porcelain"]))
+    power = (cmd_out(["pmset", "-g", "ps"]).splitlines()[0] if is_mac and cmd_out(["pmset", "-g", "ps"]) else "n/a")
+    comp = (cmd_out([cxx, "--version"]).splitlines()[0] if cmd_out([cxx, "--version"]) else "unknown")
+    ver = cmd_out([str(PBC_BIN), "--version"]) or "2.0.0"
+    return {
+        "pbc_minmem_version": ver,
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "binary_sha256": sha256_file(PBC_BIN),
+        "dp_binary_sha256": sha256_file(DP_BIN),
+        "cpu": cpu or platform.processor() or "unknown",
+        "ncpu": os.cpu_count() or 1,
+        "ram_gb": ram_gb,
+        "platform": platform.platform(),
+        "compiler": comp,
+        "python": platform.python_version(),
+        "power_source": power,
+        "date": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def save_json(path: Path, data: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(path)
+    print(f"  [saved] {path}", flush=True)
+
+
+def run_pbc_json(
+    qasm: str,
+    task_flag: str,
+    extra_flags: List[str],
+    *,
+    timeout_s: float = 300.0,
+    obs_text: Optional[str] = None,
+) -> Dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="pbc-rel-") as td:
+        td_p = Path(td)
+        circ = td_p / "circ.qasm"
+        circ.write_text(qasm)
+        jout = td_p / "out.json"
+        cmd = [str(PBC_BIN), task_flag, str(circ), *extra_flags]
+        if obs_text is not None:
+            obs_f = td_p / "obs.txt"
+            obs_f.write_text(obs_text)
+            cmd.extend(["--observables", str(obs_f)])
+        cmd.extend(["--json", str(jout)])
+        t0 = time.perf_counter()
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return {
+                "status": "timeout",
+                "timeout_s": timeout_s,
+                "flags": extra_flags,
+                "input_sha256": sha16(qasm),
+                "n_qubits_original": count_qasm_original_qubits(qasm),
+                "magic_in_qasm": count_qasm_magic_in(qasm),
+            }
+        subproc_ms = (time.perf_counter() - t0) * 1000.0
+        if not jout.exists() or not jout.read_text().strip():
+            return {
+                "status": "error",
+                "rc": p.returncode,
+                "stderr": (p.stderr or p.stdout)[-400:],
+                "subproc_wall_ms": round(subproc_ms, 3),
+                "flags": extra_flags,
+                "input_sha256": sha16(qasm),
+                "n_qubits_original": count_qasm_original_qubits(qasm),
+                "magic_in_qasm": count_qasm_magic_in(qasm),
+            }
+        d = json.loads(jout.read_text())
+        d["status"] = "ok" if p.returncode == 0 else f"exit_{p.returncode}"
+        d["rc"] = p.returncode
+        d["subproc_wall_ms"] = round(subproc_ms, 3)
+        d["flags"] = extra_flags
+        d["input_sha256"] = sha16(qasm)
+        d["n_qubits_original"] = count_qasm_original_qubits(qasm)
+        d["n_qubits_post"] = d.get("q_count", d["n_qubits_original"])
+        d["magic_in_qasm"] = count_qasm_magic_in(qasm)
+        if "total_wall_s" not in d and "offline_compile_ms" in d and "shots_wall_s" in d:
+            d["total_wall_s"] = round(d["offline_compile_ms"] / 1000.0 + d["shots_wall_s"], 6)
+        return d
+
+
+def run_dp_fair(qasm: str, complete_mode: int | str = 0, dp_limit: int = 250000) -> Dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="pbc-dp-") as td:
+        circ = Path(td) / "circ.qasm"
+        circ.write_text(qasm)
+        p = subprocess.run(
+            [str(DP_BIN), str(circ), "--complete-readouts", str(complete_mode), "--dp-limit", str(dp_limit)],
+            capture_output=True, text=True, check=True, timeout=180,
+        )
+        d = json.loads(p.stdout.strip())
+        d["input_sha256"] = sha16(qasm)
+        d["complete_readouts"] = str(complete_mode)
+        return d
+
+
+# ---------------------------------------------------------------------------
+# Circuit generators (self-contained)
+# ---------------------------------------------------------------------------
+
+def gen_tfim1d(n: int, steps: int) -> str:
+    lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{n}];", f"creg c[{n}];"]
+    for _ in range(steps):
+        for i in range(n - 1):
+            lines += [f"cx q[{i}],q[{i+1}];", f"t q[{i+1}];", f"cx q[{i}],q[{i+1}];"]
+        for i in range(n):
+            lines += [f"h q[{i}];", f"t q[{i}];", f"h q[{i}];"]
+    for i in range(n):
+        lines.append(f"measure q[{i}] -> c[{i}];")
+    return "\n".join(lines) + "\n"
+
+
+def gen_tfim2d(rows: int, cols: int, steps: int) -> str:
+    n = rows * cols
+    lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{n}];", f"creg c[{n}];"]
+    bonds = []
+    for r in range(rows):
+        for c in range(cols):
+            u = r * cols + c
+            if c + 1 < cols:
+                bonds.append((u, u + 1))
+            if r + 1 < rows:
+                bonds.append((u, u + cols))
+    for _ in range(steps):
+        for u, v in bonds:
+            lines += [f"cx q[{u}],q[{v}];", f"t q[{v}];", f"cx q[{u}],q[{v}];"]
+        for i in range(n):
+            lines += [f"h q[{i}];", f"t q[{i}];", f"h q[{i}];"]
+    for i in range(n):
+        lines.append(f"measure q[{i}] -> c[{i}];")
+    return "\n".join(lines) + "\n"
+
+
+def gen_heis1d(n: int, steps: int) -> str:
+    lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{n}];", f"creg c[{n}];"]
+    for i in range(0, n, 2):
+        lines.append(f"h q[{i}];")
+    for _ in range(steps):
+        for i in range(n - 1):
+            lines += [f"cx q[{i}],q[{i+1}];", f"t q[{i+1}];", f"cx q[{i}],q[{i+1}];"]
+            lines += [
+                f"h q[{i}];", f"h q[{i+1}];",
+                f"cx q[{i}],q[{i+1}];", f"t q[{i+1}];", f"cx q[{i}],q[{i+1}];",
+                f"h q[{i}];", f"h q[{i+1}];",
+            ]
+            lines += [
+                f"sdg q[{i}];", f"h q[{i}];", f"sdg q[{i+1}];", f"h q[{i+1}];",
+                f"cx q[{i}],q[{i+1}];", f"t q[{i+1}];", f"cx q[{i}],q[{i+1}];",
+                f"h q[{i}];", f"s q[{i}];", f"h q[{i+1}];", f"s q[{i+1}];",
+            ]
+    for i in range(n):
+        lines.append(f"measure q[{i}] -> c[{i}];")
+    return "\n".join(lines) + "\n"
+
+
+def gen_rqc_5x5(t_cnt: int, seed: int) -> str:
+    rng = random.Random(seed)
+    n = 25
+    lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{n}];", f"creg c[{n}];"]
+    for i in range(n):
+        lines.append(f"h q[{i}];")
+    edges = []
+    for r in range(5):
+        for c in range(5):
+            u = r * 5 + c
+            if c + 1 < 5:
+                edges.append((u, u + 1))
+            if r + 1 < 5:
+                edges.append((u, u + 5))
+    t_cycles = sorted(rng.sample(range(40), min(40, t_cnt)))
+    rem_t = t_cnt
+    for cyc in range(40):
+        u, v = rng.choice(edges)
+        lines.append(f"cx q[{u}],q[{v}];")
+        for _ in range(3):
+            q = rng.randrange(n)
+            lines.append(f"{rng.choice(['h', 's'])} q[{q}];")
+        if rem_t > 0 and (cyc in t_cycles or 40 - cyc <= rem_t):
+            q = rng.randrange(n)
+            lines.append(f"t q[{q}];")
+            rem_t -= 1
+    for i in range(n):
+        lines.append(f"measure q[{i}] -> c[{i}];")
+    return "\n".join(lines) + "\n"
+
+
+def gen_rankwidth_graph(n: int, seed: int) -> str:
+    """Canonical random graph-state circuit with commuting T gates (all 2^n prefixes legal)."""
+    rng = random.Random(seed)
+    lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{n}];", f"creg c[{n}];"]
+    for i in range(n):
+        lines.append(f"h q[{i}];")
+    for i in range(n):
+        for j in range(i + 1, n):
+            if rng.random() < 0.5:
+                lines.append(f"cz q[{i}],q[{j}];")
+    for i in range(n):
+        lines.append(f"t q[{i}];")
+    for i in range(n):
+        lines.append(f"h q[{i}];")
+    for i in range(n):
+        lines.append(f"measure q[{i}] -> c[{i}];")
+    return "\n".join(lines) + "\n"
+
+
+def exact_19q_z62(qasm: str) -> float:
+    """Exact dense NumPy statevector <Z_meas> for 19-qubit lightcone Eagle Z62."""
+    import numpy as np
+
+    c = parse_qasm(qasm)
+    n = c.n_qubits
+    assert n <= 20 and len(c.measures) == 1
+    meas_q = c.measures[0][0]
+    sv = np.zeros(1 << n, dtype=np.complex128)
+    sv[0] = 1.0
+    sv = sv.reshape((2,) * n)
+
+    H = np.array([[1.0, 1.0], [1.0, -1.0]], dtype=np.complex128) / math.sqrt(2.0)
+    S = np.array([1.0, 1j], dtype=np.complex128)
+    SDG = np.array([1.0, -1j], dtype=np.complex128)
+    T = np.array([1.0, np.exp(1j * math.pi / 4.0)], dtype=np.complex128)
+    TDG = np.array([1.0, np.exp(-1j * math.pi / 4.0)], dtype=np.complex128)
+
+    def apply_diag(q: int, d: np.ndarray) -> None:
+        sl = [slice(None)] * n
+        sl[q] = 1
+        sv[tuple(sl)] *= d[1]
+
+    for op in c.gates:
+        g = op.name
+        qs = op.qubits
+        if g == "h":
+            q = qs[0]
+            sl0 = [slice(None)] * n; sl0[q] = 0
+            sl1 = [slice(None)] * n; sl1[q] = 1
+            a = sv[tuple(sl0)].copy()
+            b = sv[tuple(sl1)].copy()
+            inv_s2 = 1.0 / math.sqrt(2.0)
+            sv[tuple(sl0)] = (a + b) * inv_s2
+            sv[tuple(sl1)] = (a - b) * inv_s2
+        elif g == "x":
+            q = qs[0]
+            sv = np.flip(sv, axis=q)
+        elif g == "z":
+            apply_diag(qs[0], np.array([1.0, -1.0]))
+        elif g == "s":
+            apply_diag(qs[0], S)
+        elif g == "sdg":
+            apply_diag(qs[0], SDG)
+        elif g == "t":
+            apply_diag(qs[0], T)
+        elif g == "tdg":
+            apply_diag(qs[0], TDG)
+        elif g.startswith(("rz(", "p(", "u1(")):
+            ang = float(g.split("(", 1)[1].rstrip(")"))
+            apply_diag(qs[0], np.array([1.0, np.exp(1j * ang)]))
+        elif g == "cz":
+            sl = [slice(None)] * n
+            sl[qs[0]] = 1
+            sl[qs[1]] = 1
+            sv[tuple(sl)] *= -1.0
+        elif g == "cx":
+            ctrl, tgt = qs
+            sl1 = [slice(None)] * n
+            sl1[ctrl] = 1
+            sv[tuple(sl1)] = np.flip(sv[tuple(sl1)], axis=tgt if tgt < ctrl else tgt - 1)
+        else:
+            raise ValueError(f"Unsupported gate in exact_19q_z62: {g}")
+
+    sl1 = [slice(None)] * n
+    sl1[meas_q] = 1
+    p1 = float(np.sum(np.abs(sv[tuple(sl1)]) ** 2))
+    return 1.0 - 2.0 * p1
+
+
+# ---------------------------------------------------------------------------
+# Section 1: Inter-step controller latency vs. growing t at fixed (n, W)
+# ---------------------------------------------------------------------------
+
+def run_section_latency(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 1: Controller Latency vs. Growing t at Fixed (n, W) ===", flush=True)
+    cases = [
+        ("1D Ising n=24", 24, d, gen_tfim1d(24, d), 10 if quick else 50)
+        for d in ([1, 2, 4] if quick else [1, 2, 4, 6, 8])
+    ] + [
+        ("2D 4x4 grid", 16, d, gen_tfim2d(4, 4, d), 10 if quick else 50)
+        for d in ([1, 2] if quick else [1, 2, 3, 4])
+    ] + [
+        ("2D 8x8 grid", 64, d, gen_tfim2d(8, 8, d), 5 if quick else (20 if d >= 3 else 50))
+        for d in ([1, 2] if quick else [1, 2, 3])
+    ]
+
+    rows = []
+    for family, n, depth, qasm, shots in cases:
+        for pol in ("newest", "oldest"):
+            flags = [
+                "--mbqc", "--reorder", "--null-backend", "--profile-latency",
+                "--pivot-policy", pol, "--shots", str(shots), "--threads", "1", "--seed", "7",
+            ]
+            d = run_pbc_json(qasm, "--task1", flags)
+            lp = d["latency_profile"]
+            row = {
+                "family": family,
+                "n_qubits": n,
+                "depth": depth,
+                "pivot_policy": pol,
+                "shots": shots,
+                "seed": 7,
+                "threads": 1,
+                "input_sha256": d["input_sha256"],
+                "t_in": d["group_pass"]["magic_in"],
+                "t_out": d["t_count"],
+                "peak_live": lp["peak_live"],
+                "parity_cx_per_shot": round(lp["parity_cx"] / max(1, lp["sessions"]), 2),
+                "inter_step_ctrl_us": lp["inter_step_ctrl_us"],
+                "qubit_lifetime_steps": lp["qubit_lifetime_steps"],
+                "offline_compile_ms": d["offline_compile_ms"],
+                "synthetic": True,
+                "status": d["status"],
+            }
+            rows.append(row)
+            print(
+                f"  {family:15s} d={depth} ({pol:6s}) t={row['t_in']:4d}->{row['t_out']:4d} "
+                f"W={row['peak_live']:2d} p50={row['inter_step_ctrl_us']['p50']:.3f}us "
+                f"p95={row['inter_step_ctrl_us']['p95']:.3f}us maxAge={row['qubit_lifetime_steps']['max']:.0f}",
+                flush=True,
+            )
+
+    save_json(out_dir / "bench_latency_vs_t.json", {
+        "meta": host_meta(),
+        "description": "Inter-step classical controller latency vs. growing t at fixed (n, W) under NullBackend",
+        "rows": rows,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Section 2: Fair Same-Instance Post-Reduction DP vs. --reorder Audit
+# ---------------------------------------------------------------------------
+
+def run_section_dp_fair(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 2: Fair Post-Reduction Exact DP vs. --reorder ===", flush=True)
+    cases: List[Tuple[str, str, str, int | str]] = [
+        ("Five-T (3q, 5T, off)", "partial_readout", (REPO / "examples/five_t.qasm").read_text(), "off"),
+        ("Five-T (3q, 5T, joint)", "partial_readout", (REPO / "examples/five_t.qasm").read_text(), "joint"),
+        ("Mixed CS+CCZ (3q, off)", "multi_block", (REPO / "examples/paper/mixed.qasm").read_text(), "off"),
+        ("Mixed CS+CCZ (3q, joint)", "multi_block", (REPO / "examples/paper/mixed.qasm").read_text(), "joint"),
+        ("Chain4 layers (4q, 7T)", "structured", (REPO / "examples/paper/chain_layers.qasm").read_text(), "off"),
+        ("Chain4 sweep (4q, 7T)", "structured", (REPO / "examples/paper/chain_sweep.qasm").read_text(), "off"),
+        ("Ising 2x3 d=1 (6q, 13T)", "structured_grid", gen_tfim2d(2, 3, 1), "off"),
+        ("Ising 2x4 d=1 (8q, 18T)", "structured_grid", gen_tfim2d(2, 4, 1), "off"),
+        ("Ising 3x3 d=1 (9q, 21T)", "structured_grid", gen_tfim2d(3, 3, 1), "off"),
+        ("Ising 1D n=8 d=1 (8q, 15T)", "structured", gen_tfim1d(8, 1), "off"),
+        ("Heis 1D n=6 d=1 (6q, 15T)", "structured", gen_heis1d(6, 1), "off"),
+        ("IBM Eagle Z62 d=3 LC (10q)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "xyz"),
+        ("IBM Eagle Z62 d=3 LC (10q, joint)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "joint"),
+    ]
+    for s in (5, 11, 17, 19, 23):
+        cases.append((f"RQC 5x5 10T s={s}", "rqc_5x5", gen_rqc_5x5(10, s), "off"))
+        cases.append((f"RQC 5x5 16T s={s}", "rqc_5x5", gen_rqc_5x5(16, s), "off"))
+    for n, seeds in [(9, [101, 102, 103]), (10, [201, 202, 203]), (11, [301, 302, 303, 7026]), (12, [7014, 7039])]:
+        for s in seeds:
+            cases.append((f"RankWidth n={n} s={s}", "rankwidth_graph", gen_rankwidth_graph(n, s), "off"))
+
+    rows = []
+    for label, family, qasm, cm in cases:
+        d = run_dp_fair(qasm, complete_mode=cm, dp_limit=250000)
+        d["circuit"] = label
+        d["family"] = family
+        d["status"] = "ok" if d["dp_solved"] else "dp_limit_exceeded"
+        rows.append(d)
+        print(
+            f"  {label:35s} K={d['k_events']:2d} in={d['input_peak']} dp={d['dp_peak']} "
+            f"beam={d['beam_only_peak']} grd={d['greedy_only_peak']} qru={d['qreuse_only_peak']} "
+            f"comb={d['combined_peak']} gap={d['gap_combined']} ({d['dp_ms']:.2f}ms)",
+            flush=True,
+        )
+
+    # Full 200-graph RankWidth stress sweep (n=9..12, seeds 7001..7050)
+    stress_misses = []
+    stress_nontrivial = 0
+    stress_total = 0
+    if not quick:
+        print("  Running 200-graph RankWidth stress sweep (n=9..12, s=7001..7050)...", flush=True)
+        for n in (9, 10, 11, 12):
+            for s in range(7001, 7051):
+                qasm = gen_rankwidth_graph(n, s)
+                d = run_dp_fair(qasm, complete_mode="off", dp_limit=250000)
+                assert d["dp_solved"], f"DP exceeded limit on n={n} s={s}"
+                stress_total += 1
+                if d["input_peak"] > d["dp_peak"]:
+                    stress_nontrivial += 1
+                if d["combined_peak"] != d["dp_peak"] or d["beam_only_peak"] != d["dp_peak"]:
+                    stress_misses.append({
+                        "n": n, "seed": s, "input_peak": d["input_peak"],
+                        "dp_peak": d["dp_peak"], "beam_only_peak": d["beam_only_peak"],
+                        "combined_peak": d["combined_peak"], "input_sha256": d["input_sha256"],
+                    })
+        print(
+            f"  200-graph RankWidth sweep: {stress_total - len(stress_misses)}/{stress_total} exact "
+            f"(misses={len(stress_misses)}: {[(m['n'], m['seed'], m['dp_peak'], m['combined_peak']) for m in stress_misses]})",
+            flush=True,
+        )
+
+    solved = [r for r in rows if r["dp_solved"]]
+    nontrivial_k = [r for r in solved if r["k_events"] > 1]
+    nontrivial_imp = [r for r in solved if r["input_peak"] > r["dp_peak"]]
+    summary = {
+        "total_curated_cases": len(rows),
+        "dp_solved": len(solved),
+        "nontrivial_k_gt_1": len(nontrivial_k),
+        "nontrivial_input_gt_dp": len(nontrivial_imp),
+        "beam_exact_matches": sum(1 for r in solved if r["beam_only_peak"] == r["dp_peak"]),
+        "combined_exact_matches": sum(1 for r in solved if r["combined_peak"] == r["dp_peak"]),
+        "max_gap_beam": max((r["gap_beam"] for r in solved), default=0),
+        "max_gap_combined": max((r["gap_combined"] for r in solved), default=0),
+        "rankwidth_200_sweep": {
+            "total": stress_total,
+            "nontrivial_input_gt_dp": stress_nontrivial,
+            "exact_matches": stress_total - len(stress_misses),
+            "misses": stress_misses,
+        },
+    }
+    print(f"  Summary: {summary}", flush=True)
+    save_json(out_dir / "bench_dp_fair.json", {
+        "meta": host_meta(),
+        "description": "Same-instance post-reduction exact DP vs. beam-only, greedy-only, qubit-reuse-only, and combined --reorder",
+        "summary": summary,
+        "rows": rows,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Section 3: Hardware-Inspired Benchmarks (Task 1, Regime-B, Task 2, Laptop)
+# ---------------------------------------------------------------------------
+
+def run_section_hero(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 3: Hardware-Inspired Benchmarks & Exact Laptop Simulations ===", flush=True)
+
+    # 3A: 5-rotation separation
+    five_t = (REPO / "examples/five_t.qasm").read_text()
+    sep_rows = []
+    for mode in ("off", "z", "xyz", "joint"):
+        flags = [
+            "--mbqc", "--two-sided", "--complete-readouts", mode,
+            "--shots", "256" if quick else "4096", "--threads", "1", "--seed", "7", "--reference-backend",
+        ]
+        d = run_pbc_json(five_t, "--task1", flags)
+        sep_rows.append({
+            "mode": mode,
+            "input_sha256": d["input_sha256"],
+            "n_qubits_original": d["n_qubits_original"],
+            "n_qubits_post": d["n_qubits_post"],
+            "live_probe": d["live_probe"],
+            "sv_max_live": d["sv_max_live"],
+            "histogram": d["histogram"],
+            "flags": flags,
+            "status": d["status"],
+        })
+        print(f"  [3A five_t] {mode:5s}: live_probe={d['live_probe']} sv_max_live={d['sv_max_live']} hist={d['histogram']}", flush=True)
+
+    # 3B: Task 1 completion widths (xyz vs joint) with explicit original vs post qubits
+    t1_specs: List[Tuple[str, str, Dict[str, Any], int, int]] = [
+        ("IBM Eagle Z62 d=5 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True), 100 if not quick else 10, 1),
+        ("IBM Eagle O10 d=5 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O10", theta="pi4", lightcone_prune=True), 100 if not quick else 10, 1),
+        ("IBM Eagle O17 d=5 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True), 50 if not quick else 10, 1),
+        ("IBM Eagle full d=5 (127q)", *generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="full", theta="pi4", lightcone_prune=False), 4 if not quick else 1, 4),
+        ("IBM Heron full d=5 (156q)", *generate_ibm_ising_qasm(chip="heron156", steps=5, observable_name="full", theta="pi4", lightcone_prune=False), 4 if not quick else 1, 4),
+        ("QuEra hIQP 48q (Bluvstein2024)", *generate_hiqp_qasm(variant="bluvstein2024", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024), 50 if not quick else 10, 4),
+        ("QuEra hIQP 48q (Hangleiter2025)", *generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024), 50 if not quick else 10, 4),
+        ("Sycamore 53q K=20 N_D=24 s=2028", *generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028), 50 if not quick else 10, 4),
+        ("Sycamore 53q K=18 N_D=40 s=2021", *generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021), 20 if not quick else 4, 4),
+        ("Sycamore 53q K=18 N_D=50 s=2021", *generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=50, q_b_coord=(4, 7), lightcone_filter=True, seed=2021), 20 if not quick else 4, 4),
+    ]
+    t1_rows = []
+    for label, qasm, meta, shots, thr in t1_specs:
+        entry: Dict[str, Any] = {
+            "circuit": label,
+            "input_sha256": sha16(qasm),
+            "n_qubits_original": count_qasm_original_qubits(qasm),
+            "magic_in_qasm": count_qasm_magic_in(qasm),
+            "generator_meta": meta,
+            "shots": shots,
+            "threads": thr,
+            "seed": 7,
+        }
+        for cm in ("xyz", "joint"):
+            # Skip full-chip xyz duplicate since all qubits are measured (completion is no-op)
+            if "full" in label and cm == "xyz":
+                continue
+            flags = ["--mbqc", "--reorder", "--complete-readouts", cm, "--shots", str(shots), "--threads", str(thr), "--seed", "7"]
+            if ("Sycamore" in label and "N_D=40" in label and cm == "xyz") or ("Bluvstein2024" in label):
+                flags.append("--dummy")
+            d = run_pbc_json(qasm, "--task1", flags)
+            entry[cm] = {
+                "status": d["status"],
+                "synthetic": d.get("synthetic", "--dummy" in flags),
+                "n_qubits_post": d.get("n_qubits_post"),
+                "magic_in": d.get("group_pass", {}).get("magic_in"),
+                "magic_out": d.get("group_pass", {}).get("magic_out"),
+                "live_probe": d.get("live_probe"),
+                "sv_max_live": d.get("sv_max_live"),
+                "compile_ms": d.get("offline_compile_ms"),
+                "shots_wall_s": d.get("shots_wall_s"),
+                "total_wall_s": d.get("total_wall_s"),
+                "subproc_wall_ms": d.get("subproc_wall_ms"),
+                "flags": flags,
+            }
+            print(
+                f"  [3B] {label:32s} [{cm:5s}] n={entry['n_qubits_original']}->{entry[cm]['n_qubits_post']} "
+                f"magic={entry[cm]['magic_in']}->{entry[cm]['magic_out']} "
+                f"probe={entry[cm]['live_probe']} sv={entry[cm]['sv_max_live']}",
+                flush=True,
+            )
+        t1_rows.append(entry)
+
+    # 3B-wide: Regime-B arbitrary-width profiles via wide_profiler.py
+    wide_rows = []
+    if not quick:
+        wide_specs = [
+            ("IBM Eagle Z62 d=20 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=20, observable_name="Z62", theta="pi4", lightcone_prune=True), 1, ["xyz", "joint"]),
+            ("IBM Heron full d=8 (156q)", *generate_ibm_ising_qasm(chip="heron156", steps=8, observable_name="full", theta="pi4", lightcone_prune=False), 1, ["joint"]),
+            ("QuEra hIQP 48q d_h=2 (Hangleiter2025)", *generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=2, ccz_mode="native", seed=2024), 3, ["joint"]),
+        ]
+        for label, qasm, meta, bsize, modes in wide_specs:
+            with tempfile.TemporaryDirectory(prefix="pbc-wide-") as td:
+                qp = Path(td) / "circ.qasm"
+                qp.write_text(qasm)
+                entry_w: Dict[str, Any] = {
+                    "circuit": label,
+                    "input_sha256": sha16(qasm),
+                    "n_qubits_original": count_qasm_original_qubits(qasm),
+                    "magic_in_qasm": count_qasm_magic_in(qasm),
+                    "generator_meta": meta,
+                    "block_size": bsize,
+                }
+                for cm in modes:
+                    print(f"  [3B-wide] {label} [{cm}]...", flush=True)
+                    wp = profile_wide_circuit(
+                        qp, extra_flags=["--reorder", "--complete-readouts", cm],
+                        block_size=bsize, shots=10, seed=7, timeout_s=600,
+                    )
+                    entry_w[cm] = wp
+                    print(
+                        f"    -> w_peak={wp['w_peak_pbc']} t_out={wp['t_count']} "
+                        f"newest_cx={wp['newest']['parity_cx_mean']} oldest_cx={wp['oldest']['parity_cx_mean']}",
+                        flush=True,
+                    )
+                wide_rows.append(entry_w)
+
+    # 3C: Task 2 live-cap hybrid estimation (hero circuits + symmetric CS/CCZ mixed)
+    t2_specs = [
+        ("Mixed CS+CCZ native", (REPO / "examples/paper/mixed.qasm").read_text(), [3, 2], 0.05, 0.99, 1, "joint"),
+        ("Mixed CS+CCZ T-synth", (REPO / "examples/paper/mixed_synth.qasm").read_text(), [3, 2], 0.05, 0.99, 1, "joint"),
+        ("IBM Eagle Z62 d=5 LC", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], [5, 4], 0.05, 0.99, 1, "joint"),
+        ("IBM Eagle O10 d=5 LC", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O10", theta="pi4", lightcone_prune=True)[0], [7], 0.05, 0.99, 1, "joint"),
+        ("IBM Eagle O17 d=5 LC", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0], [9], 0.05, 0.99, 1, "joint"),
+        ("IBM Eagle Z62 d=8 LC", generate_ibm_ising_qasm(chip="eagle127", steps=8, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], [11], 0.05, 0.99, 4, "joint"),
+        ("Sycamore 53q K=20 N_D=24 s=2028", generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0], [6, 5, 4], 0.05, 0.99, 4, "joint"),
+    ]
+    if quick:
+        t2_specs = t2_specs[:3]
+    t2_rows = []
+    for label, qasm, caps, prec, conf, thr, cm in t2_specs:
+        for cap in caps:
+            flags = [
+                "--cap", str(cap), "--adaptive", "--opt-sampling",
+                "--complete-readouts", cm,
+                "--precision", str(prec), "--confidence", str(conf),
+                "--threads", str(thr), "--seed", "7",
+            ]
+            d = run_pbc_json(qasm, "--task2", flags)
+            plan_kind = ("tree" if d.get("used_adaptive") else "fixed") if d["status"] == "ok" else None
+            row = {
+                "circuit": label,
+                "input_sha256": d["input_sha256"],
+                "n_qubits_original": d["n_qubits_original"],
+                "cap": cap,
+                "complete_readouts": cm,
+                "precision": prec,
+                "confidence": conf,
+                "threads": thr,
+                "seed": 7,
+                "flags": flags,
+                "status": d["status"],
+                "selected_plan": plan_kind,
+                "reg_base": d.get("reg_base"),
+                "worst_reg": d.get("worst_reg"),
+                "live_max": d.get("live_max"),
+                "n_compiled": d.get("n_compiled"),
+                "l1_norm": d.get("l1_norm"),
+                "samples": d.get("samples"),
+                "static_samples_ref": d.get("static_samples_ref"),
+                "probability": d.get("probability"),
+                "expectation_z": d.get("expectation_z"),
+                "offline_plan_ms": d.get("offline_plan_ms"),
+                "total_wall_s": d.get("total_wall_s"),
+                "subproc_wall_ms": d.get("subproc_wall_ms"),
+                "error": d.get("stderr") if d["status"] != "ok" else None,
+            }
+            t2_rows.append(row)
+            if d["status"] == "ok":
+                print(
+                    f"  [3C] {label:32s} cap={cap:2d} plan={plan_kind:5s} "
+                    f"live={row['live_max']} L1={row['l1_norm']:.4f} N={row['samples']} "
+                    f"p={row['probability']:.5f} wall={row['total_wall_s']:.4f}s",
+                    flush=True,
+                )
+            else:
+                print(f"  [3C] {label:32s} cap={cap:2d} STATUS={d['status']}: {d.get('stderr', '')[:120]}", flush=True)
+
+    # 3D: Exact laptop simulations + 8-angle IBM Eagle continuous-angle curves
+    laptop_rows = []
+    ibm_curves: Dict[str, List[Dict[str, Any]]] = {"Z62_d5": [], "O10_d5": [], "O17_d5": []}
+    if not quick:
+        laptop_specs = [
+            ("IBM Eagle full d=3 (127q)", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="full", theta="pi4", lightcone_prune=False)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "2000", "--threads", "8", "--seed", "7"]),
+            ("IBM Heron full d=3 (156q)", generate_ibm_ising_qasm(chip="heron156", steps=3, observable_name="full", theta="pi4", lightcone_prune=False)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "2000", "--threads", "8", "--seed", "7"]),
+            ("IBM Eagle full d=5 (127q)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="full", theta="pi4", lightcone_prune=False)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "16", "--threads", "4", "--seed", "7"]),
+            ("IBM Heron full d=5 (156q)", generate_ibm_ising_qasm(chip="heron156", steps=5, observable_name="full", theta="pi4", lightcone_prune=False)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "16", "--threads", "4", "--seed", "7"]),
+            ("QuEra hIQP 48q (Hangleiter2025, 1k, 4T)", generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "1000", "--threads", "4", "--seed", "7"]),
+            ("QuEra hIQP 48q (Hangleiter2025, 1k, 1T)", generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "1000", "--threads", "1", "--seed", "7"]),
+            ("Sycamore 53q K=20 N_D=24 (100k, 8T)", generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "100000", "--threads", "8", "--seed", "7"]),
+            ("Sycamore 53q K=18 N_D=40 (100k, 8T)", generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "100000", "--threads", "8", "--seed", "7"]),
+            ("Sycamore 53q K=18 N_D=50 (1k, 8T)", generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=50, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0], ["--mbqc", "--reorder", "--complete-readouts", "joint", "--shots", "1000", "--threads", "8", "--seed", "7"]),
+        ]
+        for label, qasm, flags in laptop_specs:
+            d = run_pbc_json(qasm, "--task1", flags)
+            h = d.get("histogram", {})
+            c0, c1 = h.get("0", 0), h.get("1", 0)
+            ez = round((c0 - c1) / (c0 + c1), 6) if (c0 + c1) > 0 and set(h) <= {"0", "1"} else None
+            row = {
+                "circuit": label,
+                "input_sha256": d["input_sha256"],
+                "n_qubits_original": d["n_qubits_original"],
+                "n_qubits_post": d["n_qubits_post"],
+                "t_count": d.get("t_count"),
+                "shots": d.get("shots"),
+                "threads": d.get("threads"),
+                "live_probe": d.get("live_probe"),
+                "sv_max_live": d.get("sv_max_live"),
+                "compile_ms": d.get("offline_compile_ms"),
+                "shots_wall_s": d.get("shots_wall_s"),
+                "total_wall_s": d.get("total_wall_s"),
+                "subproc_wall_ms": d.get("subproc_wall_ms"),
+                "expectation_z": ez,
+                "rus_failures": d.get("rus_failures", 0),
+                "flags": flags,
+                "status": d["status"],
+            }
+            laptop_rows.append(row)
+            print(
+                f"  [3D] {label:42s} W={row['sv_max_live']:2d} "
+                f"shots={row['shots_wall_s']:.3f}s total={row['total_wall_s']:.3f}s",
+                flush=True,
+            )
+
+        # 8-angle IBM Eagle d=5 curves (Z62, O10, O17) with exact 19q SV for Z62
+        angles = [
+            ("pi/16", math.pi / 16.0, False),
+            ("pi/8", math.pi / 8.0, False),
+            ("3pi/16", 3.0 * math.pi / 16.0, False),
+            ("pi/4", math.pi / 4.0, True),
+            ("5pi/16", 5.0 * math.pi / 16.0, False),
+            ("3pi/8", 3.0 * math.pi / 8.0, False),
+            ("7pi/16", 7.0 * math.pi / 16.0, False),
+            ("pi/2-1e-3", math.pi / 2.0 - 1e-3, False),
+        ]
+        for obs_name, key, nshots in [("Z62", "Z62_d5", 50000), ("O10", "O10_d5", 20000), ("O17", "O17_d5", 20000)]:
+            for alabel, aval, is_pi4 in angles:
+                if is_pi4:
+                    qasm, _ = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name=obs_name, theta="pi4", lightcone_prune=True)
+                else:
+                    qasm, _ = generate_ibm_continuous_qasm(chip="eagle127", steps=5, observable_name=obs_name, theta_h=aval, synth_k=None, lightcone_prune=True)
+                flags = ["--mbqc", "--reorder", "--complete-readouts", "joint", "--rus-cap", "25", "--shots", str(nshots), "--threads", "8", "--seed", "7"]
+                d = run_pbc_json(qasm, "--task1", flags)
+                h = d["histogram"]
+                c0, c1 = h.get("0", 0), h.get("1", 0)
+                p1 = c1 / (c0 + c1)
+                ez = (c0 - c1) / (c0 + c1)
+                se = 2.0 * math.sqrt(max(0.0, p1 * (1.0 - p1)) / (c0 + c1))
+                entry_c: Dict[str, Any] = {
+                    "observable": obs_name,
+                    "theta_label": alabel,
+                    "theta_rad": round(aval, 8),
+                    "shots": nshots,
+                    "threads": 8,
+                    "seed": 7,
+                    "input_sha256": d["input_sha256"],
+                    "live_probe": d["live_probe"],
+                    "sv_max_live": d["sv_max_live"],
+                    "expectation_z": round(ez, 6),
+                    "stderr_z": round(se, 6),
+                    "rus_failures": d.get("rus_failures", 0),
+                    "compile_ms": d["offline_compile_ms"],
+                    "shots_wall_s": d["shots_wall_s"],
+                    "total_wall_s": d["total_wall_s"],
+                    "status": d["status"],
+                }
+                if obs_name == "Z62":
+                    ex = exact_19q_z62(qasm)
+                    ex_p1 = 0.5 * (1.0 - ex)
+                    ex_se = 2.0 * math.sqrt(max(1e-12, ex_p1 * (1.0 - ex_p1)) / nshots)
+                    entry_c["exact_19q_z"] = round(ex, 6)
+                    entry_c["z_score"] = round(abs(ez - ex) / ex_se, 3)
+                ibm_curves[key].append(entry_c)
+            print(
+                f"  [3D-curve] {key}: W_peaks={[r['sv_max_live'] for r in ibm_curves[key]]}, "
+                f"total_s={sum(r['total_wall_s'] for r in ibm_curves[key]):.2f}s, "
+                f"rus_fail={sum(r['rus_failures'] for r in ibm_curves[key])}",
+                flush=True,
+            )
+
+    save_json(out_dir / "bench_hardware_inspired.json", {
+        "meta": host_meta(),
+        "description": "Hardware-inspired Task 1, Regime-B wide profiler, Task 2 live-cap, and exact laptop simulation suite",
+        "five_t_separation": sep_rows,
+        "task1_completion": t1_rows,
+        "wide_regime_b": wide_rows,
+        "task2_cap": t2_rows,
+        "laptop_exact": laptop_rows,
+        "ibm_d5_curves": ibm_curves,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Section 4: 10-Seed Sycamore Transition (Per-Shot Routed CX & Single Clock)
+# ---------------------------------------------------------------------------
+
+def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 4: 10-Seed Sycamore-Inspired N_D=20..40 Transition ===", flush=True)
+    nd_list = [20, 28] if quick else [20, 24, 28, 32, 36, 40]
+    seeds = [2021, 2022] if quick else list(range(2021, 2031))
+    summary_rows = []
+    per_seed = []
+
+    for nd in nd_list:
+        for mode in ("xyz", "joint"):
+            w_vals, all2all_cx, routed_cx_ps, shot_ms_vals, age_t2_vals, proxy_vals = [], [], [], [], [], []
+            native_2q_ref = None
+            n_iswap_ref = None
+            n_cz_ref = None
+            for s in seeds:
+                qasm, meta = generate_sycamore_otoc_qasm(
+                    cycles=20, n_nonclifford_u=nd, q_b_coord=(5, 7), lightcone_filter=True, seed=s,
+                )
+                native_2q_ref = meta["native_2q_gates"]
+                n_iswap_ref = meta["n_iswap_total"]
+                n_cz_ref = meta["native_2q_gates"] - meta["n_iswap_total"]
+                flags = [
+                    "--mbqc", "--reorder", "--complete-readouts", mode,
+                    "--pivot-policy", "oldest", "--null-backend", "--profile-latency",
+                    "--hw-report", "--target-arch", "sc-heavyhex",
+                    "--shots", "10", "--threads", "1", "--seed", "7",
+                ]
+                d = run_pbc_json(qasm, "--task1", flags)
+                if d["status"] != "ok":
+                    per_seed.append({"nd": nd, "mode": mode, "seed": s, "status": d["status"]})
+                    continue
+                lp = d["latency_profile"]
+                ns = max(1, int(lp["sessions"]))
+                rr = d.get("routed_report", {})
+                a2a = lp["parity_cx"] / ns
+                rcx = (rr["routed_cx"] / ns) if "routed_cx" in rr else a2a
+                w_vals.append(lp["peak_live"])
+                all2all_cx.append(a2a)
+                routed_cx_ps.append(rcx)
+                if rr:
+                    shot_ms_vals.append(rr["shot_ms"])
+                    age_t2_vals.append(rr["max_age_over_t2"])
+                    proxy_vals.append(rr.get("heuristic_error_proxy", 0.0))
+                per_seed.append({
+                    "nd": nd, "mode": mode, "seed": s,
+                    "input_sha256": d["input_sha256"],
+                    "fixed_native_2q": native_2q_ref,
+                    "fixed_n_iswap": n_iswap_ref,
+                    "fixed_n_cz": n_cz_ref,
+                    "sessions": ns,
+                    "peak_live": lp["peak_live"],
+                    "all_to_all_cx_per_shot": round(a2a, 2),
+                    "routed_cx_per_shot": round(rcx, 2),
+                    "routed_cx_total": rr.get("routed_cx"),
+                    "cx_overhead": round(rcx / max(1e-9, a2a), 4),
+                    "sc_shot_ms": rr.get("shot_ms"),
+                    "sc_mean_age_us": rr.get("mean_age_us"),
+                    "sc_max_age_us": rr.get("max_age_us"),
+                    "sc_max_age_over_t2": rr.get("max_age_over_t2"),
+                    "sc_heuristic_error_proxy": rr.get("heuristic_error_proxy"),
+                    "status": "ok",
+                })
+            if w_vals:
+                med_a2a = statistics.median(all2all_cx)
+                med_rcx = statistics.median(routed_cx_ps)
+                srow = {
+                    "nd": nd,
+                    "mode": mode,
+                    "n_seeds": len(w_vals),
+                    "fixed_native_2q": native_2q_ref,
+                    "fixed_n_iswap": n_iswap_ref,
+                    "fixed_n_cz": n_cz_ref,
+                    "w_min": min(w_vals),
+                    "w_median": statistics.median(w_vals),
+                    "w_max": max(w_vals),
+                    "all_to_all_cx_median": round(med_a2a, 2),
+                    "all_to_all_cx_min": round(min(all2all_cx), 2),
+                    "all_to_all_cx_max": round(max(all2all_cx), 2),
+                    "routed_cx_per_shot_median": round(med_rcx, 2),
+                    "routed_cx_per_shot_min": round(min(routed_cx_ps), 2),
+                    "routed_cx_per_shot_max": round(max(routed_cx_ps), 2),
+                    "beats_native_2q_all_to_all": med_a2a < native_2q_ref,
+                    "beats_native_2q_routed": med_rcx < native_2q_ref,
+                    "sc_shot_ms_median": round(statistics.median(shot_ms_vals), 4) if shot_ms_vals else None,
+                    "sc_max_age_over_t2_median": round(statistics.median(age_t2_vals), 4) if age_t2_vals else None,
+                    "sc_heuristic_error_proxy_median": round(statistics.median(proxy_vals), 6) if proxy_vals else None,
+                }
+                summary_rows.append(srow)
+                print(
+                    f"  N_D={nd:2d} [{mode:5s}] W={srow['w_min']}..{srow['w_max']} (med {srow['w_median']:.1f}) | "
+                    f"2Q_all2all={srow['all_to_all_cx_median']:.1f} | 2Q_routed={srow['routed_cx_per_shot_median']:.1f} "
+                    f"(fixed={native_2q_ref}: {n_iswap_ref} iSWAP + {n_cz_ref} CZ) | "
+                    f"SC shot={srow['sc_shot_ms_median']}ms age/T2={srow['sc_max_age_over_t2_median']}",
+                    flush=True,
+                )
+
+    save_json(out_dir / "bench_sycamore_transition.json", {
+        "meta": host_meta(),
+        "description": "10-seed Sycamore-inspired 53q OTOC (K=20, N_D=20..40) with per-shot all-to-all & routed 2Q counts and unified single-clock hardware timing",
+        "summary": summary_rows,
+        "per_seed": per_seed,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Section 5: Reproducible v2.0 Suite (replaces untraceable v2-curation-bench.json)
+# ---------------------------------------------------------------------------
+
+def run_section_v2_suite(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 5: Reproducible v2.0 Feature & Scaling Suite ===", flush=True)
+    repeats = 1 if quick else 5
+
+    # 5A: Multi-thread CPU scaling (median of 5 repeats)
+    eagle_full_qasm, _ = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="full", theta="pi4", lightcone_prune=False)
+    hiqp48_qasm, _ = generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024)
+    syc40_qasm, _ = generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)
+    ising100_3_qasm = (REPO / "examples/large/tfim1d_100_3.qasm").read_text()
+    ising8x8_2_qasm = (REPO / "examples/large/tfim2d_8x8_2.qasm").read_text()
+
+    scaling_specs = [
+        ("eagle_full_d5", eagle_full_qasm, 1, [1, 4, 8], ["--mbqc", "--reorder", "--complete-readouts", "joint"]),
+        ("harvard_hiqp_48_100", hiqp48_qasm, 100, [1, 4, 8], ["--mbqc", "--reorder", "--complete-readouts", "joint"]),
+        ("sycamore_k18_nd40_joint", syc40_qasm, 1000, [1, 4, 8], ["--mbqc", "--reorder", "--complete-readouts", "joint"]),
+        ("ising1d_100_3_1k", ising100_3_qasm, 1000, [1, 4, 8], ["--mbqc", "--reorder"]),
+    ]
+    if not quick:
+        scaling_specs.extend([
+            ("harvard_hiqp_48_1000", hiqp48_qasm, 1000, [1, 4], ["--mbqc", "--reorder", "--complete-readouts", "joint"]),
+            ("ising1d_100_3_10k", ising100_3_qasm, 10000, [1, 4, 8], ["--mbqc", "--reorder"]),
+        ])
+    else:
+        scaling_specs = [(k, q, min(s, 100), [1, 4], fl) for k, q, s, _, fl in scaling_specs[:2]]
+
+    cpu_scaling: Dict[str, Any] = {}
+    for key, qasm, shots, thread_list, base_flags in scaling_specs:
+        cpu_scaling[key] = {"input_sha256": sha16(qasm), "shots": shots, "repeats": repeats, "by_threads": {}}
+        for thr in thread_list:
+            n_rep = 3 if (not quick and key in ("harvard_hiqp_48_1000", "ising1d_100_3_10k")) else repeats
+            runs = []
+            for rep in range(n_rep):
+                flags = base_flags + ["--shots", str(shots), "--threads", str(thr), "--seed", "7"]
+                d = run_pbc_json(qasm, "--task1", flags)
+                runs.append(d)
+            med = {
+                "shots": shots,
+                "threads": thr,
+                "repeats": n_rep,
+                "peak_live": runs[0]["sv_max_live"],
+                "compile_ms_median": round(statistics.median(r["offline_compile_ms"] for r in runs), 3),
+                "shots_wall_s_median": round(statistics.median(r["shots_wall_s"] for r in runs), 6),
+                "total_wall_s_median": round(statistics.median(r["total_wall_s"] for r in runs), 6),
+                "subproc_wall_s_median": round(statistics.median(r["subproc_wall_ms"] / 1000.0 for r in runs), 6),
+                "shots_wall_s_all": [round(r["shots_wall_s"], 6) for r in runs],
+                "total_wall_s_all": [round(r["total_wall_s"], 6) for r in runs],
+            }
+            cpu_scaling[key]["by_threads"][str(thr)] = med
+            print(
+                f"  [5A scale] {key:26s} {thr}T (med/{n_rep}): W={med['peak_live']:2d} "
+                f"compile={med['compile_ms_median']:.1f}ms shots={med['shots_wall_s_median']:.4f}s "
+                f"total={med['total_wall_s_median']:.4f}s",
+                flush=True,
+            )
+
+    # 5B: Pivot-policy & budget Pareto (>=50 shots + SE across 5 independent 10-shot blocks)
+    def run_pareto_case(qasm: str, extra_flags: List[str], n_blocks: int, shots_per_block: int) -> Dict[str, Any]:
+        cx_blocks, max_age_blocks, p95_age_blocks, layers_blocks = [], [], [], []
+        last_lp = None
+        for b in range(n_blocks):
+            flags = [
+                "--mbqc", "--reorder", "--null-backend", "--profile-latency",
+                *extra_flags, "--shots", str(shots_per_block), "--threads", "1", "--seed", str(7 + 100 * b),
+            ]
+            d = run_pbc_json(qasm, "--task1", flags)
+            lp = d["latency_profile"]
+            last_lp = lp
+            ns = max(1, lp["sessions"])
+            cx_blocks.append(lp["parity_cx"] / ns)
+            max_age_blocks.append(lp["qubit_lifetime_steps"]["max"])
+            p95_age_blocks.append(lp["qubit_lifetime_steps"]["p95"])
+            layers_blocks.append(lp.get("parallel_readout_layers", 0.0))
+        total_shots = n_blocks * shots_per_block
+        cx_mean = statistics.mean(cx_blocks)
+        cx_se = statistics.stdev(cx_blocks) / math.sqrt(len(cx_blocks)) if len(cx_blocks) > 1 else 0.0
+        ma_mean = statistics.mean(max_age_blocks)
+        ma_se = statistics.stdev(max_age_blocks) / math.sqrt(len(max_age_blocks)) if len(max_age_blocks) > 1 else 0.0
+        assert last_lp is not None
+        return {
+            "total_shots": total_shots,
+            "blocks": n_blocks,
+            "shots_per_block": shots_per_block,
+            "peak_live": last_lp["peak_live"],
+            "reads_per_shot": round(last_lp["read_release"] / max(1, last_lp["sessions"]), 2),
+            "fb_reads_per_shot": round(last_lp["feedback_reads"] / max(1, last_lp["sessions"]), 2),
+            "frame_reads_per_shot": round(last_lp["frame_only_reads"] / max(1, last_lp["sessions"]), 2),
+            "parity_cx_per_shot": round(cx_mean, 2),
+            "parity_cx_se": round(cx_se, 2),
+            "mean_age": round(last_lp["qubit_lifetime_steps"]["mean"], 3),
+            "p95_age": round(statistics.mean(p95_age_blocks), 1),
+            "max_age_mean": round(ma_mean, 1),
+            "max_age_se": round(ma_se, 1),
+            "max_age_worst": max(max_age_blocks),
+            "causal_fb_depth_mean": last_lp.get("causal_feedback_depth_mean"),
+            "causal_fb_depth_max": last_lp.get("causal_feedback_depth_max"),
+            "parallel_layers_mean": round(statistics.mean(layers_blocks), 2),
+            "inter_step_p50_us": last_lp["inter_step_ctrl_us"]["p50"],
+            "inter_step_p95_us": last_lp["inter_step_ctrl_us"]["p95"],
+        }
+
+    nb = 2 if quick else 5
+    pareto: Dict[str, Any] = {}
+    pareto_specs = [
+        ("ising8x8_2", ising8x8_2_qasm, [
+            ("newest", ["--pivot-policy", "newest"]),
+            ("oldest", ["--pivot-policy", "oldest"]),
+            ("weighted_2.0", ["--pivot-policy", "weighted", "--age-weight", "2.0"]),
+            ("deadline_40", ["--pivot-policy", "deadline", "--max-age", "40"]),
+            ("target_w12_max_age", ["--target-width", "12", "--opt", "max-age", "--pivot-policy", "oldest"]),
+        ]),
+        ("eagle_full_d5", eagle_full_qasm, [
+            ("newest", ["--pivot-policy", "newest"]),
+            ("oldest", ["--pivot-policy", "oldest"]),
+            ("weighted_2.0", ["--pivot-policy", "weighted", "--age-weight", "2.0"]),
+            ("deadline_100", ["--pivot-policy", "deadline", "--max-age", "100"]),
+        ]),
+    ]
+    for cname, qasm, policies in pareto_specs:
+        pareto[cname] = {"input_sha256": sha16(qasm), "policies": {}}
+        for pname, pflags in policies:
+            res = run_pareto_case(qasm, pflags, n_blocks=nb, shots_per_block=10)
+            pareto[cname]["policies"][pname] = res
+            print(
+                f"  [5B pareto] {cname:14s} {pname:18s} ({res['total_shots']}sh): W={res['peak_live']:2d} "
+                f"CX={res['parity_cx_per_shot']:.1f}+-{res['parity_cx_se']:.1f} "
+                f"maxAge={res['max_age_mean']:.1f}+-{res['max_age_se']:.1f} (worst {res['max_age_worst']:.0f})",
+                flush=True,
+            )
+
+    # 5C: 4-architecture routing overhead (single-clock + per-shot routed CX)
+    routing: Dict[str, Any] = {}
+    arch_presets = ["ion-qccd", "neutral-atom", "sc-heavyhex", "ftqc-lattice"]
+    routing_specs = [
+        ("ising1d_100_3", ising100_3_qasm, 10 if quick else 50),
+        ("ising8x8_2", ising8x8_2_qasm, 10 if quick else 50),
+        ("eagle_full_d5", eagle_full_qasm, 5 if quick else 20),
+    ]
+    for cname, qasm, nshots in routing_specs:
+        routing[cname] = {"input_sha256": sha16(qasm), "shots": nshots, "architectures": {}}
+        for arch in arch_presets:
+            flags = [
+                "--mbqc", "--reorder", "--null-backend", "--profile-latency",
+                "--hw-report", "--target-arch", arch,
+                "--shots", str(nshots), "--threads", "1", "--seed", "7",
+            ]
+            d = run_pbc_json(qasm, "--task1", flags)
+            lp = d["latency_profile"]
+            ns = max(1, int(lp["sessions"]))
+            rr = d["routed_report"]
+            routing[cname]["architectures"][arch] = {
+                "peak_live": lp["peak_live"],
+                "pivot_policy": d.get("pivot_policy"),
+                "topology": rr.get("topology"),
+                "sessions": ns,
+                "logical_cx_total": rr["all_to_all_cx"],
+                "routed_cx_total": rr["routed_cx"],
+                "logical_cx_per_shot": round(rr["all_to_all_cx"] / ns, 2),
+                "routed_cx_per_shot": round(rr["routed_cx"] / ns, 2),
+                "cx_overhead": rr["cx_overhead"],
+                "routed_2q_depth_per_shot": round(rr["routed_2q_depth"] / ns, 2),
+                "live_bystander_passes_per_shot": round(rr["live_bystander_passes"] / ns, 2),
+                "routing_us_per_step": rr["routing_ctrl_us_mean"],
+                "mean_age_steps": lp["qubit_lifetime_steps"]["mean"],
+                "max_age_steps": lp["qubit_lifetime_steps"]["max"],
+                "shot_ms": rr.get("shot_ms"),
+                "mean_age_us": rr.get("mean_age_us"),
+                "max_age_us": rr.get("max_age_us"),
+                "max_age_over_t2": rr.get("max_age_over_t2"),
+                "heuristic_error_proxy": rr.get("heuristic_error_proxy"),
+            }
+            rec = routing[cname]["architectures"][arch]
+            print(
+                f"  [5C route] {cname:14s} {arch:13s}: cx_ov={rec['cx_overhead']:.2f}x "
+                f"routed_cx/sh={rec['routed_cx_per_shot']:.1f} shot={rec['shot_ms']}ms "
+                f"age/T2={rec['max_age_over_t2']} proxy={rec['heuristic_error_proxy']}",
+                flush=True,
+            )
+
+    # 5D: demo_adapter 5-platform scorecards (directly backs tab:platforms)
+    platforms_demo: Dict[str, Any] = {}
+    if DEMO_BIN.exists():
+        for cname, cpath, nshots in [
+            ("tfim1d_100_3", REPO / "examples/large/tfim1d_100_3.qasm", 20 if quick else 50),
+            ("tfim2d_8x8_2", REPO / "examples/large/tfim2d_8x8_2.qasm", 20 if quick else 50),
+        ]:
+            for pol in ("newest", "oldest"):
+                with tempfile.TemporaryDirectory(prefix="pbc-demo-") as td:
+                    shutil.copy2(cpath, Path(td) / cpath.name)
+                    p = subprocess.run(
+                        [str(DEMO_BIN), td + "/", cpath.stem, "--shots", str(nshots), "--pivot-policy", pol],
+                        capture_output=True, text=True, check=True,
+                    )
+                    # Parse table rows from demo_adapter output
+                    plat_rows = []
+                    for ln in p.stdout.splitlines():
+                        m = re.match(
+                            r"^(.+?)\s{2,}([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*$",
+                            ln,
+                        )
+                        if m and not m.group(1).startswith("---"):
+                            plat_rows.append({
+                                "platform": m.group(1).strip(),
+                                "shot_ms": float(m.group(2)),
+                                "mean_age_us": float(m.group(3)),
+                                "max_age_us": float(m.group(4)),
+                                "max_age_over_t2": float(m.group(5)),
+                            })
+                    platforms_demo[f"{cname}_{pol}"] = {
+                        "circuit": str(cpath.relative_to(REPO)),
+                        "input_sha256": sha256_file(cpath)[:16],
+                        "shots": nshots,
+                        "pivot_policy": pol,
+                        "platforms": plat_rows,
+                        "raw_stdout": p.stdout,
+                    }
+                    print(f"  [5D demo_adapter] {cname} ({pol}): {len(plat_rows)} platform rows parsed", flush=True)
+
+    # 5E: Task 2 v2.0 features (shipped examples/tfim6.qasm QWC batch + --hw-virt)
+    tfim6_qasm = (REPO / "examples/tfim6.qasm").read_text()
+    tfim6_obs = (REPO / "examples/observables_tfim6.txt").read_text()
+    qwc_res = run_pbc_json(
+        tfim6_qasm, "--task2",
+        ["--cap", "2", "--adaptive", "--opt-sampling", "--precision", "0.05", "--confidence", "0.99", "--threads", "1", "--seed", "7"],
+        obs_text=tfim6_obs,
+    )
+    print(
+        f"  [5E QWC] tfim6 (15 terms, cap=2): groups={qwc_res.get('n_groups')} "
+        f"compiled={qwc_res.get('n_compiled')} shots={qwc_res.get('total_shots')} "
+        f"H={qwc_res.get('weighted_sum'):.4f}+-{qwc_res.get('weighted_stderr'):.4f} "
+        f"wall={qwc_res.get('total_wall_s', 0)*1000:.2f}ms",
+        flush=True,
+    )
+
+    ising6_qasm = (REPO / "tests/cap/e2e_ising6x3.qasm").read_text()
+    hw_virt_rows: Dict[str, Any] = {}
+    for k in (0, 1, 2):
+        d = run_pbc_json(
+            ising6_qasm, "--task2",
+            ["--cap", "10", "--adaptive", "--opt-sampling", "--target-arch", "sc-heavyhex",
+             "--hw-virt", "--w-cx", "0.8", "--w-age", "0.5", "--w-fb", "1.0",
+             "--over-cap", str(k), "--over-cap-l1", "2.5",
+             "--precision", "0.05", "--confidence", "0.99", "--threads", "1", "--seed", "7"],
+        )
+        hw_virt_rows[str(k)] = {
+            "over_cap": k,
+            "cap": 10,
+            "reg_base": d.get("reg_base"),
+            "live_max": d.get("live_max"),
+            "over_cap_virtualized": d.get("over_cap_virtualized"),
+            "l1_norm": d.get("l1_norm"),
+            "hw_cost_before": d.get("hw_cost_before"),
+            "hw_cost_after": d.get("hw_cost_after"),
+            "samples": d.get("samples"),
+            "probability": d.get("probability"),
+            "total_wall_s": d.get("total_wall_s"),
+        }
+        print(
+            f"  [5E hw-virt] e2e_ising6x3 k={k}: reg_base={d.get('reg_base')} over_cap={d.get('over_cap_virtualized')} "
+            f"L1={d.get('l1_norm')} cost={d.get('hw_cost_before')}->{d.get('hw_cost_after')} N={d.get('samples')}",
+            flush=True,
+        )
+
+    # 5F: Noisy Helios closed-loop trajectories + blast-radius + REM on Eagle Z62 d=5
+    z62_qasm, _ = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True)
+    exact_z62 = exact_19q_z62(z62_qasm)
+    noisy_shots = 2000 if quick else 50000
+    blast_shots = 1000 if quick else 10000
+    helios_flags = ["--noisy-backend", "--noise-preset", "helios"]
+    helios_rows: Dict[str, Any] = {}
+    for cm in ("off", "xyz", "joint"):
+        flags = [
+            "--mbqc", "--reorder", "--complete-readouts", cm, *helios_flags,
+            "--shots", str(noisy_shots), "--threads", "1", "--seed", "7",
+        ]
+        d = run_pbc_json(z62_qasm, "--task1", flags)
+        h = d["histogram"]
+        c0, c1 = h.get("0", 0), h.get("1", 0)
+        p1 = c1 / (c0 + c1)
+        ez = (c0 - c1) / (c0 + c1)
+        se = 2.0 * math.sqrt(max(0.0, p1 * (1.0 - p1)) / (c0 + c1))
+        nr = d["noisy_report"]
+        ns = max(1, nr["sessions"])
+        helios_rows[cm] = {
+            "shots": noisy_shots,
+            "peak_live": nr["peak_live"],
+            "noisy_exp_z": round(ez, 6),
+            "noisy_stderr": round(se, 6),
+            "retention_vs_exact_19q": round(ez / exact_z62, 5),
+            "parity_cx_per_shot": round(nr["cx"] / ns, 2),
+            "reads_per_shot": round(nr["reads"] / ns, 2),
+            "fb_reads_per_shot": round(nr["fb_reads"] / ns, 2),
+            "noisy_flips": nr["noisy_flips"],
+            "depol_2q_hits": nr["depol_2q_hits"],
+            "t2_hits": nr["t2_hits"],
+            "proj_faults": nr["proj_faults"],
+            "total_wall_s": d["total_wall_s"],
+            "raw_noisy": nr,
+        }
+        print(
+            f"  [5F Helios {noisy_shots}] Z62 [{cm:5s}]: W={nr['peak_live']:2d} <Z>={ez:.5f}+-{se:.5f} "
+            f"ret={ez/exact_z62:.4f} (exact={exact_z62:.6f}) CX/sh={nr['cx']/ns:.2f}",
+            flush=True,
+        )
+
+    blast_rows: Dict[str, Any] = {}
+    for cm in ("xyz", "joint"):
+        flags = [
+            "--mbqc", "--reorder", "--complete-readouts", cm, *helios_flags,
+            "--blast-radius", "--mitigate", "rem",
+            "--shots", str(blast_shots), "--threads", "1", "--seed", "7",
+        ]
+        d = run_pbc_json(z62_qasm, "--task1", flags)
+        h = d["histogram"]
+        c0, c1 = h.get("0", 0), h.get("1", 0)
+        ez = (c0 - c1) / (c0 + c1)
+        blast_rows[cm] = {
+            "shots": blast_shots,
+            "noisy_exp_z": round(ez, 6),
+            "blast_radius": d.get("blast_radius"),
+            "mitigation": d.get("mitigation"),
+            "noisy_report": d.get("noisy_report"),
+        }
+        mit = d.get("mitigation", {})
+        print(
+            f"  [5F Blast+REM {blast_shots}] Z62 [{cm:5s}]: noisy={ez:.5f} -> "
+            f"REM={mit.get('mitigated_exp_z')} (scale={mit.get('scale_factor')}, active_frame={mit.get('active_frame_reads')})",
+            flush=True,
+        )
+
+    save_json(out_dir / "bench_v2_suite.json", {
+        "meta": host_meta(),
+        "description": "Fully reproducible v2.0 CPU scaling, Pareto, routing, platform demo, QWC batch, hw-virt, and noisy Helios suite",
+        "cpu_scaling": cpu_scaling,
+        "pareto": pareto,
+        "routing": routing,
+        "platforms_demo": platforms_demo,
+        "task2": {
+            "qwc_tfim6_15terms_cap2": qwc_res,
+            "hw_virt_ising6x3_cap3": hw_virt_rows,
+        },
+        "noise_and_blast": {
+            "exact_19q_exp_z": round(exact_z62, 6),
+            "eagle_z62_helios": helios_rows,
+            "blast_and_rem": blast_rows,
+        },
+    })
+
+
+# ---------------------------------------------------------------------------
+# Section 6: External-Tool Comparisons (Fresh v2.0 Qiskit Aer + Fixed Audit)
+# ---------------------------------------------------------------------------
+
+def detect_aer_python(explicit: Optional[str] = None) -> Optional[str]:
+    cands = [explicit] if explicit else [
+        os.environ.get("PBC_AER_PYTHON"),
+        sys.executable,
+        str(REPO.parents[1] / ".venv_pacts" / "bin" / "python"),
+    ]
+    for c in cands:
+        if not c or not os.path.exists(c):
+            continue
+        p = subprocess.run([c, "-c", "import qiskit, qiskit_aer"], capture_output=True)
+        if p.returncode == 0:
+            return c
+    return None
+
+
+def run_aer_method(aer_py: str, qasm: str, method: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
+    n = count_qasm_original_qubits(qasm)
+    if method == "statevector" and n >= 30:
+        return {"status": "predicted_infeasible", "reason": f"dense 2^{n} statevector exceeds 32 GB RAM", "n_qubits": n}
+    code = (
+        "import json, sys, time\n"
+        "from qiskit import QuantumCircuit, transpile\n"
+        "from qiskit_aer import AerSimulator\n"
+        "qasm = open(sys.argv[1]).read()\n"
+        "method = sys.argv[2]\n"
+        "shots = int(sys.argv[3])\n"
+        "qc = QuantumCircuit.from_qasm_str(qasm)\n"
+        "sim = AerSimulator(method=method, max_parallel_threads=1, max_parallel_experiments=1, max_parallel_shots=1)\n"
+        "t0 = time.perf_counter()\n"
+        "tqc = transpile(qc, sim, optimization_level=0)\n"
+        "t_tr = (time.perf_counter() - t0) * 1000.0\n"
+        "t1 = time.perf_counter()\n"
+        "res = sim.run(tqc, shots=shots, seed_simulator=7).result()\n"
+        "t_run = (time.perf_counter() - t1) * 1000.0\n"
+        "counts = res.get_counts()\n"
+        "print(json.dumps({'ok': True, 'n_qubits': qc.num_qubits, 'transpile_ms': round(t_tr, 3), 'run_ms': round(t_run, 3), 'total_ms': round(t_tr+t_run, 3), 'unique_outcomes': len(counts)}))\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="pbc-aer-") as td:
+        qf = Path(td) / "circ.qasm"
+        qf.write_text(qasm)
+        t0 = time.perf_counter()
+        try:
+            p = subprocess.run([aer_py, "-B", "-c", code, str(qf), method, str(shots)], capture_output=True, text=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "timeout_s": timeout_s, "n_qubits": n}
+        wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if p.returncode != 0:
+            err = (p.stderr or p.stdout).strip()[-300:]
+            st = "measured_oom" if ("Insufficient memory" in err or "bad_alloc" in err) else "error"
+            return {"status": st, "error": err, "wall_ms": wall_ms, "n_qubits": n}
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+        d["status"] = "ok"
+        d["wall_ms"] = wall_ms
+        return d
+
+
+def run_section_external(out_dir: Path, aer_python: Optional[str] = None, quick: bool = False) -> None:
+    print("\n=== Section 6: External-Tool Comparison & Fixed Audit Manifest ===", flush=True)
+    aer_py = detect_aer_python(aer_python)
+    aer_ver = cmd_out([aer_py, "-c", "import qiskit, qiskit_aer; print(qiskit.__version__, qiskit_aer.__version__)"]) if aer_py else "not_installed"
+
+    # Fresh v2.0 Qiskit Aer + PBC-MinMem v2.0 comparison
+    aer_v2_rows = []
+    if aer_py:
+        print(f"  Running fresh v2.0 Qiskit Aer comparison ({aer_ver})...", flush=True)
+        aer_circuits = [
+            ("Toy2 (2q, 2T)", (REPO / "circuits/ToyExample2/Toy2-input.qasm").read_text(), "off"),
+            ("Chain4 (4q, 7T)", (REPO / "examples/paper/chain_layers.qasm").read_text(), "off"),
+            ("Toffoli0 (3q, 7T)", (REPO / "circuits/ToyExample3/Toffoli0.qasm").read_text(), "off"),
+            ("Grover (3q, 7T)", (REPO / "circuits/bench/grover/grover_3_7t.qasm").read_text(), "off"),
+            ("RQC 5x5 (25q, 10T)", gen_rqc_5x5(10, 5), "off"),
+            ("RQC 5x5 (25q, 16T)", gen_rqc_5x5(16, 5), "off"),
+            ("Heis-1D (12q, 33T)", gen_heis1d(12, 1), "off"),
+            ("Ising-1D (24q, 94T)", gen_tfim1d(24, 2), "off"),
+            ("Ising-1D (100q, 597T)", (REPO / "examples/large/tfim1d_100_3.qasm").read_text(), "off"),
+            ("IBM Eagle Z62 d=5 (19q LC, 44T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "joint"),
+            ("IBM Eagle O10 d=5 (30q LC, 105T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O10", theta="pi4", lightcone_prune=True)[0], "joint"),
+            ("IBM Eagle O17 d=5 (59q LC, 200T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0], "joint"),
+            ("Sycamore 53q OTOC (K20, nd24)", generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0], "joint"),
+            ("Sycamore 53q OTOC (K18, nd40)", generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0], "joint"),
+        ]
+        if quick:
+            aer_circuits = aer_circuits[:4]
+        shots = 100 if quick else 1000
+        for label, qasm, cm in aer_circuits:
+            pbc_flags = ["--mbqc", "--reorder", "--complete-readouts", cm, "--shots", str(shots), "--threads", "1", "--seed", "7"]
+            pbc_d = run_pbc_json(qasm, "--task1", pbc_flags, timeout_s=60.0)
+            sv_d = run_aer_method(aer_py, qasm, "statevector", shots, timeout_s=60.0)
+            es_d = run_aer_method(aer_py, qasm, "extended_stabilizer", shots, timeout_s=60.0)
+            mps_d = run_aer_method(aer_py, qasm, "matrix_product_state", shots, timeout_s=60.0)
+            aer_v2_rows.append({
+                "circuit": label,
+                "input_sha256": sha16(qasm),
+                "n_qubits_original": count_qasm_original_qubits(qasm),
+                "shots": shots,
+                "pbc_minmem_v2": {
+                    "status": pbc_d["status"],
+                    "complete_readouts": cm,
+                    "w_peak": pbc_d.get("sv_max_live"),
+                    "t_out": pbc_d.get("t_count"),
+                    "compile_ms": pbc_d.get("offline_compile_ms"),
+                    "shots_ms": round(pbc_d["shots_wall_s"] * 1000.0, 3) if "shots_wall_s" in pbc_d else None,
+                    "total_ms": round(pbc_d["total_wall_s"] * 1000.0, 3) if "total_wall_s" in pbc_d else None,
+                    "subproc_wall_ms": pbc_d.get("subproc_wall_ms"),
+                },
+                "aer_statevector": sv_d,
+                "aer_extended_stabilizer": es_d,
+                "aer_mps": mps_d,
+            })
+            print(
+                f"  [6-Aer] {label:34s} | PBC={pbc_d.get('total_wall_s', 0)*1000:6.1f}ms (W={pbc_d.get('sv_max_live')}) | "
+                f"SV={sv_d.get('run_ms', sv_d['status'])} | ES={es_d.get('run_ms', es_d['status'])} | MPS={mps_d.get('run_ms', mps_d['status'])}",
+                flush=True,
+            )
+
+    # Fixed audit of archived external JSONs (Aer, Clifft, PennyLane/Catalyst)
+    audit: Dict[str, Any] = {
+        "meta": host_meta(),
+        "aer_v2_versions": aer_ver,
+        "aer_v2_live": aer_v2_rows,
+        "archived_audits": {"qiskit_aer": [], "clifft": [], "pennylane_catalyst": []},
+    }
+
+    # 1. Archived Qiskit Aer (reads BOTH table5 and extended, checks oom_2n!)
+    aer_p = HERO_DIR / "results" / "bench_option1_aer.json"
+    if aer_p.exists():
+        raw = json.loads(aer_p.read_text())
+        for sec in ("table5", "extended"):
+            for r in raw.get(sec, []):
+                rec: Dict[str, Any] = {"section": sec, "circuit": r.get("circuit"), "n_qubits": r.get("n_qubits")}
+                for k in ("aer_statevector", "aer_extended_stabilizer"):
+                    v = r.get(k, {})
+                    if v.get("ok"):
+                        st = "ok"
+                    elif v.get("timeout"):
+                        st = "timeout"
+                    elif v.get("oom_2n") or v.get("oom_2t"):
+                        st = "predicted_infeasible"
+                    elif "Insufficient memory" in str(v.get("error", "")):
+                        st = "measured_oom"
+                    elif v.get("error"):
+                        st = "error"
+                    else:
+                        st = "not_run"
+                    rec[k] = {"status": st, "run_ms": v.get("run_ms"), "total_ms": v.get("total_ms")}
+                audit["archived_audits"]["qiskit_aer"].append(rec)
+
+    # 2. Archived Clifft 0.15.0
+    clifft_p = HERO_DIR / "results" / "e5_bench_clifft.json"
+    if clifft_p.exists():
+        raw = json.loads(clifft_p.read_text())
+        for r in raw.get("rows", []):
+            cf = r.get("clifft", {})
+            if cf.get("ok"):
+                st = "ok"
+            elif cf.get("timeout"):
+                st = "timeout"
+            elif "bad_alloc" in str(cf.get("error", "")) or "memory" in str(cf.get("error", "")).lower():
+                st = "measured_oom"
+            else:
+                st = "error"
+            audit["archived_audits"]["clifft"].append({
+                "circuit": r.get("circuit"),
+                "status": st,
+                "active_width_max": cf.get("active_width_max") if cf.get("ok") else None,
+                "total_ms": cf.get("total_ms") if cf.get("ok") else None,
+                "error_excerpt": str(cf.get("error", ""))[:160] if st in ("measured_oom", "error") else None,
+            })
+
+    # 3. Archived PennyLane / Catalyst (fixes key bug: reads lightning_warm_1k_ms!)
+    pl_p = HERO_DIR / "results" / "bench_option2_pennylane.json"
+    if pl_p.exists():
+        raw = json.loads(pl_p.read_text())
+        for r in raw.get("rows", []):
+            pc = r.get("pennylane_catalyst", {})
+            warm_ms = pc.get("lightning_warm_1k_ms")
+            first_ms = pc.get("lightning_first_ms")
+            if pc.get("timeout"):
+                st = "timeout"
+            elif pc.get("ok") and warm_ms is not None:
+                st = "ok_with_warm_exec"
+            elif pc.get("ok"):
+                st = "compile_only_no_warm_exec"
+            else:
+                st = "error"
+            audit["archived_audits"]["pennylane_catalyst"].append({
+                "circuit": r.get("circuit"),
+                "n_qubits": r.get("n_qubits"),
+                "status": st,
+                "mlir_compile_ms": pc.get("mlir_compile_ms"),
+                "lightning_first_ms": first_ms,
+                "lightning_warm_1k_ms": warm_ms,
+                "ppm_count": pc.get("ppm_count"),
+                "ppr_count": pc.get("ppr_count"),
+                "wire_allocs": pc.get("wire_allocs"),
+                "pbc_v1_wall_ms": r.get("pbc_minmem", {}).get("wall_ms"),
+            })
+
+    print(
+        f"  Archived audits: Aer={len(audit['archived_audits']['qiskit_aer'])}, "
+        f"Clifft={len(audit['archived_audits']['clifft'])}, "
+        f"PennyLane={len(audit['archived_audits']['pennylane_catalyst'])} "
+        f"(warm_exec={sum(1 for x in audit['archived_audits']['pennylane_catalyst'] if x['status'] == 'ok_with_warm_exec')})",
+        flush=True,
+    )
+    save_json(out_dir / "bench_external_audit.json", audit)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "--section",
+        choices=["latency", "dp", "hero", "sycamore", "v2_suite", "external", "all"],
+        default="all",
+    )
+    ap.add_argument(
+        "--out-dir",
+        type=Path,
+        default=REPO / "build" / "benchmarks",
+        help="Destination directory for JSON files (default: build/benchmarks; pass results only to refresh release archive).",
+    )
+    ap.add_argument("--aer-python", default=None, help="Optional Python interpreter with qiskit_aer installed.")
+    ap.add_argument("--quick", action="store_true", help="Fast smoke subset for testing.")
+    args = ap.parse_args()
+
+    if not PBC_BIN.exists():
+        raise SystemExit(f"Missing {PBC_BIN}. Run `make -j4 pbc bench-dp-fair demo-adapter` first.")
+    if args.section in ("dp", "all") and not DP_BIN.exists():
+        raise SystemExit(f"Missing {DP_BIN}. Run `make -j4 bench-dp-fair` first.")
+
+    out_dir = args.out_dir if args.out_dir.is_absolute() else (Path.cwd() / args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[release-bench] version={host_meta()['pbc_minmem_version']} commit={host_meta()['git_commit']} dirty={host_meta()['git_dirty']} out={out_dir}", flush=True)
+
+    sec = args.section
+    if sec in ("latency", "all"):
+        run_section_latency(out_dir, quick=args.quick)
+    if sec in ("dp", "all"):
+        run_section_dp_fair(out_dir, quick=args.quick)
+    if sec in ("hero", "all"):
+        run_section_hero(out_dir, quick=args.quick)
+    if sec in ("sycamore", "all"):
+        run_section_sycamore(out_dir, quick=args.quick)
+    if sec in ("v2_suite", "all"):
+        run_section_v2_suite(out_dir, quick=args.quick)
+    if sec in ("external", "all"):
+        run_section_external(out_dir, aer_python=args.aer_python, quick=args.quick)
+    print("\nALL REQUESTED BENCHMARK SECTIONS COMPLETE.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

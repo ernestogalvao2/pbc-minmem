@@ -1,4 +1,4 @@
-CXX      := g++
+CXX      ?= g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -O2 -pthread
 
 SRCDIR   := src
@@ -7,8 +7,6 @@ BUILDDIR := build
 
 SRCS     := $(SRCDIR)/pauli_operator.cpp $(SRCDIR)/qasm_parser.cpp $(SRCDIR)/pbc_compiler.cpp $(SRCDIR)/statevector.cpp $(SRCDIR)/t_opt.cpp $(SRCDIR)/onewqc.cpp $(SRCDIR)/phase_poly.cpp $(SRCDIR)/h_gadget.cpp $(SRCDIR)/clifford_tableau.cpp $(SRCDIR)/mbqc_pattern.cpp $(SRCDIR)/graph_state.cpp $(SRCDIR)/gadgets.cpp $(SRCDIR)/hybrid_decomp.cpp $(SRCDIR)/hybrid_decomp_table.cpp $(SRCDIR)/nf_tree.cpp $(SRCDIR)/rot_reduce.cpp $(SRCDIR)/hybrid_cap.cpp
 OBJS     := $(BUILDDIR)/pauli_operator.o $(BUILDDIR)/qasm_parser.o $(BUILDDIR)/pbc_compiler.o $(BUILDDIR)/statevector.o $(BUILDDIR)/t_opt.o $(BUILDDIR)/onewqc.o $(BUILDDIR)/phase_poly.o $(BUILDDIR)/h_gadget.o $(BUILDDIR)/clifford_tableau.o $(BUILDDIR)/mbqc_pattern.o $(BUILDDIR)/graph_state.o $(BUILDDIR)/gadgets.o $(BUILDDIR)/hybrid_decomp.o $(BUILDDIR)/hybrid_decomp_table.o $(BUILDDIR)/nf_tree.o $(BUILDDIR)/rot_reduce.o $(BUILDDIR)/hybrid_cap.o
-# [magic fork] defined here (were below the pbc rule, so they expanded empty in its
-# prerequisites and a clean parallel build linked before compiling them).
 GRAPH_PBC_OBJ  := $(BUILDDIR)/graph_pbc.o
 LC_OPT_OBJ     := $(BUILDDIR)/lc_optimizer.o
 # Any header change rebuilds all objects (headers include each other).
@@ -83,14 +81,14 @@ TEST_NF_SRC    := $(TESTDIR)/test_nf_tree.cpp
 TEST_NF_BIN    := $(BUILDDIR)/test_nf_tree
 TEST_CAP_SRC   := $(TESTDIR)/test_hybrid_cap.cpp
 TEST_CAP_BIN   := $(BUILDDIR)/test_hybrid_cap
-# [review 2026-12-05] regression tests of the external-review fixes, and command-line tests
+# Regression tests and command-line tests
 TEST_REV_SRC   := $(TESTDIR)/test_review_fixes.cpp
 TEST_REV_BIN   := $(BUILDDIR)/test_review_fixes
 
 MAIN_SRC       := $(SRCDIR)/main.cpp
 MAIN_BIN       := $(BUILDDIR)/pbc
 
-.PHONY: all pbc test test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic diag_theorem1 test_graph_pbc bench_graph_pbc bench_large_pipeline bench_rho diag_lc bench_lc_weight diag_rungs clean
+.PHONY: all pbc test test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression_v2 bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
 
 all: pbc test
 
@@ -115,7 +113,7 @@ $(BUILDDIR)/nf_tree.o: $(SRCDIR)/nf_tree.cpp $(SRCDIR)/nf_tree.h $(SRCDIR)/qasm_
 $(BUILDDIR)/rot_reduce.o: $(SRCDIR)/rot_reduce.cpp $(SRCDIR)/rot_reduce.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# [cap, 2026-12-04] Task 2 with the live register as the budget (--cap)
+# Task 2 with live-register cap (--cap)
 $(BUILDDIR)/hybrid_cap.o: $(SRCDIR)/hybrid_cap.cpp $(HEADERS) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -184,7 +182,7 @@ test_statevector: $(TEST_SV_BIN)
 test_hybrid: $(TEST_HYB_BIN)
 	./$(TEST_HYB_BIN)
 
-test: test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc
+test: test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression_v2 test_mps_backend
 
 $(TEST_TOPT_BIN): $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o -o $@
@@ -222,7 +220,6 @@ $(TEST_THR_BIN): $(TEST_THR_SRC) $(OBJS) | $(BUILDDIR)
 test_threading: $(TEST_THR_BIN)
 	./$(TEST_THR_BIN)
 
-# [2026-12-02] + graph_pbc.o: the output-string tests compare every mode, O1 included
 $(TEST_1WQC_BIN): $(TEST_1WQC_SRC) $(OBJS) $(GRAPH_PBC_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_1WQC_SRC) $(OBJS) $(GRAPH_PBC_OBJ) -o $@
 
@@ -253,7 +250,7 @@ $(TEST_MG_BIN): $(TEST_MG_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDD
 test_magic_gadgets: $(TEST_MG_BIN)
 	./$(TEST_MG_BIN)
 
-# [magic fork, M5] repeat-until-success rotations
+# Repeat-until-success rotations and normal-form tree tests
 $(TEST_NF_BIN): $(TEST_NF_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_NF_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
@@ -272,7 +269,6 @@ $(TEST_CAP_BIN): $(TEST_CAP_SRC) $(OBJS) | $(BUILDDIR)
 test_hybrid_cap: $(TEST_CAP_BIN)
 	./$(TEST_CAP_BIN)
 
-# [review 2026-12-05]
 test_review_fixes: $(TEST_REV_BIN)
 	./$(TEST_REV_BIN)
 
@@ -319,7 +315,7 @@ $(BENCH_MBQC_BIN): $(BENCH_MBQC_SRC) $(OBJS) | $(BUILDDIR)
 bench_mbqc: $(BENCH_MBQC_BIN)
 	./$(BENCH_MBQC_BIN)
 
-# [magic fork, M4] binary only; driven by circuits/gen/run_bench.py
+# Standalone benchmark binary; driven by circuits/gen/run_bench.py
 $(BENCH_MAGIC_BIN): $(BENCH_MAGIC_SRC) $(OBJS) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(BENCH_MAGIC_SRC) $(OBJS) -o $@
 
@@ -436,7 +432,7 @@ $(DIAG_AC_BIN): $(DIAG_AC_SRC) $(OBJS) | $(BUILDDIR)
 diag_anticomm: $(DIAG_AC_BIN)
 	./$(DIAG_AC_BIN)
 
-# [magic fork, 2026-12-02] report Proposition 3 check (rungs per rotation vs anti-commuting rung 0)
+# Diagnostic check of RUS rung counts
 DIAG_RUNGS_SRC := $(TESTDIR)/diag_rungs.cpp
 DIAG_RUNGS_BIN := $(BUILDDIR)/diag_rungs
 
@@ -539,8 +535,6 @@ clean:
 
 $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ): $(HEADERS)
 
-.PHONY: test_live_backend test_latency_and_pivot demo-adapter libpbc test_session1 test_session2 test_session3 test_session4 test_session5 test_session6
-test: test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_referee_fixes
 test_live_backend: $(BUILDDIR)/test_live_backend
 	./$(BUILDDIR)/test_live_backend
 
@@ -570,7 +564,7 @@ ifeq ($(UNAME_S),Darwin)
   LIBPBC_FLAGS := -dynamiclib -install_name @rpath/libpbc_minmem.dylib
 else
   LIBPBC_EXT   := so
-  LIBPBC_FLAGS := -shared
+  LIBPBC_FLAGS := -shared -Wl,-soname,libpbc_minmem.so
 endif
 PICDIR := $(BUILDDIR)/pic
 LIBPBC_BIN := $(BUILDDIR)/libpbc_minmem.$(LIBPBC_EXT)
@@ -624,14 +618,13 @@ test_session5: $(BUILDDIR)/test_session5
 $(BUILDDIR)/test_session5: $(TESTDIR)/test_session5.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session5.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
-test_referee_fixes: $(BUILDDIR)/test_referee_fixes $(MAIN_BIN)
-	./$(BUILDDIR)/test_referee_fixes
+test_regression_v2: $(BUILDDIR)/test_regression_v2 $(MAIN_BIN) $(BUILDDIR)/bench_dp_fair $(LIBPBC_BIN)
+	./$(BUILDDIR)/test_regression_v2
 
-$(BUILDDIR)/test_referee_fixes: $(TESTDIR)/test_referee_fixes.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_referee_fixes.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+$(BUILDDIR)/test_regression_v2: $(TESTDIR)/test_regression_v2.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_regression_v2.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
-# End-to-end checks for the shared examples in the two manuscripts.
-.PHONY: paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers
+# End-to-end checks for the shared examples in the manuscripts.
 MPICXX ?= mpicxx
 MPIRUN ?= mpirun
 
@@ -653,9 +646,9 @@ test_mps_backend: $(BUILDDIR)/pbc_mps
 	./$(BUILDDIR)/pbc_mps --self-test
 
 check-gpu-headers:
-	$(CXX) $(CXXFLAGS) -Wno-pragma-once-outside-header -I$(SRCDIR) -fsyntax-only -x c++ backends/gpu/cuda_live_backend.h
+	printf '#include "cuda_live_backend.h"\n' | $(CXX) $(CXXFLAGS) -I$(SRCDIR) -Ibackends/gpu -fsyntax-only -x c++ -
 
 paper-check: $(MAIN_BIN)
 	python3 -B examples/paper_checks.py > $(BUILDDIR)/paper.json.tmp
 	mv $(BUILDDIR)/paper.json.tmp $(BUILDDIR)/paper.json
-	@echo "Verified 9 sampling schedules and 4 capped estimates in build/paper.json"
+	@python3 -c 'import json; d=json.load(open("$(BUILDDIR)/paper.json")); n_s=sum(1 for r in d["runs"] if "histogram" in r); n_e=sum(1 for r in d["runs"] if "estimate" in r); print(f"Verified {n_s} sampling schedules and {n_e} capped estimates in $(BUILDDIR)/paper.json")'

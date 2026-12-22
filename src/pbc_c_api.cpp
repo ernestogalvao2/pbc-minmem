@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -17,10 +18,12 @@
 #include <iomanip>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -52,13 +55,12 @@ struct ScopedScratchDir {
     std::filesystem::path path;
     bool active = false;
     std::filesystem::path create() {
-        static std::atomic<uint64_t> seq{0};
-        const auto ns = std::chrono::steady_clock::now().time_since_epoch().count();
-        const auto id = seq.fetch_add(1, std::memory_order_relaxed);
-        path = std::filesystem::temp_directory_path() /
-               ("pbc_capi_" + std::to_string(getpid()) + "_" +
-                std::to_string(ns) + "_" + std::to_string(id));
-        std::filesystem::create_directories(path);
+        std::string tmpl = (std::filesystem::temp_directory_path() / "pbc_capi_XXXXXX").string();
+        std::vector<char> buf(tmpl.begin(), tmpl.end());
+        buf.push_back('\0');
+        char* made = ::mkdtemp(buf.data());
+        if (!made) throw std::runtime_error("failed to create temporary directory via mkdtemp");
+        path = made;
         active = true;
         return path;
     }
@@ -76,24 +78,56 @@ struct GlobalStateGuard {
     int complete_readouts;
     bool min_area;
     PivotPolicy pivot_policy;
+    int target_width;
+    ReorderOpt reorder_opt;
+    int group_rank_cap_val;
     GlobalStateGuard()
         : group_mode(QuCirc::group_mode_default()),
           free_gadgets(QuCirc::free_gadgets_default()),
           complete_readouts(complete_readouts_mode()),
           min_area(min_area_mode()),
-          pivot_policy(pivot_policy_default()) {}
+          pivot_policy(pivot_policy_default()),
+          target_width(target_width_budget()),
+          reorder_opt(reorder_opt_mode()),
+          group_rank_cap_val(group_rank_cap()) {}
     ~GlobalStateGuard() noexcept {
         QuCirc::group_mode_default() = group_mode;
         QuCirc::free_gadgets_default() = free_gadgets;
         complete_readouts_mode() = complete_readouts;
         min_area_mode() = min_area;
         pivot_policy_default() = pivot_policy;
+        target_width_budget() = target_width;
+        reorder_opt_mode() = reorder_opt;
+        group_rank_cap() = group_rank_cap_val;
     }
 };
+
+PivotPolicy decode_c_pivot_policy(int p) {
+    switch (p) {
+        case 0: return PivotPolicy::Newest;
+        case 1: return PivotPolicy::Oldest;
+        case 2: return PivotPolicy::Deadline;
+        case 3: return PivotPolicy::Weighted;
+        case 4: return PivotPolicy::Lookahead;
+        case 5: return PivotPolicy::HwAware;
+        default: throw std::invalid_argument("pivot_policy must be in 0..5");
+    }
+}
+
+unsigned resolve_effective_seed(unsigned seed) {
+    if (seed != 0) return seed;
+    std::random_device rd;
+    unsigned s = rd();
+    return s == 0 ? 1u : s;
+}
 
 }  // namespace
 
 extern "C" {
+
+const char* pbc_version(void) {
+    return "2.0.0";
+}
 
 PbcTask1Options pbc_default_task1_options(void) {
     PbcTask1Options o{};
@@ -143,14 +177,17 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         if (!qasm_text) throw std::invalid_argument("qasm_text must not be NULL");
         PbcTask1Options o = opts_in ? *opts_in : pbc_default_task1_options();
         if (o.shots < 1) throw std::invalid_argument("shots must be at least 1");
+        if (o.threads < 1) throw std::invalid_argument("threads must be at least 1");
         if (o.group_mode < 0 || o.group_mode > 4)
             throw std::invalid_argument("group_mode must be in 0..4");
         if (o.complete_readouts < 0 || o.complete_readouts > 3)
             throw std::invalid_argument("complete_readouts must be in 0..3");
         if (o.rus_cap < 1 || o.rus_cap > 52)
             throw std::invalid_argument("rus_cap must be in 1..52");
+        const PivotPolicy pp = decode_c_pivot_policy(o.pivot_policy);
         if (o.reference_backend && o.null_backend)
             throw std::invalid_argument("choose at most one of reference_backend and null_backend");
+        const unsigned eff_seed = resolve_effective_seed(o.seed);
 
         std::lock_guard<std::mutex> api_lock(g_c_api_mutex);
 
@@ -177,7 +214,10 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         QuCirc::group_mode_default() = o.group_mode;
         complete_readouts_mode() = o.complete_readouts;
         min_area_mode() = (o.min_area != 0);
-        pivot_policy_default() = o.pivot_policy ? PivotPolicy::Oldest : PivotPolicy::Newest;
+        pivot_policy_default() = pp;
+        target_width_budget() = -1;
+        reorder_opt_mode() = ReorderOpt::Width;
+        group_rank_cap() = 12;
 
         ReferenceBackend ref_dev;
         NullBackend null_dev;
@@ -218,10 +258,10 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
 
         PbcResult result = use_mbqc
             ? run_pbc_mbqc_prebuilt(dir, name, "MSI", "Compilation_data", "Resources_data",
-                                    o.shots, 0, o.dummy != 0, -1, o.seed, o.threads,
+                                    o.shots, 0, o.dummy != 0, -1, eff_seed, o.threads,
                                     false, o.rus_cap, SvMode::Compressed, prebuilt, active)
             : run_pbc_prebuilt(dir, name, "MSI", "Compilation_data", "Resources_data",
-                               o.shots, 0, o.dummy != 0, -1, o.seed, o.threads,
+                               o.shots, 0, o.dummy != 0, -1, eff_seed, o.threads,
                                false, o.rus_cap, SvMode::Compressed, prebuilt);
 
         const double offline_compile_ms = (pre_msi_time_s + result.compile_time_s) * 1e3;
@@ -231,18 +271,18 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         const bool is_synth = use_null || (o.dummy != 0);
         std::ostringstream js;
         js << std::fixed << std::setprecision(6)
-           << "{\"schema\":1,\"task\":\"task1\""
+           << "{\"schema\":1,\"version\":\"" << pbc_version() << "\",\"task\":\"task1\""
            << ",\"pipeline\":\"" << (use_mbqc ? "mbqc" : "string") << "\""
            << ",\"synthetic\":" << (is_synth ? "true" : "false")
            << ",\"result_kind\":\"" << (use_null ? "synthetic_profile" : (o.dummy ? "synthetic_dummy" : "physical")) << "\""
            << ",\"dummy\":" << (o.dummy ? "true" : "false")
            << ",\"shots\":" << o.shots
-           << ",\"seed\":" << o.seed
+           << ",\"seed\":" << eff_seed
            << ",\"threads\":" << o.threads
            << ",\"group_mode\":" << o.group_mode
            << ",\"complete_readouts\":" << o.complete_readouts
            << ",\"min_area\":" << (o.min_area ? "true" : "false")
-           << ",\"pivot_policy\":\"" << (o.pivot_policy ? "oldest" : "newest") << "\""
+           << ",\"pivot_policy\":\"" << pivot_policy_name(pp) << "\""
            << ",\"q_count\":" << result.q_count
            << ",\"t_count\":" << result.t_count
            << ",\"n_t\":" << result.n_t
@@ -312,8 +352,17 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         if (!qasm_text) throw std::invalid_argument("qasm_text must not be NULL");
         PbcTask2CapOptions o = opts_in ? *opts_in : pbc_default_task2_cap_options();
         if (o.cap < 0) throw std::invalid_argument("cap must be nonnegative");
+        if (o.threads < 1) throw std::invalid_argument("threads must be at least 1");
+        if (o.rus_cap < 1 || o.rus_cap > 52)
+            throw std::invalid_argument("rus_cap must be in 1..52");
+        if (!std::isfinite(o.precision) || o.precision <= 0.0 || o.precision >= 1.0)
+            throw std::invalid_argument("precision must be in (0, 1)");
+        if (!std::isfinite(o.confidence) || o.confidence <= 0.0 || o.confidence >= 1.0)
+            throw std::invalid_argument("confidence must be in (0, 1)");
+        const PivotPolicy pp = decode_c_pivot_policy(o.pivot_policy);
         if (o.reference_backend && o.null_backend)
             throw std::invalid_argument("choose at most one of reference_backend and null_backend");
+        const unsigned eff_seed = resolve_effective_seed(o.seed);
 
         std::lock_guard<std::mutex> api_lock(g_c_api_mutex);
 
@@ -335,7 +384,10 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         }
 
         GlobalStateGuard guard;
-        pivot_policy_default() = o.pivot_policy ? PivotPolicy::Oldest : PivotPolicy::Newest;
+        pivot_policy_default() = pp;
+        target_width_budget() = -1;
+        reorder_opt_mode() = ReorderOpt::Width;
+        group_rank_cap() = 12;
 
         ReferenceBackend ref_dev;
         NullBackend null_dev;
@@ -369,7 +421,7 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         co.partial_reduce_blocks = (o.partial_reduce_blocks != 0);
         co.precision = o.precision;
         co.confidence = o.confidence;
-        co.seed = o.seed;
+        co.seed = eff_seed;
         co.num_threads = o.threads;
         co.rus_cap = o.rus_cap;
 
@@ -378,7 +430,7 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
 
         std::ostringstream js;
         js << std::fixed << std::setprecision(6)
-           << "{\"schema\":1,\"task\":\"task2_cap\""
+           << "{\"schema\":1,\"version\":\"" << pbc_version() << "\",\"task\":\"task2_cap\""
            << ",\"synthetic\":" << (use_null ? "true" : "false")
            << ",\"result_kind\":\"" << (use_null ? "synthetic_profile" : "physical") << "\""
            << ",\"cap\":" << o.cap
@@ -391,9 +443,9 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
             js << ",\"precision\":" << o.precision
                << ",\"confidence\":" << o.confidence;
         }
-        js << ",\"seed\":" << o.seed
+        js << ",\"seed\":" << eff_seed
            << ",\"threads\":" << o.threads
-           << ",\"pivot_policy\":\"" << (o.pivot_policy ? "oldest" : "newest") << "\""
+           << ",\"pivot_policy\":\"" << pivot_policy_name(pp) << "\""
            << ",\"t_in\":" << r.t_in
            << ",\"t_opt\":" << r.t_opt
            << ",\"t_red\":" << r.t_red

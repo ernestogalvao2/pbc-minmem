@@ -134,17 +134,29 @@ CudaLiveBackend::~CudaLiveBackend() {
 
 void CudaLiveBackend::ensure_capacity(size_t elems) {
     if (elems <= buf_cap_) return;
+    void* new_amps = nullptr;
+    void* new_scratch = nullptr;
+    cuda_check(cudaMalloc(&new_amps, elems * sizeof(double2)), "cudaMalloc d_amps");
+    cuda_check(cudaMalloc(&new_scratch, elems * sizeof(double2)), "cudaMalloc d_scratch");
+    if (d_amps_ && width_ >= 0) {
+        const size_t cur_dim = size_t(1) << width_;
+        if (cur_dim <= buf_cap_) {
+            cuda_check(cudaMemcpy(new_amps, d_amps_, cur_dim * sizeof(double2), cudaMemcpyDeviceToDevice),
+                       "preserve d_amps on grow");
+        }
+    }
     if (d_amps_) cudaFree(d_amps_);
     if (d_scratch_) cudaFree(d_scratch_);
-    cuda_check(cudaMalloc(&d_amps_, elems * sizeof(double2)), "cudaMalloc d_amps");
-    cuda_check(cudaMalloc(&d_scratch_, elems * sizeof(double2)), "cudaMalloc d_scratch");
+    d_amps_ = new_amps;
+    d_scratch_ = new_scratch;
     buf_cap_ = elems;
 }
 
 void CudaLiveBackend::begin_shot() {
+    width_ = 0;
     ensure_capacity(1024);
     if (!d_partial_) {
-        cuda_check(cudaMalloc(&d_partial_, sizeof(double)), "cudaMalloc d_partial");
+        cuda_check(cudaMalloc(reinterpret_cast<void**>(&d_partial_), sizeof(double)), "cudaMalloc d_partial");
         partial_cap_ = 1;
     }
     double2 one = make_double2(1.0, 0.0);
@@ -176,7 +188,7 @@ void CudaLiveBackend::prepare(const MagicBlock& b) {
     const size_t new_dim = old_dim * bdim;
     ensure_capacity(new_dim);
     double2* d_blk = nullptr;
-    cuda_check(cudaMalloc(&d_blk, bdim * sizeof(double2)), "cudaMalloc d_blk");
+    cuda_check(cudaMalloc(reinterpret_cast<void**>(&d_blk), bdim * sizeof(double2)), "cudaMalloc d_blk");
     cuda_check(cudaMemcpy(d_blk, h_blk, bdim * sizeof(double2), cudaMemcpyHostToDevice), "copy blk");
 
     const int blk_sz = 256;

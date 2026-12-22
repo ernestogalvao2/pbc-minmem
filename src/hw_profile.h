@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -17,6 +18,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -45,7 +47,7 @@ struct DeviceProfile {
 
     double t_prep_us = 0.1;
     double t_1q_us = 0.03;
-    double t_link_us = 0.5;
+    double t_link_us = 0.2;
     double default_t1_us = 250.0;
     double default_t2_us = 150.0;
     double default_err_ro = 1e-2;
@@ -66,7 +68,9 @@ struct DeviceProfile {
     std::vector<int> next_hop;                         // n*n flattened
 
     static double edge_weight(const EdgeSpec& e) {
-        return std::max(1e-9, e.err_2q) + 1e-6 * e.t_2q_us + 1e-7;
+        const double err = std::max(0.0, e.err_2q);
+        const double t2q = std::max(0.0, e.t_2q_us);
+        return std::max(1e-9, err) + 1e-6 * t2q + 1e-7;
     }
 
     QubitSpec default_qubit() const {
@@ -74,8 +78,27 @@ struct DeviceProfile {
     }
 
     void finalize() {
-        if (n_qubits < 1)
-            throw std::runtime_error("hw::DeviceProfile: n_qubits must be >= 1");
+        if (n_qubits < 1 || n_qubits > 4096)
+            throw std::runtime_error("hw::DeviceProfile: n_qubits must be in [1, 4096]");
+        auto check_nonneg = [](const char* label, double v) {
+            if (!std::isfinite(v) || v < 0.0)
+                throw std::runtime_error(std::string("hw::DeviceProfile: ") + label + " must be finite and >= 0");
+        };
+        auto check_prob = [](const char* label, double v) {
+            if (!std::isfinite(v) || v < 0.0 || v > 1.0)
+                throw std::runtime_error(std::string("hw::DeviceProfile: ") + label + " must be in [0, 1]");
+        };
+        check_nonneg("t_prep_us", t_prep_us);
+        check_nonneg("t_1q_us", t_1q_us);
+        check_nonneg("t_link_us", t_link_us);
+        check_nonneg("t1_us", default_t1_us);
+        check_nonneg("t2_us", default_t2_us);
+        check_nonneg("t_ro_us", default_t_ro_us);
+        check_nonneg("t_2q_us", default_t_2q_us);
+        check_nonneg("shuttle_us", shuttle_us);
+        check_prob("err_1q", default_err_1q);
+        check_prob("err_2q", default_err_2q);
+        check_prob("err_ro", default_err_ro);
 
         // Ensure qubits vector is sized and populated with defaults where unset.
         if (static_cast<int>(qubits.size()) < n_qubits) {
@@ -85,12 +108,21 @@ struct DeviceProfile {
         } else if (static_cast<int>(qubits.size()) > n_qubits) {
             throw std::runtime_error("hw::DeviceProfile: qubit override index exceeds n_qubits");
         }
+        for (const auto& q : qubits) {
+            check_nonneg("qubit.t1_us", q.t1_us);
+            check_nonneg("qubit.t2_us", q.t2_us);
+            check_nonneg("qubit.t_ro_us", q.t_ro_us);
+            check_prob("qubit.err_1q", q.err_1q);
+            check_prob("qubit.err_ro", q.err_ro);
+        }
 
         // Deduplicate undirected edges (last write wins so JSON overrides apply cleanly).
         std::map<std::pair<int, int>, EdgeSpec> dedup;
         for (const auto& raw : edges) {
             if (raw.u < 0 || raw.u >= n_qubits || raw.v < 0 || raw.v >= n_qubits)
                 throw std::runtime_error("hw::DeviceProfile: edge endpoint out of range");
+            check_prob("edge.err_2q", raw.err_2q);
+            check_nonneg("edge.t_2q_us", raw.t_2q_us);
             if (raw.u == raw.v) continue;
             EdgeSpec e = raw;
             if (e.u > e.v) std::swap(e.u, e.v);
@@ -155,6 +187,8 @@ struct DeviceProfile {
                 }
             }
         }
+        if (n_qubits > 1 && !is_connected())
+            throw std::runtime_error("hw::DeviceProfile: device coupling graph is disconnected");
     }
 
     int hop(int u, int v) const {
@@ -221,14 +255,20 @@ inline std::string to_lower(std::string s) {
     return s;
 }
 
+inline int parse_pos_int(const std::string& s, const std::string& ctx) {
+    int v = 0;
+    const auto res = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (res.ec != std::errc{} || res.ptr != s.data() + s.size() || v < 1)
+        throw std::runtime_error("invalid positive integer in " + ctx + ": '" + s + "'");
+    return v;
+}
+
 inline std::pair<int, int> parse_pair(const std::string& s, char sep) {
     const auto pos = s.find(sep);
     if (pos == std::string::npos)
-        throw std::runtime_error("invalid pair specification: " + s);
-    const int a = std::stoi(s.substr(0, pos));
-    const int b = std::stoi(s.substr(pos + 1));
-    if (a < 1 || b < 1)
-        throw std::runtime_error("pair dimensions must be >= 1: " + s);
+        throw std::runtime_error("invalid topology dimension specification: " + s);
+    const int a = parse_pos_int(s.substr(0, pos), "topology '" + s + "'");
+    const int b = parse_pos_int(s.substr(pos + 1), "topology '" + s + "'");
     return {a, b};
 }
 
@@ -272,11 +312,11 @@ inline void generate_topology(DeviceProfile& prof, const std::string& spec_raw) 
 
     if (spec == "heavy-hex" || spec.rfind("heavy-hex:", 0) == 0) {
         if (spec.size() > 10 && spec[9] == ':') {
-            prof.n_qubits = std::stoi(spec.substr(10));
+            prof.n_qubits = detail_hw::parse_pos_int(spec.substr(10), "topology '" + spec_raw + "'");
         }
         const int target_n = prof.n_qubits;
-        if (target_n < 1)
-            throw std::runtime_error("heavy-hex size must be >= 1");
+        if (target_n < 1 || target_n > 4096)
+            throw std::runtime_error("heavy-hex size must be in [1, 4096]");
 
         // Build a sufficiently large IBM heavy-hex lattice:
         // Horizontal rows r=0..R-1, cols c=0..2*C with (r,c)-(r,c+1).
@@ -431,7 +471,7 @@ inline DeviceProfile preset_device_profile(const std::string& arch_raw) {
         p.default_t_2q_us = 0.10;
         p.shuttle_us = 0.0;
         p.default_t_ro_us = 1.0;
-        p.t_link_us = 0.5;
+        p.t_link_us = 0.2;
         p.default_t1_us = 250.0;
         p.default_t2_us = 150.0;
         p.default_err_1q = 3.0e-4;
@@ -490,6 +530,8 @@ struct Val {
 class Parser {
     const std::string& src_;
     size_t pos_ = 0;
+    int depth_ = 0;
+    static constexpr int MAX_DEPTH = 64;
 
     void ws() {
         while (pos_ < src_.size() &&
@@ -506,6 +548,18 @@ class Parser {
             throw std::runtime_error(std::string("JSON expected '") + c + "' at pos " +
                                      std::to_string(pos_));
         ++pos_;
+    }
+    static void append_utf8(std::string& out, uint32_t cp) {
+        if (cp <= 0x7F) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp <= 0x7FF) {
+            out.push_back(static_cast<char>(0xC0 | ((cp >> 6) & 0x1F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xE0 | ((cp >> 12) & 0x0F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
     }
     std::string parse_str() {
         expect('"');
@@ -525,6 +579,21 @@ class Parser {
                     case 'n': out.push_back('\n'); break;
                     case 'r': out.push_back('\r'); break;
                     case 't': out.push_back('\t'); break;
+                    case 'u': {
+                        if (pos_ + 4 > src_.size())
+                            throw std::runtime_error("JSON truncated \\u escape");
+                        uint32_t cp = 0;
+                        for (int k = 0; k < 4; ++k) {
+                            const char h = src_[pos_++];
+                            cp <<= 4;
+                            if (h >= '0' && h <= '9') cp |= static_cast<uint32_t>(h - '0');
+                            else if (h >= 'a' && h <= 'f') cp |= static_cast<uint32_t>(10 + h - 'a');
+                            else if (h >= 'A' && h <= 'F') cp |= static_cast<uint32_t>(10 + h - 'A');
+                            else throw std::runtime_error("JSON invalid hex in \\u escape");
+                        }
+                        append_utf8(out, cp);
+                        break;
+                    }
                     default: throw std::runtime_error("JSON unsupported escape");
                 }
             } else {
@@ -535,19 +604,37 @@ class Parser {
     }
     double parse_num() {
         ws();
+        if (pos_ >= src_.size()) throw std::runtime_error("JSON unexpected EOF in number");
+        const char c0 = src_[pos_];
+        if (!(c0 == '-' || (c0 >= '0' && c0 <= '9')))
+            throw std::runtime_error("JSON invalid number at pos " + std::to_string(pos_));
+        const size_t dpos = (c0 == '-') ? (pos_ + 1) : pos_;
+        if (dpos < src_.size() && src_[dpos] == '0' && dpos + 1 < src_.size() &&
+            (src_[dpos + 1] == 'x' || src_[dpos + 1] == 'X'))
+            throw std::runtime_error("JSON hexadecimal number not allowed at pos " + std::to_string(pos_));
         const char* start = src_.c_str() + pos_;
         char* end = nullptr;
         const double v = std::strtod(start, &end);
-        if (end == start)
+        if (end == start || !std::isfinite(v))
             throw std::runtime_error("JSON invalid number at pos " + std::to_string(pos_));
         pos_ = static_cast<size_t>(end - src_.c_str());
         return v;
     }
 
 public:
-    explicit Parser(const std::string& s) : src_(s) {}
+    explicit Parser(const std::string& s) : src_(s) {
+        if (src_.size() >= 3 &&
+            static_cast<unsigned char>(src_[0]) == 0xEF &&
+            static_cast<unsigned char>(src_[1]) == 0xBB &&
+            static_cast<unsigned char>(src_[2]) == 0xBF) {
+            pos_ = 3;
+        }
+    }
 
     Val parse_val() {
+        if (++depth_ > MAX_DEPTH)
+            throw std::runtime_error("JSON nesting depth exceeds limit (64)");
+        struct DepthPop { int& d; ~DepthPop() { --d; } } pop{depth_};
         const char c = peek();
         Val v;
         if (c == '{') {
@@ -557,6 +644,8 @@ public:
             for (;;) {
                 const std::string key = parse_str();
                 expect(':');
+                if (v.obj.count(key))
+                    throw std::runtime_error("JSON duplicate key: " + key);
                 v.obj[key] = parse_val();
                 const char sep = peek();
                 if (sep == ',') { ++pos_; continue; }
@@ -613,21 +702,53 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
     if (root.kind != detail_json::Val::Kind::Obj)
         throw std::runtime_error("hw profile JSON root must be an object");
 
+    static const std::set<std::string> allowed_root_keys = {
+        "name", "arch_preset", "topology", "n_qubits",
+        "t_prep_us", "t_1q_us", "t_link_us", "t1_us", "t2_us",
+        "err_ro", "t_ro_us", "err_1q", "err_2q", "t_2q_us",
+        "shuttle_us", "native_cs_ccz", "qubits", "edges"
+    };
+    for (const auto& [k, _] : root.obj) {
+        if (!allowed_root_keys.count(k))
+            throw std::runtime_error("hw profile JSON unknown top-level key: '" + k + "'");
+    }
+
+    auto require_exact_int = [](const detail_json::Val& val, const std::string& k) -> int {
+        if (val.kind != detail_json::Val::Kind::Num || !std::isfinite(val.n) ||
+            std::floor(val.n) != val.n || val.n < -1e9 || val.n > 1e9)
+            throw std::runtime_error("hw profile JSON '" + k + "' must be an integer");
+        return static_cast<int>(std::llround(val.n));
+    };
+
     DeviceProfile p;
     auto get_str = [&](const char* k, std::string& dst) {
-        if (root.has(k) && root.at(k).kind == detail_json::Val::Kind::Str) dst = root.at(k).s;
+        if (!root.has(k)) return;
+        if (root.at(k).kind != detail_json::Val::Kind::Str)
+            throw std::runtime_error(std::string("hw profile JSON '") + k + "' must be a string");
+        dst = root.at(k).s;
     };
     auto get_num = [&](const char* k, double& dst) {
-        if (root.has(k) && root.at(k).kind == detail_json::Val::Kind::Num) dst = root.at(k).n;
+        if (!root.has(k)) return;
+        if (root.at(k).kind != detail_json::Val::Kind::Num || !std::isfinite(root.at(k).n))
+            throw std::runtime_error(std::string("hw profile JSON '") + k + "' must be a finite number");
+        dst = root.at(k).n;
     };
     auto get_bool = [&](const char* k, bool& dst) {
-        if (root.has(k) && root.at(k).kind == detail_json::Val::Kind::Bool) dst = root.at(k).b;
+        if (!root.has(k)) return;
+        if (root.at(k).kind != detail_json::Val::Kind::Bool)
+            throw std::runtime_error(std::string("hw profile JSON '") + k + "' must be a boolean");
+        dst = root.at(k).b;
     };
 
     get_str("name", p.name);
     get_str("arch_preset", p.arch_preset);
-    if (root.has("n_qubits") && root.at("n_qubits").kind == detail_json::Val::Kind::Num)
-        p.n_qubits = static_cast<int>(std::llround(root.at("n_qubits").n));
+    int explicit_nq = -1;
+    if (root.has("n_qubits")) {
+        explicit_nq = require_exact_int(root.at("n_qubits"), "n_qubits");
+        if (explicit_nq < 1 || explicit_nq > 4096)
+            throw std::runtime_error("hw profile JSON 'n_qubits' must be in [1, 4096]");
+        p.n_qubits = explicit_nq;
+    }
 
     get_num("t_prep_us", p.t_prep_us);
     get_num("t_1q_us", p.t_1q_us);
@@ -645,8 +766,13 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
     std::string topo;
     get_str("topology", topo);
     const std::string topo_lc = detail_hw::to_lower(topo);
-    if (!topo_lc.empty() && topo_lc != "custom") {
+    const bool generated_topo = (!topo_lc.empty() && topo_lc != "custom");
+    if (generated_topo) {
         generate_topology(p, topo);
+        if (explicit_nq >= 0 && p.n_qubits != explicit_nq)
+            throw std::runtime_error("hw profile JSON 'n_qubits' (" + std::to_string(explicit_nq) +
+                                     ") disagrees with topology '" + topo + "' (" +
+                                     std::to_string(p.n_qubits) + ")");
     } else {
         p.topology = topo_lc.empty() ? "custom" : topo_lc;
     }
@@ -657,21 +783,34 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
         const auto& qa = root.at("qubits");
         if (qa.kind != detail_json::Val::Kind::Arr)
             throw std::runtime_error("hw profile JSON 'qubits' must be an array");
+        static const std::set<std::string> allowed_q_keys = {
+            "id", "t1_us", "t2_us", "err_ro", "t_ro_us", "err_1q"
+        };
         for (size_t i = 0; i < qa.arr.size(); ++i) {
             const auto& qo = qa.arr[i];
             if (qo.kind != detail_json::Val::Kind::Obj)
                 throw std::runtime_error("hw profile JSON qubit entry must be an object");
-            const int id = qo.has("id") ? static_cast<int>(std::llround(qo.at("id").n))
+            for (const auto& [k, _] : qo.obj) {
+                if (!allowed_q_keys.count(k))
+                    throw std::runtime_error("hw profile JSON unknown qubit key: '" + k + "'");
+            }
+            const int id = qo.has("id") ? require_exact_int(qo.at("id"), "qubits[].id")
                                         : static_cast<int>(i);
             if (id < 0 || id >= p.n_qubits)
                 throw std::runtime_error("hw profile JSON qubit id out of range: " +
                                          std::to_string(id));
             QubitSpec& qs = p.qubits[static_cast<size_t>(id)];
-            if (qo.has("t1_us")) qs.t1_us = qo.at("t1_us").n;
-            if (qo.has("t2_us")) qs.t2_us = qo.at("t2_us").n;
-            if (qo.has("err_ro")) qs.err_ro = qo.at("err_ro").n;
-            if (qo.has("t_ro_us")) qs.t_ro_us = qo.at("t_ro_us").n;
-            if (qo.has("err_1q")) qs.err_1q = qo.at("err_1q").n;
+            auto qnum = [&](const char* k, double& dst) {
+                if (!qo.has(k)) return;
+                if (qo.at(k).kind != detail_json::Val::Kind::Num || !std::isfinite(qo.at(k).n))
+                    throw std::runtime_error(std::string("hw profile JSON qubits[].") + k + " must be a number");
+                dst = qo.at(k).n;
+            };
+            qnum("t1_us", qs.t1_us);
+            qnum("t2_us", qs.t2_us);
+            qnum("err_ro", qs.err_ro);
+            qnum("t_ro_us", qs.t_ro_us);
+            qnum("err_1q", qs.err_1q);
         }
     }
 
@@ -679,23 +818,52 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
         const auto& ea = root.at("edges");
         if (ea.kind != detail_json::Val::Kind::Arr)
             throw std::runtime_error("hw profile JSON 'edges' must be an array");
+        std::set<std::pair<int, int>> existing_edges;
+        if (generated_topo) {
+            for (const auto& ge : p.edges) {
+                existing_edges.insert({std::min(ge.u, ge.v), std::max(ge.u, ge.v)});
+            }
+        }
+        static const std::set<std::string> allowed_e_keys = {"u", "v", "err_2q", "t_2q_us"};
         for (const auto& eo : ea.arr) {
             EdgeSpec e;
             e.err_2q = p.default_err_2q;
             e.t_2q_us = p.default_t_2q_us;
-            if (eo.kind == detail_json::Val::Kind::Arr && eo.arr.size() >= 2) {
-                e.u = static_cast<int>(std::llround(eo.arr[0].n));
-                e.v = static_cast<int>(std::llround(eo.arr[1].n));
+            if (eo.kind == detail_json::Val::Kind::Arr) {
+                if (eo.arr.size() != 2)
+                    throw std::runtime_error("hw profile JSON edge array entry must have exactly 2 elements [u,v]");
+                e.u = require_exact_int(eo.arr[0], "edges[][0]");
+                e.v = require_exact_int(eo.arr[1], "edges[][1]");
             } else if (eo.kind == detail_json::Val::Kind::Obj) {
-                e.u = static_cast<int>(std::llround(eo.at("u").n));
-                e.v = static_cast<int>(std::llround(eo.at("v").n));
-                if (eo.has("err_2q")) e.err_2q = eo.at("err_2q").n;
-                if (eo.has("t_2q_us")) e.t_2q_us = eo.at("t_2q_us").n;
+                for (const auto& [k, _] : eo.obj) {
+                    if (!allowed_e_keys.count(k))
+                        throw std::runtime_error("hw profile JSON unknown edge key: '" + k + "'");
+                }
+                e.u = require_exact_int(eo.at("u"), "edges[].u");
+                e.v = require_exact_int(eo.at("v"), "edges[].v");
+                if (eo.has("err_2q")) {
+                    if (eo.at("err_2q").kind != detail_json::Val::Kind::Num || !std::isfinite(eo.at("err_2q").n))
+                        throw std::runtime_error("hw profile JSON edges[].err_2q must be a number");
+                    e.err_2q = eo.at("err_2q").n;
+                }
+                if (eo.has("t_2q_us")) {
+                    if (eo.at("t_2q_us").kind != detail_json::Val::Kind::Num || !std::isfinite(eo.at("t_2q_us").n))
+                        throw std::runtime_error("hw profile JSON edges[].t_2q_us must be a number");
+                    e.t_2q_us = eo.at("t_2q_us").n;
+                }
             } else {
                 throw std::runtime_error("hw profile JSON edge entry must be [u,v] or object");
             }
             if (e.u < 0 || e.u >= p.n_qubits || e.v < 0 || e.v >= p.n_qubits)
                 throw std::runtime_error("hw profile JSON edge vertex out of range");
+            if (generated_topo) {
+                const std::pair<int, int> key{std::min(e.u, e.v), std::max(e.u, e.v)};
+                if (!existing_edges.count(key)) {
+                    throw std::runtime_error(
+                        "hw profile JSON edge override (" + std::to_string(e.u) + "," +
+                        std::to_string(e.v) + ") does not exist in generated topology '" + topo + "'");
+                }
+            }
             p.edges.push_back(e);
         }
     }

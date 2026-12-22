@@ -47,14 +47,12 @@ done
 [ "$(body --two-sided --reorder)" = "$(body --reorder)" ]; check "--two-sided --reorder: whole output = --reorder" $? "outputs differ"
 [ "$(body --reorder)" != "$(body --two-sided)" ]; check "(the two flags do differ on this circuit)" $? "same output: the test circuit is too easy"
 
-echo "Bug 2: --precompile refuses auxiliary c_aux measurements"
-for o in o1 o2 o3; do for fl in --free-groups --two-sided --reorder; do
-  out=$("$BIN" --task1 "$W/" aux --shots 200 --seed 5 --precompile $o $fl 2>&1); rc=$?
-  { [ $rc -eq 1 ] && echo "$out" | grep -q "does not support" && ! echo "$out" | grep -q "Histogram"; }
-  check "--precompile $o $fl: error, no histogram" $? "rc=$rc"
-done; done
-out=$("$BIN" --task1 "$W/" aux --shots 200 --seed 5 --precompile o1 2>&1); rc=$?
-{ [ $rc -eq 0 ] && echo "$out" | grep -q "Histogram"; }; check "--precompile o1 without a group flag still runs" $? "rc=$rc"
+echo "Removed legacy flags (--precompile, --h-gadget, --lc) are rejected"
+for fl in "--precompile o1" "--h-gadget" "--lc"; do
+  out=$("$BIN" --task1 "$W/" aux --shots 20 --seed 5 $fl 2>&1); rc=$?
+  { [ $rc -eq 1 ] && echo "$out" | grep -q "removed from the public CLI" && ! echo "$out" | grep -q "Histogram"; }
+  check "$fl refused cleanly (rc=1)" $? "rc=$rc: $out"
+done
 for mode in "" "--mbqc" "--o1"; do
   out=$("$BIN" --task1 "$W/" aux --shots 200 --seed 5 $mode --free-groups 2>&1); rc=$?
   { [ $rc -eq 0 ] && echo "$out" | grep -q "Histogram"; }; check "default/--mbqc/--o1 [$mode] with --free-groups still run" $? "rc=$rc"
@@ -74,9 +72,9 @@ out=$(errmsg --task1 "$W/" aux --shots -5); echo "$out" | grep -q "shots must be
 for mode in "--vq 1" "--vq 1 --mbqc" "--cap 1000"; do
   out=$(errmsg --task2 "$W/" ro2 $mode --precision 1e-7 --seed 7); echo "$out" | grep -q "Hoeffding bound asks for"
   check "--task2 $mode --precision 1e-7: clear error, no allocation" $? "$out"
-  out=$(errmsg --task2 "$W/" ro2 $mode --confidence 1.5 --seed 7); echo "$out" | grep -q "confidence must lie strictly between 0 and 1"
+  out=$(errmsg --task2 "$W/" ro2 $mode --confidence 1.5 --seed 7); echo "$out" | grep -qE "confidence must (lie strictly between|be in)"
   check "--task2 $mode --confidence 1.5 refused" $? "$out"
-  out=$(errmsg --task2 "$W/" ro2 $mode --precision 0 --seed 7); echo "$out" | grep -q "precision must be positive"
+  out=$(errmsg --task2 "$W/" ro2 $mode --precision 0 --seed 7); echo "$out" | grep -qE "precision must (be positive|be in)"
   check "--task2 $mode --precision 0 refused" $? "$out"
 done
 
@@ -87,26 +85,14 @@ out=$("$BIN" --task1 "$W/" crlf --shots 400 --seed 3 2>&1); rc=$?
 { [ $rc -eq 0 ] && echo "$out" | grep -qE "^ +01 : [0-9]+" && echo "$out" | grep -qE "^ +11 : [0-9]+" && ! echo "$out" | grep -qE "^ +[01]0 : "; }
 check "accepted; q1 always read as 1" $? "rc=$rc: $(echo "$out" | tail -3 | tr '\n' ' ')"
 
-echo "Bug 9: help text and the --lc warning"
-usage=$("$BIN" 2>&1)
-{ echo "$usage" | grep -q "Maximum additive error" && ! echo "$usage" | grep -q "relative error"; }; check "--precision described as an additive error" $? "usage text"
-err=$("$BIN" --task1 "$W/" trot --shots 20 --seed 1 --lc 2>&1 >/dev/null); echo "$err" | grep -q "WARNING: --lc without --dummy"
-check "--lc without --dummy: warning on stderr" $? "no warning"
-out=$("$BIN" --task1 "$W/" trot --shots 20 --seed 1 --lc 2>/dev/null); ! echo "$out" | grep -q "WARNING"
-check "  ... and none on stdout" $? "warning on stdout"
-err=$("$BIN" --task1 "$W/" trot --shots 20 --seed 1 --lc --dummy 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING: --lc"
-check "--lc --dummy: no warning" $? "warned"
-# --h-gadget: the histogram (Task 1) and the estimate (Task 2) are wrong (README, "Review fixes")
-err=$("$BIN" --task1 "$W/" aux --shots 20 --seed 1 --h-gadget 2>&1 >/dev/null); echo "$err" | grep -q "WARNING: --h-gadget without --dummy"
-check "--h-gadget without --dummy: warning on stderr" $? "no warning"
-out=$("$BIN" --task1 "$W/" aux --shots 20 --seed 1 --h-gadget 2>/dev/null); ! echo "$out" | grep -q "WARNING"
-check "  ... and none on stdout" $? "warning on stdout"
-err=$("$BIN" --task1 "$W/" aux --shots 20 --seed 1 --h-gadget --dummy 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING: --h-gadget"
-check "--h-gadget --dummy: no warning" $? "warned"
+echo "Help text and removed-flag checks"
+usage=$("$BIN" --help 2>&1)
+{ echo "$usage" | grep -q "Maximum additive probability error" && ! echo "$usage" | grep -q "relative error"; }; check "--precision described as an additive error" $? "usage text"
 err=$("$BIN" --task1 "$W/" aux --shots 20 --seed 1 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING"
-check "no --h-gadget: no warning" $? "warned"
-err=$("$BIN" --task2 "$W/" ro2 --vq 1 --precision 0.2 --seed 7 --h-gadget 2>&1 >/dev/null); echo "$err" | grep -q "WARNING: --h-gadget in Task 2"
-check "--task2 --h-gadget: warning on stderr" $? "no warning"
+check "task1 without removed flags: no warning" $? "warned"
+err=$("$BIN" --task2 "$W/" ro2 --vq 1 --precision 0.2 --seed 7 --h-gadget 2>&1 >/dev/null); rc=$?
+{ [ $rc -eq 1 ] && echo "$err" | grep -q "removed from the public CLI"; }
+check "--task2 --h-gadget refused cleanly" $? "rc=$rc: $err"
 err=$("$BIN" --task2 "$W/" ro2 --vq 1 --precision 0.2 --seed 7 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING"
 check "--task2 without --h-gadget: no warning" $? "warned"
 err=$("$BIN" --task1 "$W/" trot --shots 20 --seed 1 2>&1 >/dev/null); [ -z "$err" ]

@@ -153,7 +153,7 @@ LcResult run_lc_o1(const MsiResult& msi,
         for (int i = 0; i < shots; ++i) shot_seeds[i] = rd();
     } else {
         for (int i = 0; i < shots; ++i)
-            shot_seeds[i] = seed + static_cast<unsigned>(i);
+            shot_seeds[i] = mix_shot_seed(seed, i);
     }
 
     auto wall_start = std::chrono::steady_clock::now();

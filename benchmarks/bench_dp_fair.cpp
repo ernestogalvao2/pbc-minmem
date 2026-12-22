@@ -1,30 +1,62 @@
 // bench_dp_fair.cpp — Evaluate exact DP, beam-only (B=30), greedy-only,
 // qubit-reuse-only, and combined --reorder on the IDENTICAL post-reduction event DAG.
 //
-// Usage: ./build/bench_dp_fair <circuit.qasm> [--complete-readouts 0..3] [--dp-limit N]
+// Usage: ./build/bench_dp_fair <circuit.qasm> [--complete-readouts off|z|xyz|joint|0..3] [--dp-limit N]
 
 #include "../src/qasm_parser.h"
 #include "../src/rot_reduce.h"
 
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 
+static int parse_complete_mode(const std::string& val) {
+    if (val == "off" || val == "0") return 0;
+    if (val == "z" || val == "1") return 1;
+    if (val == "xyz" || val == "2") return 2;
+    if (val == "joint" || val == "3") return 3;
+    std::cerr << "Invalid --complete-readouts value: " << val << " (expected off|z|xyz|joint or 0..3)\n";
+    std::exit(1);
+}
+
+static long parse_positive_long(const std::string& val, const char* flag) {
+    long out = 0;
+    const char* b = val.data();
+    const char* e = b + val.size();
+    auto res = std::from_chars(b, e, out);
+    if (res.ec != std::errc{} || res.ptr != e || out <= 0) {
+        std::cerr << "Invalid " << flag << " value: " << val << "\n";
+        std::exit(1);
+    }
+    return out;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: " << argv[0] << " <circuit.qasm> [--complete-readouts 0..3] [--dp-limit N]\n";
+        std::cerr << "Usage: " << argv[0] << " <circuit.qasm> [--complete-readouts off|z|xyz|joint|0..3] [--dp-limit N]\n";
         return 1;
     }
-    const std::filesystem::path p(argv[1]);
+    const std::string first(argv[1]);
+    if (first == "-h" || first == "--help") {
+        std::cout << "Usage: " << argv[0] << " <circuit.qasm> [--complete-readouts off|z|xyz|joint|0..3] [--dp-limit N]\n";
+        return 0;
+    }
+    const std::filesystem::path p(first);
     int complete_mode = 0;
     long dp_limit = 250000;
     for (int i = 2; i < argc; ++i) {
         const std::string arg(argv[i]);
-        if (arg == "--complete-readouts" && i + 1 < argc) {
-            complete_mode = std::atoi(argv[++i]);
-        } else if (arg == "--dp-limit" && i + 1 < argc) {
-            dp_limit = std::atol(argv[++i]);
+        if (arg == "-h" || arg == "--help") {
+            std::cout << "Usage: " << argv[0] << " <circuit.qasm> [--complete-readouts off|z|xyz|joint|0..3] [--dp-limit N]\n";
+            return 0;
+        } else if (arg == "--complete-readouts") {
+            if (i + 1 >= argc) { std::cerr << "Missing value for --complete-readouts\n"; return 1; }
+            complete_mode = parse_complete_mode(argv[++i]);
+        } else if (arg == "--dp-limit") {
+            if (i + 1 >= argc) { std::cerr << "Missing value for --dp-limit\n"; return 1; }
+            dp_limit = parse_positive_long(argv[++i], "--dp-limit");
         } else {
             std::cerr << "Unknown arg: " << arg << "\n";
             return 1;

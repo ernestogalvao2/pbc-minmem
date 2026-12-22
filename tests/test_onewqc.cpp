@@ -46,7 +46,7 @@ static int tests_failed = 0;
 static const std::string TOY1_DIR = isolated_dir("circuits/ToyExample1/", "test_onewqc");
 static const std::string TOY2_DIR = isolated_dir("circuits/ToyExample2/", "test_onewqc");
 static const std::string TOY3_DIR = isolated_dir("circuits/ToyExample3/", "test_onewqc");
-static const std::string NEW_DIR  = "tests/new_circuits/";
+static const std::string NEW_DIR  = isolated_dir("tests/new_circuits/", "test_onewqc");
 
 // =====================================================================
 // Helper: produce MSI circuit for a toy example.

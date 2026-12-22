@@ -257,7 +257,6 @@ def check_h3_google_otoc_lightcone_and_echo() -> None:
 
 
 if __name__ == "__main__":
-    (HERO_ROOT / "runs").mkdir(parents=True, exist_ok=True)
     check_gate_matrices()
     check_h1_ibm_clifford_stabilizers()
     check_h2_hiqp_native_vs_tsynth()

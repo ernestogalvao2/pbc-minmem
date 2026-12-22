@@ -618,31 +618,35 @@ def verify_adaptive_multi_branch():
     S = np.array([[1, 0], [0, 1j]], dtype=np.complex128)
 
     cs_terms = [
-        (0, 0, 0, Fraction(1, 2), 0),
+        (0, 0, 0, Fraction(1, 4), 0),
+        (1, 0, 0, Fraction(-1, 4), 0),
+        (2, 0, 0, Fraction(-1, 4), 0),
+        (3, 0, 0, Fraction(-1, 4), 0),
         (0, 3, 0, Fraction(1, 2), 1),
-        (2, 2, 1, Fraction(1, 2), 2),
-        (0, 1, 1, Fraction(-1, 4), 3),
-        (2, 1, 1, Fraction(-1, 4), 3),
-        (1, 1, 1, Fraction(1, 4), 3),
-        (3, 1, 1, Fraction(-1, 4), 3),
+        (1, 1, 1, Fraction(1, 2), 2),
+        (2, 2, 1, Fraction(1, 2), 3),
     ]
     ccz_terms = [
-        (0, 0, 0, Fraction(1, 4), 0),
+        (0, 0, 0, Fraction(1, 8), 0),
+        (1, 0, 0, Fraction(-1, 8), 0),
+        (2, 0, 0, Fraction(-1, 8), 0),
+        (3, 0, 0, Fraction(-1, 8), 0),
+        (4, 0, 0, Fraction(-1, 8), 0),
+        (5, 0, 0, Fraction(-1, 8), 0),
+        (6, 0, 0, Fraction(-1, 8), 0),
+        (7, 0, 0, Fraction(-1, 8), 0),
         (0, 0, 4, Fraction(1, 4), 1),
         (0, 0, 2, Fraction(1, 4), 2),
         (4, 0, 6, Fraction(1, 4), 3),
         (0, 0, 1, Fraction(1, 4), 4),
         (2, 0, 5, Fraction(1, 4), 5),
-        (1, 0, 3, Fraction(1, 8), 6), (5, 0, 3, Fraction(-1, 8), 6),
-        (3, 0, 3, Fraction(-1, 8), 6), (7, 0, 3, Fraction(-1, 8), 6),
-        (0, 0, 7, Fraction(-1, 8), 7), (4, 0, 7, Fraction(-1, 8), 7),
-        (2, 0, 7, Fraction(-1, 8), 7), (6, 0, 7, Fraction(-1, 8), 7),
+        (1, 0, 3, Fraction(1, 4), 6),
         (7, 0, 7, Fraction(1, 4), 7),
     ]
     l1_cs = 2.5
     l1_ccz = 2.75
-    mu_cs = [0.5, 0.5, 0.5, 1.0]
-    mu_ccz = [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.5, 0.75]
+    mu_cs = [1.0, 0.5, 0.5, 0.5]
+    mu_ccz = [1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]
 
     def eval_circuit(cs_term=None, ccz_term=None):
         n = 4

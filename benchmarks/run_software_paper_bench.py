@@ -31,15 +31,13 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PBC_ROOT = os.path.dirname(os.path.dirname(REPO))
-PRE_ASTRA = os.path.join(PBC_ROOT, "Archive", "pre-2026-12-19-workspace")
 BIN_MINMEM = os.path.join(REPO, "build", "pbc")
-BIN_PBC23 = os.path.join(PRE_ASTRA, "core", "pbc", "build", "pbc")
-BIN_PBCOPT = os.path.join(PRE_ASTRA, "core", "PBC_cpp_opt", "build", "pbc")
-COMPHYB_DIR = os.path.join(PRE_ASTRA, "benchmarks", "CompHybPBC")
-PACTS_DIR = os.path.join(PRE_ASTRA, "core", "PACTS")
-VENV_PY = os.path.join(PBC_ROOT, ".venv_pacts", "bin", "python")
-PY_QISKIT = VENV_PY if os.path.exists(VENV_PY) else sys.executable
+# Optional external baseline locations (skipped cleanly when unset or absent).
+BIN_PBC23 = os.environ.get("PBC_CPP23_BIN", "")
+BIN_PBCOPT = os.environ.get("PBC_CPPOPT_BIN", "")
+COMPHYB_DIR = os.environ.get("PBC_COMPHYB_DIR", "")
+PACTS_DIR = os.environ.get("PBC_PACTS_DIR", "")
+PY_QISKIT = os.environ.get("PBC_QISKIT_PY", sys.executable)
 
 
 def machine_meta():
@@ -85,18 +83,36 @@ def machine_meta():
     def detect_git_commit():
         return cmd_out(["git", "-C", REPO, "rev-parse", "--short", "HEAD"]) or "exported"
 
+    def detect_git_dirty():
+        st = cmd_out(["git", "-C", REPO, "status", "--porcelain"])
+        return bool(st)
+
+    def detect_version():
+        v = cmd_out([BIN_MINMEM, "--version"])
+        return v or "2.0.0"
+
+    def detect_bin_sha():
+        try:
+            with open(BIN_MINMEM, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except Exception:
+            return ""
+
+    cxx = os.environ.get("CXX", "g++")
     is_mac = platform.system() == "Darwin"
     ncpu_raw = cmd_out(["sysctl", "-n", "hw.ncpu"]) if is_mac else ""
     ncpu = ncpu_raw if ncpu_raw else str(os.cpu_count() or "unknown")
     power = first_line(cmd_out(["pmset", "-g", "ps"]), "unknown") if is_mac else "n/a"
     return {
-        "pbc_minmem_version": "2.0",
+        "pbc_minmem_version": detect_version(),
         "git_commit": detect_git_commit(),
+        "git_dirty": detect_git_dirty(),
+        "binary_sha256": detect_bin_sha(),
         "cpu": detect_cpu(),
         "ncpu": ncpu,
         "ram_gb": detect_ram_gb(),
         "platform": platform.platform(),
-        "compiler": first_line(cmd_out(["g++", "--version"]), "unknown"),
+        "compiler": first_line(cmd_out([cxx, "--version"]), "unknown"),
         "python": platform.python_version(),
         "power_source": power,
         "date": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -287,8 +303,8 @@ def run_cmd(argv, timeout_s=180.0):
 
 
 def run_comphyb_t1(qasm_txt, name, shots, timeout_s=120.0):
-    if not os.path.exists(COMPHYB_DIR):
-        return {"skipped": "CompHybPBC not found"}
+    if not COMPHYB_DIR or not os.path.exists(COMPHYB_DIR):
+        return {"skipped": "CompHybPBC not configured"}
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, name + ".qasm"), "w") as f:
             f.write(pbc23_compat(qasm_txt))
@@ -316,8 +332,8 @@ def run_comphyb_t1(qasm_txt, name, shots, timeout_s=120.0):
 
 
 def run_comphyb_t2(qasm_txt, name, vq, precision, confidence, timeout_s=120.0):
-    if not os.path.exists(COMPHYB_DIR):
-        return {"skipped": "CompHybPBC not found"}
+    if not COMPHYB_DIR or not os.path.exists(COMPHYB_DIR):
+        return {"skipped": "CompHybPBC not configured"}
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, name + ".qasm"), "w") as f:
             f.write(pbc23_compat(qasm_txt))
@@ -345,8 +361,8 @@ def run_comphyb_t2(qasm_txt, name, vq, precision, confidence, timeout_s=120.0):
 
 
 def run_pacts_t1(qasm_txt, name, shots, timeout_s=120.0):
-    if not os.path.exists(PACTS_DIR):
-        return {"skipped": "PACTS not found"}
+    if not PACTS_DIR or not os.path.exists(PACTS_DIR):
+        return {"skipped": "PACTS not configured"}
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "output"), exist_ok=True)
         with open(os.path.join(d, name + ".qasm"), "w") as f:
@@ -391,8 +407,8 @@ def run_pacts_t1(qasm_txt, name, shots, timeout_s=120.0):
 
 
 def run_cpp_legacy(exe, qasm_txt, name, extra_args, compat_p23=False, timeout_s=120.0):
-    if not os.path.exists(exe):
-        return {"skipped": f"{exe} not found"}
+    if not exe or not os.path.exists(exe):
+        return {"skipped": "optional baseline not configured"}
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, name + ".qasm"), "w") as f:
             f.write(pbc23_compat(qasm_txt) if compat_p23 else qasm_txt)
@@ -425,10 +441,13 @@ def run_minmem_json(qasm_txt, name, task_flag, extra_args, timeout_s=180.0):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.join(REPO, "results", "software-paper-bench.json"))
+    ap.add_argument("--out", default=os.path.join(REPO, "build", "software-paper-bench.json"))
     ap.add_argument("--quick", action="store_true",
                     help="Run a fast self-contained subset with zero external repository dependencies (suitable for CI).")
     args = ap.parse_args()
+    out_abs = os.path.abspath(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    args.out = out_abs
 
     out = {"meta": machine_meta(), "quick": args.quick, "exp_a_lineage": [], "exp_b_hybrid": [], "exp_c_large_and_dummy": [], "exp_d_latency_and_lifetime": []}
     print(f"[meta] CPU={out['meta']['cpu']} | commit={out['meta']['git_commit']} | power={out['meta']['power_source']}", flush=True)
@@ -437,9 +456,9 @@ def main():
     # Experiment A: Controlled Task 1 Lineage & Ablation (1,000 shots)
     # ------------------------------------------------------------------
     print("\n=== Experiment A: Task 1 Lineage & Ablation ===", flush=True)
-    grover_pacts = os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm")
-    grover_path = grover_pacts if os.path.exists(grover_pacts) else os.path.join(REPO, "circuits/bench/grover/grover_3_7t.qasm")
-    grover_label = "Grover (3q, 7T)" if os.path.exists(grover_pacts) else "Grover (3q, 7T, bundled)"
+    grover_pacts = os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm") if PACTS_DIR else ""
+    grover_path = grover_pacts if (grover_pacts and os.path.exists(grover_pacts)) else os.path.join(REPO, "circuits/bench/grover/grover_3_7t.qasm")
+    grover_label = "Grover (3q, 7T)" if (grover_pacts and os.path.exists(grover_pacts)) else "Grover (3q, 7T, bundled)"
     lineage_circuits = [
         ("Toy2 (2q, 2T)", open(os.path.join(REPO, "circuits/ToyExample2/Toy2-input.qasm")).read(), False),
         ("Chain4 (4q, 7T)", open(os.path.join(REPO, "examples/paper/chain_layers.qasm")).read(), False),
@@ -658,6 +677,30 @@ def main():
                                "--reference-backend", "--profile-latency", "--pivot-policy", pol])
         t2_row[pol] = res.get("latency_profile", res)
     out["exp_d_latency_and_lifetime"].append(t2_row)
+
+    # Sanity assertions so CI (--quick) and full runs catch failures loudly.
+    for row in out["exp_a_lineage"]:
+        for tag in ("minmem_fg", "minmem_ts", "minmem_re"):
+            if row[tag].get("status") != "ok":
+                raise SystemExit(f"Exp A failed on {row['circuit']} [{tag}]: {row[tag]}")
+    for row in out["exp_b_hybrid"]:
+        if row["kind"] == "vq_compare":
+            if "probability" not in row["minmem_vq"]:
+                raise SystemExit(f"Exp B1 failed on {row['circuit']}: {row['minmem_vq']}")
+        elif row["kind"] == "cap_ablation":
+            c = row["cap"]
+            for tag in ("static_hoeff", "static_opt", "adaptive_opt"):
+                if tag in row:
+                    r = row[tag]
+                    if "probability" not in r or int(r.get("live_max", c + 1)) > c:
+                        raise SystemExit(f"Exp B2 cap check failed on {row['circuit']} cap={c} [{tag}]: {r}")
+    for row in out["exp_c_large_and_dummy"]:
+        if "live_probe" not in row["dummy_100"]:
+            raise SystemExit(f"Exp C dummy probe failed on {row['circuit']}: {row['dummy_100']}")
+    for row in out["exp_d_latency_and_lifetime"]:
+        for pol in ("newest", "oldest"):
+            if "peak_live" not in row[pol]:
+                raise SystemExit(f"Exp D latency failed on {row['circuit']} [{pol}]: {row[pol]}")
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w") as f:

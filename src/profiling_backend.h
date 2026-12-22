@@ -91,9 +91,10 @@ inline DistStats summarize_ns_as_us(std::vector<int64_t> samples,
     if (!samples.empty()) {
         std::sort(samples.begin(), samples.end());
         auto pct = [&](double q) {
-            const double idx = q * static_cast<double>(samples.size() - 1);
-            const size_t i = static_cast<size_t>(std::floor(idx));
-            return static_cast<double>(samples[std::min(i, samples.size() - 1)]) / 1e3;
+            const size_t n = samples.size();
+            const size_t rank = static_cast<size_t>(std::ceil(q * static_cast<double>(n)));
+            const size_t i = (rank > 0) ? (rank - 1) : 0;
+            return static_cast<double>(samples[std::min(i, n - 1)]) / 1e3;
         };
         s.p50 = pct(0.50);
         s.p95 = pct(0.95);
@@ -115,9 +116,10 @@ inline DistStats summarize_ints(std::vector<int> samples,
     if (!samples.empty()) {
         std::sort(samples.begin(), samples.end());
         auto pct = [&](double q) {
-            const double idx = q * static_cast<double>(samples.size() - 1);
-            const size_t i = static_cast<size_t>(std::floor(idx));
-            return static_cast<double>(samples[std::min(i, samples.size() - 1)]);
+            const size_t n = samples.size();
+            const size_t rank = static_cast<size_t>(std::ceil(q * static_cast<double>(n)));
+            const size_t i = (rank > 0) ? (rank - 1) : 0;
+            return static_cast<double>(samples[std::min(i, n - 1)]);
         };
         s.p50 = pct(0.50);
         s.p95 = pct(0.95);
@@ -305,12 +307,16 @@ public:
         peak_live_ = std::max(peak_live_, static_cast<int>(slot_birth_.size()));
 
         if (trace_active_) {
-            trace_out_ << "{\"step\":" << step_idx_
+            trace_out_ << "{\"shot\":" << (sessions_ > 0 ? sessions_ - 1 : 0)
+                       << ",\"step\":" << step_idx_
                        << ",\"op\":\"prepare\""
                        << ",\"kind\":\"" << detail::gadget_kind_name(block.kind) << "\""
                        << ",\"first\":" << block.first
-                       << ",\"size\":" << block.size
-                       << ",\"live_after\":" << slot_birth_.size() << "}\n";
+                       << ",\"size\":" << block.size;
+            if (block.kind == GadgetKind::Rot) {
+                trace_out_ << ",\"angle\":" << std::setprecision(15) << block.angle;
+            }
+            trace_out_ << ",\"live_after\":" << slot_birth_.size() << "}\n";
         }
         ctrl_start_ = Clock::now();
     }

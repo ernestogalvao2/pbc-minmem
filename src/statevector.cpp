@@ -1023,7 +1023,7 @@ template <int LO2>
 inline double slice_fused_prob0_lo2(const double* p0, const double* p1,
                                     size_t base, size_t j0, size_t j1, uint64_t other_lo) {
     const uint64_t other_hi = other_lo & ~uint64_t(3);
-    const uint64_t par_hi = static_cast<uint64_t>(__builtin_parityll(base & (other_hi | (other_lo & ~other_lo))));
+    const uint64_t par_hi = static_cast<uint64_t>(__builtin_parityll(base & other_hi));
     double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
     size_t j = j0;
     for (; j + 4 <= j1; j += 4) {
@@ -1509,8 +1509,16 @@ double sv_apply_low_h_hs_and_parity0(Statevector::Complex* ptr, size_t dim,
 
 // ---------- Statevector methods ----------
 
-Statevector::Statevector(int n) : num_qubits(n), amps(1 << n, {0.0, 0.0}) {
-    assert(n >= 0 && n <= 30);
+static size_t checked_statevector_dim(int n) {
+    if (n < 0 || n > 30) {
+        throw std::runtime_error(
+            "statevector dimension out of range (requested " + std::to_string(n) +
+            " qubits; dense eager statevector supports 0..30 qubits)");
+    }
+    return size_t(1) << static_cast<unsigned>(n);
+}
+
+Statevector::Statevector(int n) : num_qubits(n), amps(checked_statevector_dim(n), {0.0, 0.0}) {
     amps[0] = {1.0, 0.0};
 }
 

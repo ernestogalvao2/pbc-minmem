@@ -10,11 +10,13 @@ struct LiveRead {
     // A physical backend ignores both and always returns the raw Z bit.
     double uniform;
     bool reverse_draw;
-    // True when this measurement gates a conditional Clifford correction
-    // (real-time adaptive feed-forward); false when it only updates the
-    // classical Pauli frame or output bitstring.
+    // True when this measurement gates an explicit conditional Clifford correction
+    // in the gadgetized circuit; false for measurements that only update the
+    // classical Pauli frame or output bitstring. Note: in adaptive PBC, frame-only
+    // measurements are still consumed by the classical controller and can steer
+    // downstream measurement bases, so link and controller latency apply to all reads.
     bool gates_feedback = false;
-    // Causal adaptive feedback depth of this measurement (0 for frame-only).
+    // Causal depth along explicit conditional-Clifford chains (0 when gates_feedback is false).
     int causal_depth = 0;
 };
 

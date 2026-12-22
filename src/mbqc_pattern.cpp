@@ -176,8 +176,11 @@ MbqcPattern MbqcPattern::from_msi(const MsiResult& msi) {
             }
             m.cond = std::move(mcond);
             pat.measurements.push_back(std::move(m));
+            i += if_count;
 
-        } else if (!starts_with(line, "if") && !line.empty()) {
+        } else if (starts_with(line, "if")) {
+            throw std::runtime_error("MbqcPattern: unattached conditional line: " + line);
+        } else if (!line.empty()) {
             // [P2.1] Pre-parse unconditional Clifford gates (same rules as backward_apply_gate).
             if (starts_with(line, "h ")) {
                 auto pos = line.find("q_stab[");

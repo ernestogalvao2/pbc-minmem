@@ -152,6 +152,8 @@ PauliOperator find_new_Pauli(std::vector<std::string>& circuit_list,
             // parse "measure q_stab[i] -> c_stab[j];" or "measure q_magic[i] -> ..."
             auto lb = line.find('[');
             auto rb = line.find(']', lb);
+            if (lb == std::string::npos || rb == std::string::npos)
+                throw std::runtime_error("find_new_Pauli: malformed measure line: " + line);
             int i = std::stoi(line.substr(lb + 1, rb - lb - 1));
 
             // register name between "measure " and "["
@@ -159,9 +161,15 @@ PauliOperator find_new_Pauli(std::vector<std::string>& circuit_list,
             std::string reg = line.substr(sp + 1, lb - sp - 1);
 
             if (reg == "q_stab") {
-                bin_vec[i + total] = 1;  // Z on stabilizer qubit i
+                if (i < 0 || i >= q_count)
+                    throw std::out_of_range("find_new_Pauli: q_stab index out of range: " + std::to_string(i));
+                bin_vec.at(static_cast<size_t>(i + total)) = 1;  // Z on stabilizer qubit i
             } else if (reg == "q_magic") {
-                bin_vec[i + 2 * q_count + t_count] = 1;  // Z on magic qubit i
+                if (i < 0 || i >= t_count)
+                    throw std::out_of_range("find_new_Pauli: q_magic index out of range: " + std::to_string(i));
+                bin_vec.at(static_cast<size_t>(i + 2 * q_count + t_count)) = 1;  // Z on magic qubit i
+            } else {
+                throw std::runtime_error("find_new_Pauli: unknown register '" + reg + "'");
             }
 
             if (info) {                  // [M5]
@@ -3036,6 +3044,10 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
         throw std::runtime_error("--sv-mode eager would hold all " +
                                  std::to_string(msi.t_count) +
                                  " magic qubits reserved by RUS ladders; use compressed or lazy");
+    if (!dummy && sv_eff == SvMode::Eager && msi.t_count + 1 > COMPRESSED_MAX_LIVE)
+        throw std::runtime_error("--sv-mode eager needs " + std::to_string(msi.t_count + 1) +
+                                 " dense qubits, more than " + std::to_string(COMPRESSED_MAX_LIVE) +
+                                 " (use compressed or --dummy)");
     const auto& clifford = msi.circuit_list;
     int q_count = msi.q_count;
     int t_count = msi.t_count;
@@ -3066,16 +3078,14 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
             shot_seeds[i] = rd();
     } else {
         for (int i = 0; i < shots; ++i)
-            shot_seeds[i] = seed + static_cast<unsigned>(i);
+            shot_seeds[i] = mix_shot_seed(seed, i);
     }
 
-    // [P5] report Proposition 5 from the compiled circuit (not modelled: --h-gadget)
+    // Dephased skeleton counts from the compiled circuit.
     const SkeletonCounts skel =
         use_h_gadget ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
 
-    // [C5] Probe shot: dummy outcomes, own seed, before anything is allocated.  Its
-    // LiveCount gives the compressed register size (report Proposition 4); fail
-    // early if statevector mode would exceed the cap.
+    // Probe shot: dummy outcomes, own seed, before anything is allocated.
     const int live_probe = run_one_shot(clifford, q_count, t_count, first_gate_index, magic_blocks,
                                         true, greedy_order, shot_seeds.empty() ? 1u : shot_seeds[0],
                                         shots, 0, sv_mode).live_peak;
@@ -3564,7 +3574,7 @@ PbcResult run_pbc_1wqc_prebuilt(const std::string& file_loc,
             shot_seeds[i] = rd();
     } else {
         for (int i = 0; i < shots; ++i)
-            shot_seeds[i] = seed + static_cast<unsigned>(i);
+            shot_seeds[i] = mix_shot_seed(seed, i);
     }
 
     auto wall_start = std::chrono::steady_clock::now();
@@ -3750,6 +3760,10 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         throw std::runtime_error("--sv-mode eager would hold all " +
                                  std::to_string(msi.t_count) +
                                  " magic qubits reserved by RUS ladders; use compressed or lazy");
+    if (!dummy && sv_eff == SvMode::Eager && msi.t_count + 1 > COMPRESSED_MAX_LIVE)
+        throw std::runtime_error("--sv-mode eager needs " + std::to_string(msi.t_count + 1) +
+                                 " dense qubits, more than " + std::to_string(COMPRESSED_MAX_LIVE) +
+                                 " (use compressed or --dummy)");
     MbqcPattern pattern = MbqcPattern::from_msi(msi);
 
     int q_count = pattern.q_count;
@@ -3770,10 +3784,10 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
             shot_seeds[i] = rd();
     } else {
         for (int i = 0; i < shots; ++i)
-            shot_seeds[i] = seed + static_cast<unsigned>(i);
+            shot_seeds[i] = mix_shot_seed(seed, i);
     }
 
-    // [P5] report Proposition 5 from the compiled circuit (not modelled: --h-gadget)
+    // Dephased skeleton counts from the compiled circuit.
     const SkeletonCounts skel =
         use_h_gadget ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
 
@@ -3783,17 +3797,16 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const MbqcPrefix prefix_cache = use_prefix_cache ? build_mbqc_prefix(pattern) : MbqcPrefix{};
     const MbqcPrefix* prefix_ptr = prefix_cache.valid ? &prefix_cache : nullptr;
 
-    // [C5] Probe shot: dummy outcomes, own seed, before anything is allocated.  Its
-    // LiveCount gives the compressed register size (report Proposition 4); fail
-    // early if statevector mode would exceed the cap.
+    // Probe shot: dummy outcomes, own seed, before anything is allocated.
     const int live_probe = run_one_shot_mbqc(pattern, true, greedy_order,
                                              shot_seeds.empty() ? 1u : shot_seeds[0],
                                              shots, 0, sv_mode, nullptr, prefix_ptr, false).live_peak;
     const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits()) : COMPRESSED_MAX_LIVE;
     if (!dummy && sv_eff == SvMode::Compressed && live_probe > live_cap)
-        throw std::runtime_error("statevector mode (compressed): the live magic register "
-                                 "needs " + std::to_string(live_probe) + " qubits, more than " +
-                                 std::to_string(live_cap) + " (use --dummy)");
+        throw std::runtime_error(
+            std::string(backend ? "live backend: " : "statevector mode (compressed): ") +
+            "the live magic register needs " + std::to_string(live_probe) +
+            " qubits, more than " + std::to_string(live_cap) + " (use --dummy)");
 
     const auto compile_end = std::chrono::steady_clock::now();
     const double compile_time =

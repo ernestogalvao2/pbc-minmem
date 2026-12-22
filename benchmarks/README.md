@@ -1,45 +1,47 @@
-# CPU comparisons for the software report
+# Benchmarks and Reproducibility
 
-Use the repository root. These Python drivers require only the standard library. Run the hybrid command with a new destination each time.
+Run commands from the repository root after building `build/pbc`, `build/bench_dp_fair`, and `build/demo_adapter`.
 
 ```sh
-make -j4 pbc
+make -j4 pbc libpbc bench-dp-fair demo-adapter pbc-mps
 make paper-check
 python3 examples/large_sampling.py --timings > build/large.json
 python3 examples/compare_memory.py > build/memory.json
 python3 examples/compare_sampling.py > build/sampling.json
 python3 examples/hybrid_sweep.py --seeds 7 17 37 --out build/hybrid.json
+python3 benchmarks/run_software_paper_bench.py --out build/software-paper-bench.json
+python3 benchmarks/run_release_benchmarks.py --section all --out-dir build/benchmarks
 ```
 
-The recorded files in [results](../results/) contain arguments, input and binary hashes, counts and comparison outputs. The sampling driver checks complete seeded histograms for four circuits in four modes. The hybrid driver checks the printed estimate, sizes and selected plan against the native simulator at two caps for each fixture. Each JSON row pairs two executions with the same seed. CPU wall times include process startup. The C++ backend test also compares signed vectors before rounding.
+By default, every benchmark script writes under `build/` so archived datasets in [results/](../results/) are never overwritten unintentionally. Pass `--out-dir results` (or `--out results/...`) only when intentionally regenerating the tagged release archive.
 
-The [small-circuit checks](../docs/paper-checks.md) cover the shared chain, controlled phases and parity expectation. The large driver checks five full-output workloads. With `--timings` it compares both CPU paths on seeds 7, 17 and 37. Table 7 (Section 4.4) of the software paper reports the median of `wall_s.fused` by input from [large-timing-cpu.json](../results/large-timing-cpu.json). Each clock starts after copying the input and ends when the process returns its output. The memory driver compares completion and shot budgets. The saved CPU timing medians in the software paper use the original three-seed run in [hybrid-cpu.json](../results/hybrid-cpu.json). A repeat should compare counts and probabilities separately from elapsed times.
+## Release datasets (`results/`)
 
-## Earlier studies
+- `paper-cpu.json`, `memory-cpu.json`, `sampling-cpu.json`, `hybrid-cpu.json`, `large-sampling-cpu.json`, `large-timing-cpu.json`: CPU cross-checks between fused and reference paths (`examples/*.py`), storing arguments, input/binary SHA-256 digests, histograms, and counts.
+- `software-paper-bench.json`: Controlled single-thread Task 1 ablation, Task 2 hybrid cap sweep, large-scale sampling / `--dummy` probes, and inter-step controller latency / lifetime profiles (`benchmarks/run_software_paper_bench.py`).
+- `bench_latency_vs_t.json`: Inter-step classical controller latency vs. growing $t$ at fixed $(n, W)$.
+- `bench_dp_fair.json`: Same-instance post-reduction exact bottleneck DP vs. beam-only, greedy-only, qubit-reuse-only, and combined `--reorder` (including multi-qubit blocks, partial-readout joint completion, and the 200-graph `gen_rankwidth_graph` stress suite).
+- `bench_hardware_inspired.json`: Hardware-inspired benchmark profiles (IBM Eagle/Heron kicked Ising, Harvard–QuEra 48-logical-qubit hIQP, Google Sycamore 53q OTOC), including Task 1 `xyz` vs. `joint` widths, Task 2 live-cap estimates, exact laptop simulations across 8 continuous $\theta_h$ angles, and arbitrary-width Regime-B profiles via `wide_profiler.py`.
+- `bench_sycamore_transition.json`: 10-seed Sycamore-inspired 53q OTOC transition ($N_D = 20 \dots 40$) with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.
+- `bench_v2_suite.json`: Reproducible multi-thread CPU scaling (5-repeat medians), $\ge 50$-shot pivot-policy Pareto tables with standard errors, 4-architecture routing overhead, `demo_adapter` 5-platform scorecards, 15-term TFIM-6 QWC batch estimation (`examples/tfim6.qasm`), hardware-aware virtualization (`--hw-virt`), and 50k-shot noisy Helios trajectory / blast-radius / REM checks against the exact 19-qubit statevector value.
+- `bench_external_audit.json`: External-tool comparison audit (fresh v2.0 Qiskit Aer `statevector` / `extended_stabilizer` / `matrix_product_state` rerun when `qiskit_aer` is installed, plus audited archived `Clifft 0.15.0` and PennyLane/Catalyst `ppm_compilation` manifests with explicit status categories).
 
-The files below map to the original long manuscript. The legacy Python drivers require the original multi-repository layout, extra circuit generators, baseline programs and earlier experiment outputs. Set PBC_LINEAGE_ROOT to an isolated copy of that layout. They are retained for provenance. The examples above are self-contained.
+## Published hardware-circuit generators (`benchmarks/hero/`)
 
-Archived JSON datasets backing Tables 3–12 and Figures 3–5 of Paper 1 live in `benchmarks/data/`:
-
-- `probe_816d8a5_unification.json` — Single-commit (`main @ 816d8a5`) probe-shot unification across all 1,053 circuits: 800 post-selected RQCs (`800/800` match with PACTS $t_{\mathrm{eff}}$), 60 large-$t$ grids, 120 shallow grids, 52 Toffoli benchmarks, and 21 structured $T$ circuits (Tables 3–4, Table 10, Fig. 3).
-- `block1_hero_scaling.json` — Large-scale structured and arithmetic scaling up to $n=100, t=597$ (Table 9, Fig. 3(b), Fig. 5) and structured `--cap` runs (Table 6(b), Fig. 4(a)).
-- `block2_6way_lineage.json` — Single-thread head-to-head comparison across five PBC engines with $300\,\mathrm{s}$ timeouts (Table 8, Table 12, Fig. 5).
-- `block3_paper1_closure.json` — Exact brute-force virtualization subsets (`11/11` at $n=25, t=22, C=6$), `10/10` exact static + adaptive runs at $n=49, t=49, C=16$ (Table 6(a)), and `40/40` exact commuting qubit-reuse optima on shallow `E8` grids (Table 3).
-- `item3_stability_and_partial.json` — 20-seed probe-shot stability check across 40 random grids (`rqc_5x5_t22`, `rqc_7x7_t49`, Tables 3 & 10) and live `816d8a5` rerun of all 17 rows of paired Toffoli `--cap` cascades (Tables 7 & 11, Fig. 4(b)).
-
-## Published hardware-circuit & external-stack benchmarks (`benchmarks/hero/`)
-
-Exact OpenQASM 2 circuit generators, mathematical verifiers, arbitrary-width destructive profiling tools, and frozen JSON datasets backing Section 6.2–6.3 of `docs/PBC-paper1.pdf` and Sections 4.2 & 5.4 of `docs/PBC-MinMem.pdf` (including Qiskit Aer `statevector` / `extended_stabilizer` / `matrix_product_state` and PennyLane/Catalyst `ppm_compilation` benchmarks) live in [benchmarks/hero/](hero/README.md). Verify them self-contained with:
+Exact OpenQASM 2 circuit generators, mathematical verifiers, arbitrary-width destructive profiling tools, and historical benchmark snapshots live in [benchmarks/hero/](hero/README.md). Verify them self-contained with:
 
 ```sh
 python3 benchmarks/hero/reproduce_hero.py --quick
 ```
 
-## Upstream Comparison Baselines (Not Bundled)
+## Archived early datasets (`benchmarks/data/`)
 
-External baseline implementations are referenced cleanly rather than redistributed here:
+Archived JSON files from the initial multi-circuit sweeps (`probe_816d8a5_unification.json`, `block1_hero_scaling.json`, `block2_6way_lineage.json`, `block3_paper1_closure.json`, `item3_stability_and_partial.json`) are retained under `benchmarks/data/` as frozen reference artifacts.
 
-- **CompHybPBC (Peres & Galvão, *Quantum* 7, 1126, 2023):** `https://github.com/fcrperes/CompHybPBC` (unmodified Python implementation).
-- **PACTS (Peres et al., arXiv:2610.30315, 2026):** `https://github.com/fcrperes/PACTS` (unmodified Python/Qiskit Aer implementation).
-- **Qiskit Aer (`statevector`, `extended_stabilizer`, `matrix_product_state`):** `https://github.com/Qiskit/qiskit-aer` (v0.18.4).
-- **PennyLane / Catalyst (`ppm_compilation`):** `https://docs.pennylane.ai/` (v0.45.1 / v0.15.0).
+## External Comparison Baselines (Not Bundled)
+
+- **CompHybPBC (Peres & Galvão, *Quantum* 7, 1126, 2023):** `https://github.com/fcrperes/CompHybPBC`
+- **PACTS (Peres et al., 2026):** `https://github.com/fcrperes/PACTS`
+- **Qiskit Aer (`statevector`, `extended_stabilizer`, `matrix_product_state`):** `https://github.com/Qiskit/qiskit-aer` (v0.18.4)
+- **PennyLane / Catalyst (`ppm_compilation`):** `https://docs.pennylane.ai/` (v0.45.1 / v0.15.0)
+- **Clifft:** `https://github.com/unitaryfoundation/clifft` (v0.15.0)

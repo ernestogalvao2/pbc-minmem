@@ -67,6 +67,17 @@ QuComputingResult qu_computing_lazy(int q_count, int t_count,
 // Compressed reproduces that extra draw for circuits without rotations.  So for the
 // same seed Compressed gives the same outcomes as Eager (no rotations) and as Lazy
 // (RUS mode), up to rounding of the outcome probability.
+// SplitMix64 hash of (seed, shot_idx) so adjacent seeds produce independent shot streams.
+inline unsigned mix_shot_seed(unsigned seed, int shot_idx) {
+    uint64_t x = (static_cast<uint64_t>(seed) << 32) ^
+                 static_cast<uint64_t>(static_cast<uint32_t>(shot_idx)) ^
+                 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    x ^= (x >> 31);
+    return static_cast<unsigned>(x ? x : 1ULL);
+}
+
 enum class SvMode { Auto, Eager, Lazy, Compressed };
 
 // Parse "auto" / "eager" / "lazy" / "compressed"; throws std::invalid_argument.

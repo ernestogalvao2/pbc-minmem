@@ -16,7 +16,17 @@ from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _COMPLETE_MAP = {"off": 0, "z": 1, "xyz": 2, "joint": 3}
-_PIVOT_MAP = {"newest": 0, "lifo": 0, "oldest": 1, "fifo": 1}
+_PIVOT_MAP = {
+    "newest": 0, "lifo": 0,
+    "oldest": 1, "fifo": 1,
+    "deadline": 2,
+    "weighted": 3,
+    "lookahead": 4,
+    "hw-aware": 5, "hw_aware": 5,
+}
+_PIVOT_CLI_NAME = {
+    0: "newest", 1: "oldest", 2: "deadline", 3: "weighted", 4: "lookahead", 5: "hw-aware",
+}
 _GROUP_MAP = {"none": 0, "merge-commuting": 1, "free-groups": 2, "two-sided": 3, "reorder": 4}
 
 
@@ -78,11 +88,22 @@ class PbcMinMem:
 
     def __init__(self, lib_path: str | os.PathLike[str] | None = None,
                  bin_path: str | os.PathLike[str] | None = None) -> None:
-        self._lib_path = Path(lib_path) if lib_path else _default_lib_path()
-        self._bin_path = Path(bin_path) if bin_path else _default_bin_path()
+        if lib_path is not None:
+            self._lib_path: Path | None = Path(lib_path)
+            if not self._lib_path.exists():
+                raise FileNotFoundError(f"Explicit shared library not found: {self._lib_path}")
+        else:
+            self._lib_path = _default_lib_path()
+        if bin_path is not None:
+            self._bin_path: Path | None = Path(bin_path)
+            if not self._bin_path.exists():
+                raise FileNotFoundError(f"Explicit CLI binary not found: {self._bin_path}")
+        else:
+            self._bin_path = _default_bin_path()
         self._lib: ctypes.CDLL | None = None
         if self._lib_path and self._lib_path.exists():
             lib = ctypes.CDLL(str(self._lib_path))
+            lib.pbc_version.restype = ctypes.c_char_p
             lib.pbc_default_task1_options.restype = _PbcTask1Options
             lib.pbc_default_task2_cap_options.restype = _PbcTask2CapOptions
             lib.pbc_run_task1_qasm_json.argtypes = [
@@ -144,6 +165,7 @@ class PbcMinMem:
         seed: int = 0,
         threads: int = 1,
         rus_cap: int = 20,
+        allow_rus_failure: bool = False,
         dummy: bool = False,
         reference_backend: bool = False,
         null_backend: bool = False,
@@ -176,7 +198,15 @@ class PbcMinMem:
                 if err.value:
                     self._lib.pbc_free_string(ctypes.cast(err, ctypes.c_void_p))
                 raise RuntimeError(msg)
-            return json.loads(self._consume_cstr(ptr) or "{}")
+            data = json.loads(self._consume_cstr(ptr) or "{}")
+            if (not dummy and not null_backend and not allow_rus_failure
+                    and data.get("rus_failures", 0) > 0):
+                raise RuntimeError(
+                    f"Capped RUS ladder incurred {data['rus_failures']} failure(s) "
+                    f"in {data.get('rus_failed_shots', 0)}/{shots} shot(s) "
+                    f"(rus_cap={rus_cap}); pass allow_rus_failure=True or raise rus_cap."
+                )
+            return data
 
         assert self._bin_path is not None
         with tempfile.TemporaryDirectory(prefix="pbc_py_") as td:
@@ -193,8 +223,10 @@ class PbcMinMem:
                 cmd += ["--complete-readouts", {1: "z", 2: "xyz", 3: "joint"}[cm]]
             if min_area:
                 cmd.append("--min-area")
-            if pp == 1:
-                cmd += ["--pivot-policy", "oldest"]
+            if pp != 0:
+                cmd += ["--pivot-policy", _PIVOT_CLI_NAME[pp]]
+            if allow_rus_failure:
+                cmd.append("--allow-rus-failure")
             if dummy:
                 cmd.append("--dummy")
             if reference_backend:
@@ -250,6 +282,7 @@ class PbcMinMem:
         seed: int = 7,
         threads: int = 1,
         rus_cap: int = 20,
+        allow_rus_failure: bool = False,
         reference_backend: bool = False,
         null_backend: bool = False,
         profile_latency: bool = False,
@@ -279,7 +312,15 @@ class PbcMinMem:
                 if err.value:
                     self._lib.pbc_free_string(ctypes.cast(err, ctypes.c_void_p))
                 raise RuntimeError(msg)
-            return json.loads(self._consume_cstr(ptr) or "{}")
+            data = json.loads(self._consume_cstr(ptr) or "{}")
+            if (not null_backend and not allow_rus_failure
+                    and not data.get("rus_guarantee_valid", True)):
+                raise RuntimeError(
+                    f"Capped RUS systematic error bound ({data.get('rus_sys_error_bound')}) "
+                    f"exceeds requested precision {precision} (rus_cap={rus_cap}); "
+                    f"pass allow_rus_failure=True or raise rus_cap."
+                )
+            return data
 
         assert self._bin_path is not None
         with tempfile.TemporaryDirectory(prefix="pbc_py_") as td:
@@ -296,8 +337,10 @@ class PbcMinMem:
                 cmd.append("--opt-sampling")
             if use_bennett:
                 cmd.append("--bennett")
-            if pp == 1:
-                cmd += ["--pivot-policy", "oldest"]
+            if pp != 0:
+                cmd += ["--pivot-policy", _PIVOT_CLI_NAME[pp]]
+            if allow_rus_failure:
+                cmd.append("--allow-rus-failure")
             if reference_backend:
                 cmd.append("--reference-backend")
             if null_backend:
@@ -313,104 +356,158 @@ class PbcMinMem:
 
 
 def from_qasm3(text: str) -> str:
-    """Convert a common subset of OpenQASM 3 into strict OpenQASM 2."""
+    """Convert a common subset of OpenQASM 3 into strict OpenQASM 2.
+
+    Preserves statement order so mid-circuit measurements on active wires are
+    never silently moved to the end; rejects mid-circuit operations on measured
+    qubits, multiple registers, and classical control flow.
+    """
     n_q = 0
     n_c = 0
-    qname = "q"
-    cname = "c"
-    body: list[str] = []
-    meas: list[str] = []
-    for raw in text.splitlines():
+    qname: str | None = None
+    cname: str | None = None
+    stmts: list[str] = []
+    measured_qubits: set[int] = set()
+    for ln_no, raw in enumerate(text.splitlines(), 1):
         line = raw.split("//", 1)[0].strip()
         if not line or line.startswith(("OPENQASM", "include ")):
             continue
+        if re.match(r"^(if|for|while|switch|reset|gate|def|cal|defcal)\b", line):
+            raise ValueError(f"Line {ln_no}: unsupported OpenQASM 3 construct: {line}")
         m = re.match(r"^qubit\[(\d+)\]\s+(\w+);$", line)
         if m:
+            if qname is not None:
+                raise ValueError(f"Line {ln_no}: multiple qubit registers are not supported")
             n_q, qname = int(m.group(1)), m.group(2)
             continue
         m = re.match(r"^bit\[(\d+)\]\s+(\w+);$", line)
         if m:
+            if cname is not None:
+                raise ValueError(f"Line {ln_no}: multiple classical registers are not supported")
             n_c, cname = int(m.group(1)), m.group(2)
             continue
         m = re.match(r"^qreg\s+(\w+)\[(\d+)\];$", line)
         if m:
+            if qname is not None:
+                raise ValueError(f"Line {ln_no}: multiple qubit registers are not supported")
             qname, n_q = m.group(1), int(m.group(2))
             continue
         m = re.match(r"^creg\s+(\w+)\[(\d+)\];$", line)
         if m:
+            if cname is not None:
+                raise ValueError(f"Line {ln_no}: multiple classical registers are not supported")
             cname, n_c = m.group(1), int(m.group(2))
             continue
         m = re.match(r"^(\w+)\[(\d+)\]\s*=\s*measure\s+(\w+)\[(\d+)\];$", line)
         if m:
-            meas.append(f"measure {m.group(3)}[{m.group(4)}] -> {m.group(1)}[{m.group(2)}];")
+            measured_qubits.add(int(m.group(4)))
+            stmts.append(f"measure {m.group(3)}[{m.group(4)}] -> {m.group(1)}[{m.group(2)}];")
             continue
-        if line.startswith("measure "):
-            meas.append(line if line.endswith(";") else line + ";")
+        m = re.match(r"^measure\s+(\w+)\[(\d+)\]\s*->\s*(\w+)\[(\d+)\];?$", line)
+        if m:
+            measured_qubits.add(int(m.group(2)))
+            stmts.append(f"measure {m.group(1)}[{m.group(2)}] -> {m.group(3)}[{m.group(4)}];")
             continue
-        body.append(line if line.endswith(";") else line + ";")
-    if n_q <= 0:
+        if qname is not None:
+            for qref in re.findall(rf"\b{re.escape(qname)}\[(\d+)\]", line):
+                qi = int(qref)
+                if qi in measured_qubits:
+                    raise ValueError(
+                        f"Line {ln_no}: gate acts on already-measured qubit {qname}[{qi}] "
+                        f"(mid-circuit measurement is not supported): {line}"
+                    )
+        stmts.append(line if line.endswith(";") else line + ";")
+    if n_q <= 0 or qname is None:
         raise ValueError("No qubit register found in OpenQASM 3 input.")
     if n_c <= 0:
         n_c = n_q
+    if cname is None:
+        cname = "c"
     header = [
         "OPENQASM 2.0;",
         'include "qelib1.inc";',
         f"qreg {qname}[{n_q}];",
         f"creg {cname}[{n_c}];",
     ]
-    return "\n".join(header + body + meas) + "\n"
+    return "\n".join(header + stmts) + "\n"
 
 
 def from_stim(text: str) -> str:
-    """Convert Stim Clifford+T circuit text into strict OpenQASM 2."""
+    """Convert Stim-like Clifford+T circuit text into strict OpenQASM 2.
+
+    Supports standard Clifford/measurement Stim instructions plus `T` / `T_DAG`
+    non-Clifford extensions. Preserves statement order and rejects gates acting
+    on previously measured qubits (mid-circuit measurements).
+    """
     gate_1q = {
         "H": "h", "S": "s", "S_DAG": "sdg", "X": "x", "Y": "y", "Z": "z",
         "T": "t", "T_DAG": "tdg",
     }
     gate_2q = {"CX": "cx", "CNOT": "cx", "CZ": "cz"}
-    body: list[str] = []
-    meas_qubits: list[int] = []
+    stmts: list[str] = []
+    measured_qubits: set[int] = set()
+    c_idx = 0
     max_q = -1
-    for raw in text.splitlines():
+    for ln_no, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line or line.startswith(("TICK", "QUBIT_COORDS", "SHIFT_COORDS", "BARRIER")):
             continue
         toks = line.split()
         op = toks[0].upper()
-        args = [int(t) for t in toks[1:] if not t.startswith("rec[")]
+        for t in toks[1:]:
+            if t.startswith("rec[") or t.startswith("!"):
+                raise ValueError(f"Line {ln_no}: unsupported Stim target '{t}' in: {line}")
+        args = [int(t) for t in toks[1:]]
+        if any(q < 0 for q in args):
+            raise ValueError(f"Line {ln_no}: negative qubit index in: {line}")
         if args:
             max_q = max(max_q, max(args))
         if op in gate_1q:
             g = gate_1q[op]
             for q in args:
+                if q in measured_qubits:
+                    raise ValueError(
+                        f"Line {ln_no}: gate {op} acts on already-measured qubit {q} "
+                        f"(mid-circuit measurement is not supported)"
+                    )
                 if g == "y":
-                    body.append(f"z q[{q}];")
-                    body.append(f"x q[{q}];")
+                    stmts.append(f"z q[{q}];")
+                    stmts.append(f"x q[{q}];")
                 else:
-                    body.append(f"{g} q[{q}];")
+                    stmts.append(f"{g} q[{q}];")
         elif op in gate_2q:
             if len(args) % 2 != 0:
-                raise ValueError(f"Odd number of targets for {op}: {line}")
+                raise ValueError(f"Line {ln_no}: odd number of targets for {op}: {line}")
             g = gate_2q[op]
             for i in range(0, len(args), 2):
-                body.append(f"{g} q[{args[i]}],q[{args[i + 1]}];")
+                a, b = args[i], args[i + 1]
+                if a in measured_qubits or b in measured_qubits:
+                    raise ValueError(
+                        f"Line {ln_no}: gate {op} acts on already-measured qubit ({a}, {b}) "
+                        f"(mid-circuit measurement is not supported)"
+                    )
+                stmts.append(f"{g} q[{a}],q[{b}];")
         elif op in ("M", "MZ"):
-            meas_qubits.extend(args)
+            for q in args:
+                measured_qubits.add(q)
+                stmts.append(f"measure q[{q}] -> c[{c_idx}];")
+                c_idx += 1
         else:
-            raise ValueError(f"Unsupported Stim instruction: {op}")
+            raise ValueError(f"Line {ln_no}: unsupported Stim instruction: {op}")
     if max_q < 0:
         raise ValueError("No qubits found in Stim input.")
     n_q = max_q + 1
-    if not meas_qubits:
-        meas_qubits = list(range(n_q))
+    if c_idx == 0:
+        for q in range(n_q):
+            stmts.append(f"measure q[{q}] -> c[{c_idx}];")
+            c_idx += 1
     header = [
         "OPENQASM 2.0;",
         'include "qelib1.inc";',
         f"qreg q[{n_q}];",
-        f"creg c[{len(meas_qubits)}];",
+        f"creg c[{c_idx}];",
     ]
-    meas = [f"measure q[{q}] -> c[{i}];" for i, q in enumerate(meas_qubits)]
-    return "\n".join(header + body + meas) + "\n"
+    return "\n".join(header + stmts) + "\n"
 
 
 def from_qiskit(qc: Any) -> str:

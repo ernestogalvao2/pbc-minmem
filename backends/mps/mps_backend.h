@@ -302,7 +302,7 @@ private:
         }
     }
 
-    double expectation_z(uint64_t S_mask) const {
+    double expectation_z_unnorm(uint64_t S_mask) const {
         std::vector<Complex> E(1, {1.0, 0.0});
         int E_dim = 1;
         for (size_t i = 0; i < sites_.size(); ++i) {
@@ -336,7 +336,14 @@ private:
             E.swap(E_new);
             E_dim = Dr;
         }
-        return std::clamp(E[0].real(), -1.0, 1.0);
+        return E[0].real();
+    }
+
+    double expectation_z(uint64_t S_mask) const {
+        const double norm_sq = expectation_z_unnorm(0ULL);
+        if (!(norm_sq > 1e-30)) return 0.0;
+        const double num = expectation_z_unnorm(S_mask);
+        return std::clamp(num / norm_sq, -1.0, 1.0);
     }
 
     static void absorb_left(const std::vector<Complex>& M, int rows, int cols, Site& target) {

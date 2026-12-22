@@ -1,6 +1,0 @@
-=== ./stdout.txt
-=== Hybrid PBC (Task 2) ===
-Virtual qubits: 2  Precision: 0.1  Confidence: 0.99  Greedy order: -1  Threads: 1  [MBQC]
-
-Error: The requested number of virtual qubits is invalid!
-exit=1

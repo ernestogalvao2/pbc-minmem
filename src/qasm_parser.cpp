@@ -11,9 +11,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 // [B1 fix, 2026-12-02] Move every computational measurement that is followed by
@@ -81,7 +85,7 @@ static void hoist_final_measurements(std::vector<std::string>& circuit_list) {
     circuit_list = std::move(out);
 }
 
-// [magic fork] Operands of "<gate> q_stab[a],q_stab[b],...;" as strings "q_stab[a]".
+// Operands of "<gate> q_stab[a],q_stab[b],...;" as trimmed strings "q_stab[a]".
 static std::vector<std::string> gate_operands(const std::string& line) {
     auto sp = line.find(' ');
     auto semi = line.find(';', sp);
@@ -93,11 +97,394 @@ static std::vector<std::string> gate_operands(const std::string& line) {
     while (p <= args.size()) {
         auto c = args.find(',', p);
         if (c == std::string::npos) c = args.size();
-        ops.push_back(args.substr(p, c - p));
+        std::string tok = args.substr(p, c - p);
+        size_t a = tok.find_first_not_of(" \t");
+        size_t b = tok.find_last_not_of(" \t");
+        ops.push_back(a == std::string::npos ? std::string() : tok.substr(a, b - a + 1));
         p = c + 1;
     }
     return ops;
 }
+
+namespace {
+
+inline std::string trim_ws(std::string_view sv) {
+    size_t a = 0;
+    while (a < sv.size() && (sv[a] == ' ' || sv[a] == '\t' || sv[a] == '\r' || sv[a] == '\n')) ++a;
+    size_t b = sv.size();
+    while (b > a && (sv[b - 1] == ' ' || sv[b - 1] == '\t' || sv[b - 1] == '\r' || sv[b - 1] == '\n')) --b;
+    return std::string(sv.substr(a, b - a));
+}
+
+inline bool is_ident_start(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+inline bool is_ident_char(char c) {
+    return is_ident_start(c) || (c >= '0' && c <= '9');
+}
+
+inline bool is_valid_ident(std::string_view s) {
+    if (s.empty() || !is_ident_start(s[0])) return false;
+    for (size_t i = 1; i < s.size(); ++i)
+        if (!is_ident_char(s[i])) return false;
+    return true;
+}
+
+inline bool parse_nonneg_int_exact(std::string_view s, int& out) {
+    if (s.empty()) return false;
+    for (char c : s) if (c < '0' || c > '9') return false;
+    long long v = 0;
+    const auto res = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (res.ec != std::errc{} || res.ptr != s.data() + s.size()) return false;
+    if (v < 0 || v > 1000000) return false;
+    out = static_cast<int>(v);
+    return true;
+}
+
+// Parse "<ident>[<idx>]" strictly with no surrounding spaces.
+inline bool parse_reg_indexed(std::string_view tok, std::string& reg, int& idx) {
+    const auto lb = tok.find('[');
+    if (lb == std::string_view::npos || tok.empty() || tok.back() != ']') return false;
+    const std::string_view r = tok.substr(0, lb);
+    const std::string_view num = tok.substr(lb + 1, tok.size() - lb - 2);
+    if (!is_valid_ident(r)) return false;
+    if (!parse_nonneg_int_exact(num, idx)) return false;
+    reg.assign(r);
+    return true;
+}
+
+// Split raw physical lines into individual ';'-terminated statements, stripping
+// UTF-8 BOM, '\r', '//' comments, and leading/trailing whitespace.
+// Throws NonCliffordTGenInputError if a non-empty statement lacks a trailing ';'.
+std::vector<std::string> normalize_raw_statements(const std::vector<std::string>& raw_lines) {
+    std::vector<std::string> stmts;
+    stmts.reserve(raw_lines.size());
+    bool first_line = true;
+    for (size_t ln_idx = 0; ln_idx < raw_lines.size(); ++ln_idx) {
+        std::string line = raw_lines[ln_idx];
+        if (first_line) {
+            first_line = false;
+            if (line.size() >= 3 &&
+                static_cast<unsigned char>(line[0]) == 0xEF &&
+                static_cast<unsigned char>(line[1]) == 0xBB &&
+                static_cast<unsigned char>(line[2]) == 0xBF) {
+                line.erase(0, 3);
+            }
+        }
+        if (!line.empty() && line.back() == '\n') line.pop_back();
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        // Strip '//' comment outside double quotes.
+        bool in_quote = false;
+        for (size_t i = 0; i + 1 < line.size(); ++i) {
+            if (line[i] == '"') in_quote = !in_quote;
+            else if (!in_quote && line[i] == '/' && line[i + 1] == '/') {
+                line.erase(i);
+                break;
+            }
+        }
+        // Split on ';' outside double quotes.
+        size_t start = 0;
+        in_quote = false;
+        for (size_t i = 0; i < line.size(); ++i) {
+            if (line[i] == '"') {
+                in_quote = !in_quote;
+            } else if (!in_quote && line[i] == ';') {
+                std::string s = trim_ws(std::string_view(line).substr(start, i - start));
+                if (!s.empty()) stmts.push_back(s + ";\n");
+                start = i + 1;
+            }
+        }
+        std::string tail = trim_ws(std::string_view(line).substr(start));
+        if (!tail.empty()) {
+            throw NonCliffordTGenInputError(
+                "line " + std::to_string(ln_idx + 1) +
+                ": missing ';' terminator in statement '" + tail + "'");
+        }
+    }
+    return stmts;
+}
+
+// Validate and canonicalize every statement in a QASM circuit, returning the
+// canonical statements (registers still using original names), register info,
+// and gate/measurement counts.
+struct ValidatedCircuit {
+    std::vector<std::string> lines;
+    std::string qreg_name;
+    std::string creg_name;
+    int q_count = 0;
+    int c_count = 0;
+    int t_count = 0;
+    int n_cs = 0;
+    int n_ccz = 0;
+    int n_rot = 0;
+    int mmt_count = 0;
+};
+
+ValidatedCircuit validate_and_canonicalize(const std::vector<std::string>& stmts,
+                                           bool allow_rotations,
+                                           bool require_single_measurement) {
+    ValidatedCircuit vc;
+    vc.lines.reserve(stmts.size());
+    int nr_qregs = 0, nr_cregs = 0;
+
+    // Pass 1: discover register declarations so forward references or ordering are clean.
+    for (size_t idx = 0; idx < stmts.size(); ++idx) {
+        const std::string body = trim_ws(std::string_view(stmts[idx]).substr(0, stmts[idx].size() - 2)); // strip ";\n"
+        if (body.rfind("qreg", 0) == 0 && body.size() > 4 && (body[4] == ' ' || body[4] == '\t')) {
+            std::string rest = trim_ws(std::string_view(body).substr(4));
+            std::string rname;
+            int rsize = 0;
+            if (!parse_reg_indexed(rest, rname, rsize) || rsize < 1)
+                throw RegisterInputError();
+            vc.qreg_name = rname;
+            vc.q_count = rsize;
+            ++nr_qregs;
+        } else if (body.rfind("creg", 0) == 0 && body.size() > 4 && (body[4] == ' ' || body[4] == '\t')) {
+            std::string rest = trim_ws(std::string_view(body).substr(4));
+            std::string rname;
+            int rsize = 0;
+            if (!parse_reg_indexed(rest, rname, rsize) || rsize < 1)
+                throw RegisterInputError();
+            vc.creg_name = rname;
+            vc.c_count = rsize;
+            ++nr_cregs;
+        }
+    }
+
+    if (nr_qregs != 1 || nr_cregs != 1 || vc.qreg_name == vc.creg_name)
+        throw RegisterInputError();
+
+    auto check_qubit = [&](const std::string& tok, size_t stmt_no, const std::string& stmt) -> std::string {
+        std::string rname;
+        int qi = -1;
+        if (!parse_reg_indexed(tok, rname, qi)) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": malformed qubit operand '" + tok +
+                "' in '" + stmt + "'");
+        }
+        if (rname != vc.qreg_name) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": undeclared quantum register '" +
+                rname + "' (declared: '" + vc.qreg_name + "') in '" + stmt + "'");
+        }
+        if (qi < 0 || qi >= vc.q_count) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": qubit index " + std::to_string(qi) +
+                " out of range [0, " + std::to_string(vc.q_count - 1) + "] in '" + stmt + "'");
+        }
+        return vc.qreg_name + "[" + std::to_string(qi) + "]";
+    };
+
+    auto check_cbit = [&](const std::string& tok, size_t stmt_no, const std::string& stmt, int& out_ci) -> std::string {
+        std::string rname;
+        int ci = -1;
+        if (!parse_reg_indexed(tok, rname, ci)) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": malformed classical operand '" + tok +
+                "' in '" + stmt + "'");
+        }
+        if (rname != vc.creg_name) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": undeclared classical register '" +
+                rname + "' (declared: '" + vc.creg_name + "') in '" + stmt + "'");
+        }
+        if (ci < 0 || ci >= vc.c_count) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": classical bit index " + std::to_string(ci) +
+                " out of range [0, " + std::to_string(vc.c_count - 1) + "] in '" + stmt + "'");
+        }
+        out_ci = ci;
+        return vc.creg_name + "[" + std::to_string(ci) + "]";
+    };
+
+    auto split_args = [](std::string_view s) {
+        std::vector<std::string> out;
+        size_t p = 0;
+        while (p <= s.size()) {
+            size_t c = s.find(',', p);
+            if (c == std::string_view::npos) c = s.size();
+            out.push_back(trim_ws(s.substr(p, c - p)));
+            p = c + 1;
+        }
+        return out;
+    };
+
+    std::set<int> used_cbits;
+    for (size_t idx = 0; idx < stmts.size(); ++idx) {
+        const size_t stmt_no = idx + 1;
+        const std::string body = trim_ws(std::string_view(stmts[idx]).substr(0, stmts[idx].size() - 2));
+
+        // Header: OPENQASM 2.0;
+        if (body.rfind("OPENQASM", 0) == 0 && body.size() > 8 && (body[8] == ' ' || body[8] == '\t')) {
+            std::string ver = trim_ws(std::string_view(body).substr(8));
+            if (ver != "2.0") {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) +
+                    ": unsupported OPENQASM version '" + ver + "' (only 2.0 is supported)");
+            }
+            vc.lines.push_back("OPENQASM 2.0;\n");
+            continue;
+        }
+        if (body.rfind("include", 0) == 0 && body.size() > 7 && (body[7] == ' ' || body[7] == '\t')) {
+            std::string rest = trim_ws(std::string_view(body).substr(7));
+            if (rest.size() < 2 || rest.front() != '"' || rest.back() != '"') {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": malformed include statement '" + body + "'");
+            }
+            vc.lines.push_back("include " + rest + ";\n");
+            continue;
+        }
+        if (body.rfind("qreg", 0) == 0 && body.size() > 4 && (body[4] == ' ' || body[4] == '\t')) {
+            vc.lines.push_back("qreg " + vc.qreg_name + "[" + std::to_string(vc.q_count) + "];\n");
+            continue;
+        }
+        if (body.rfind("creg", 0) == 0 && body.size() > 4 && (body[4] == ' ' || body[4] == '\t')) {
+            vc.lines.push_back("creg " + vc.creg_name + "[" + std::to_string(vc.c_count) + "];\n");
+            continue;
+        }
+        if (body == "barrier" || (body.rfind("barrier", 0) == 0 && body.size() > 7 && (body[7] == ' ' || body[7] == '\t'))) {
+            if (body.size() > 7) {
+                std::string rest = trim_ws(std::string_view(body).substr(7));
+                if (!rest.empty()) {
+                    for (const auto& tok : split_args(rest)) {
+                        if (tok != vc.qreg_name) (void)check_qubit(tok, stmt_no, body);
+                    }
+                }
+            }
+            vc.lines.push_back(body + ";\n");
+            continue;
+        }
+        if (body.rfind("measure", 0) == 0 && body.size() > 7 && (body[7] == ' ' || body[7] == '\t')) {
+            const auto arrow = body.find("->");
+            if (arrow == std::string::npos) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": malformed measure statement '" + body + "'");
+            }
+            std::string lhs = trim_ws(std::string_view(body).substr(7, arrow - 7));
+            std::string rhs = trim_ws(std::string_view(body).substr(arrow + 2));
+            std::string qtok = check_qubit(lhs, stmt_no, body);
+            int ci = -1;
+            std::string ctok = check_cbit(rhs, stmt_no, body, ci);
+            if (!used_cbits.insert(ci).second) {
+                throw MeasurementInputError(
+                    "statement " + std::to_string(stmt_no) +
+                    ": duplicate measurement target " + ctok + " in '" + body + "'");
+            }
+            ++vc.mmt_count;
+            vc.lines.push_back("measure " + qtok + " -> " + ctok + ";\n");
+            continue;
+        }
+        // Parameterized rotation gates: rz(expr) q[i], p(expr) q[i], u1(expr) q[i]
+        if (body.rfind("rz(", 0) == 0 || body.rfind("p(", 0) == 0 || body.rfind("u1(", 0) == 0) {
+            if (!allow_rotations) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) +
+                    ": rz/p/u1 rotations are not supported in --vq/--max-magic mode (use --cap)");
+            }
+            const auto lp = body.find('(');
+            // Match balanced parentheses for angle expression.
+            int depth = 0;
+            size_t rp = std::string::npos;
+            for (size_t i = lp; i < body.size(); ++i) {
+                if (body[i] == '(') ++depth;
+                else if (body[i] == ')') {
+                    --depth;
+                    if (depth == 0) { rp = i; break; }
+                }
+            }
+            if (rp == std::string::npos) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": unmatched '(' in '" + body + "'");
+            }
+            std::string gname = body.substr(0, lp);
+            std::string expr = trim_ws(std::string_view(body).substr(lp + 1, rp - lp - 1));
+            (void)parse_angle(expr);  // validates syntax and finiteness immediately
+            std::string rest = trim_ws(std::string_view(body).substr(rp + 1));
+            auto ops = split_args(rest);
+            if (ops.size() != 1) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": " + gname + " expects 1 operand in '" + body + "'");
+            }
+            std::string qtok = check_qubit(ops[0], stmt_no, body);
+            ++vc.n_rot;
+            vc.lines.push_back(gname + "(" + expr + ") " + qtok + ";\n");
+            continue;
+        }
+
+        // Standard named gate: "<op> <args>"
+        const auto sp = body.find_first_of(" \t");
+        if (sp == std::string::npos) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": illegal operation '" + body + "'");
+        }
+        std::string op = body.substr(0, sp);
+        std::string rest = trim_ws(std::string_view(body).substr(sp + 1));
+        auto ops = split_args(rest);
+
+        size_t expected_arity = 0;
+        if (op == "h" || op == "s" || op == "t" || op == "tdg") {
+            expected_arity = 1;
+            if (op == "t" || op == "tdg") ++vc.t_count;
+        } else if (op == "cx" || op == "cs" || op == "csdg") {
+            expected_arity = 2;
+            if (op == "cs" || op == "csdg") ++vc.n_cs;
+        } else if (op == "ccz" || op == "ccx") {
+            expected_arity = 3;
+            ++vc.n_ccz;
+        } else {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": illegal operation '" + op + "' in '" + body + "'");
+        }
+
+        if (ops.size() != expected_arity) {
+            throw NonCliffordTGenInputError(
+                "statement " + std::to_string(stmt_no) + ": gate '" + op + "' expects " +
+                std::to_string(expected_arity) + " operand(s), got " + std::to_string(ops.size()) +
+                " in '" + body + "'");
+        }
+        std::vector<std::string> checked;
+        checked.reserve(ops.size());
+        for (const auto& tok : ops) checked.push_back(check_qubit(tok, stmt_no, body));
+        for (size_t a = 0; a < checked.size(); ++a) {
+            for (size_t b = a + 1; b < checked.size(); ++b) {
+                if (checked[a] == checked[b]) throw RepeatedOperandError(body);
+            }
+        }
+        std::string canon = op + " " + checked[0];
+        for (size_t a = 1; a < checked.size(); ++a) canon += "," + checked[a];
+        canon += ";\n";
+        vc.lines.push_back(std::move(canon));
+    }
+
+    if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0)
+        throw StabilizerInputError();
+    if (require_single_measurement) {
+        if (vc.mmt_count != 1) {
+            throw MeasurementInputError(
+                "Task 2 requires exactly 1 measurement (found " + std::to_string(vc.mmt_count) + ")");
+        }
+    } else if (vc.mmt_count <= 0) {
+        throw MeasurementInputError();
+    }
+    return vc;
+}
+
+void check_msi_not_overwriting_input(const std::string& input_path,
+                                     bool from_text,
+                                     bool from_lines,
+                                     const std::string& out_path) {
+    if (from_text || from_lines || input_path.empty()) return;
+    std::error_code ec;
+    if (std::filesystem::exists(out_path, ec) &&
+        std::filesystem::equivalent(input_path, out_path, ec)) {
+        throw std::runtime_error(
+            "MSI output path '" + out_path +
+            "' would overwrite the input circuit; pass --msi-name or --work-dir");
+    }
+}
+
+}  // namespace
 
 // [magic fork] Multi-qubit magic gates: distinct operands and right arity;
 // ccx a,b,c -> h c; ccz a,b,c; h c.
@@ -171,17 +558,22 @@ static std::vector<std::string> expand_clifford_aliases(const std::vector<std::s
     std::vector<std::string> out;
     out.reserve(circuit_list.size());
     for (const auto& line : circuit_list) {
-        const bool one = sw(line, "x ") || sw(line, "z ") || sw(line, "sdg ");
-        if (!one && !sw(line, "cz ")) { out.push_back(line); continue; }
-        const auto ops = gate_operands(line);
+        const bool one = sw(line, "x ") || sw(line, "x\t") ||
+                         sw(line, "z ") || sw(line, "z\t") ||
+                         sw(line, "sdg ") || sw(line, "sdg\t");
+        const bool two = sw(line, "cz ") || sw(line, "cz\t");
+        if (!one && !two) { out.push_back(line); continue; }
+        std::string norm = line;
+        for (char& c : norm) if (c == '\t') c = ' ';
+        const auto ops = gate_operands(norm);
         if (one) {
-            if (ops.size() != 1) throw NonCliffordTGenInputError();
+            if (ops.size() != 1 || ops[0].empty()) throw NonCliffordTGenInputError();
             const std::string h = "h " + ops[0] + ";\n", sg = "s " + ops[0] + ";\n";
-            if (sw(line, "x ")) { out.push_back(h); out.push_back(sg); out.push_back(sg); out.push_back(h); }
-            else if (sw(line, "z ")) { out.push_back(sg); out.push_back(sg); }
+            if (sw(norm, "x ")) { out.push_back(h); out.push_back(sg); out.push_back(sg); out.push_back(h); }
+            else if (sw(norm, "z ")) { out.push_back(sg); out.push_back(sg); }
             else { out.push_back(sg); out.push_back(sg); out.push_back(sg); }
         } else {
-            if (ops.size() != 2) throw NonCliffordTGenInputError();
+            if (ops.size() != 2 || ops[0].empty() || ops[1].empty()) throw NonCliffordTGenInputError();
             if (ops[0] == ops[1]) throw RepeatedOperandError(line);
             out.push_back("h " + ops[1] + ";\n");
             out.push_back("cx " + ops[0] + "," + ops[1] + ";\n");
@@ -277,8 +669,9 @@ QuCirc QuCirc::from_lines(std::vector<std::string> lines) {
 }
 
 std::vector<std::string> QuCirc::get_circuit_data() const {
-    if (from_lines_) return lines_;
-    // [review 2026-12-05, P1.5] one reader for both sources
+    if (from_lines_) {
+        return expand_clifford_aliases(normalize_raw_statements(lines_));
+    }
     std::ifstream file;
     std::istringstream text;
     if (from_text_) {
@@ -290,131 +683,34 @@ std::vector<std::string> QuCirc::get_circuit_data() const {
     }
     std::istream& in = from_text_ ? static_cast<std::istream&>(text) : static_cast<std::istream&>(file);
 
-    std::vector<std::string> lines;
+    std::vector<std::string> raw;
     std::string line;
-    while (std::getline(in, line)) {
-        // [review 2026-12-05, bug 8] OpenQASM hygiene: a CRLF file left "\r" on every line (its
-        // blank lines then failed the whitelist), and "h q[0]; // note" was not accepted.
-        // Lines without "\r" and without "//" are kept byte for byte, as before.
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        const auto comment = line.find("//");
-        if (comment != std::string::npos) {     // whole-line or inline comment
-            line.erase(comment);
-            while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) line.pop_back();
-        }
-        // keep the trailing newline to match Python behaviour
-        line += '\n';
-        if (line == "\n") continue;            // blank line (or comment only)
-        lines.push_back(line);
-    }
-    return expand_clifford_aliases(lines);      // [review 2026-12-05, bug 8] x, z, sdg, cz
+    while (std::getline(in, line)) raw.push_back(std::move(line));
+    return expand_clifford_aliases(normalize_raw_statements(raw));
 }
 
 VerifyResult QuCirc::verify_input_circuit() const {
-    // Allowed QASM prefixes, grouped as in the Python code.
-    static const std::vector<std::string> header_prefixes = {
-        "OPENQASM ", "include "};
-    static const std::vector<std::string> register_prefixes = {
-        "qreg ", "creg "};
-    static const std::vector<std::string> operation_prefixes = {
-        "h ", "s ", "cx ", "t ", "tdg ", "measure ", "barrier ",
-        "ccx ", "ccz ", "cs ", "csdg ",   // [magic fork] non-T magic gates
-        "rz(", "p(", "u1("};             // [M5] arbitrary-angle phase rotations
-
-    auto circuit_list = get_circuit_data();
-
-    int t_count = 0;
-    int n_cs = 0, n_ccz = 0, n_rot = 0;
-    int mmt_count = 0;
-    int nr_qregs = 0;
-    int q_count = 0;
-
-    int header_count = 0;
-    int register_count = 0;
-    int operation_count = 0;
-
-    for (const auto& line : circuit_list) {
-        bool matched = false;
-
-        for (const auto& p : header_prefixes) {
-            if (starts_with(line, p)) { ++header_count; matched = true; break; }
-        }
-        if (!matched) {
-            for (const auto& p : register_prefixes) {
-                if (starts_with(line, p)) { ++register_count; matched = true; break; }
-            }
-        }
-        if (!matched) {
-            for (const auto& p : operation_prefixes) {
-                if (starts_with(line, p)) { ++operation_count; matched = true; break; }
-            }
-        }
-
-        if (starts_with(line, "t ") || starts_with(line, "tdg "))
-            ++t_count;
-        else if (starts_with(line, "cs ") || starts_with(line, "csdg "))
-            ++n_cs;
-        else if (starts_with(line, "ccz ") || starts_with(line, "ccx "))
-            ++n_ccz;
-        else if (starts_with(line, "rz(") || starts_with(line, "p(") || starts_with(line, "u1("))
-            ++n_rot;
-        else if (starts_with(line, "measure "))
-            ++mmt_count;
-        else if (starts_with(line, "qreg ")) {
-            // extract qubit count from "qreg <name>[<n>];\n"
-            auto lb = line.find('[');
-            auto rb = line.find(']', lb);
-            q_count = std::stoi(line.substr(lb + 1, rb - lb - 1));
-            ++nr_qregs;
-        }
-    }
-
-    int total = static_cast<int>(circuit_list.size());
-    if (total != header_count + register_count + operation_count)
-        throw NonCliffordTGenInputError();
-    if (t_count + n_cs + n_ccz + n_rot <= 0)
-        throw StabilizerInputError();
-    if (mmt_count <= 0)
-        throw MeasurementInputError();
-    if (!(register_count == 2 && nr_qregs == 1))
-        throw RegisterInputError();
-
-    // Find the original register names.
-    std::string qreg_name, creg_name;
-    int found = 0;
-    for (const auto& line : circuit_list) {
-        if (starts_with(line, "qreg ")) {
-            auto sp = line.find(' ');
-            auto lb = line.find('[');
-            qreg_name = line.substr(sp + 1, lb - sp - 1);
-            ++found;
-        } else if (starts_with(line, "creg ")) {
-            auto sp = line.find(' ');
-            auto lb = line.find('[');
-            creg_name = line.substr(sp + 1, lb - sp - 1);
-            ++found;
-        }
-        if (found == 2) break;
-    }
+    auto stmts = get_circuit_data();
+    auto vc = validate_and_canonicalize(stmts, /*allow_rotations=*/true, /*require_single_measurement=*/false);
 
     // Rename registers to q_stab / c_stab.
-    rename_registers(circuit_list, qreg_name, creg_name);   // [review 2026-12-05, bug 8]
-    hoist_final_measurements(circuit_list);   // [B1 fix, 2026-12-02]
+    rename_registers(vc.lines, vc.qreg_name, vc.creg_name);
+    hoist_final_measurements(vc.lines);
 
-    auto expanded = expand_magic_gates(circuit_list);
+    auto expanded = expand_magic_gates(vc.lines);
 
-    // [M5] rz/p/u1 at multiples of pi/4 were rewritten as Clifford+T: recount.
-    if (n_rot > 0) {
-        t_count = n_rot = 0;
+    // rz/p/u1 at multiples of pi/4 were rewritten as Clifford+T: recount.
+    if (vc.n_rot > 0) {
+        vc.t_count = vc.n_rot = 0;
         for (const auto& line : expanded) {
-            if (starts_with(line, "t ") || starts_with(line, "tdg ")) ++t_count;
-            else if (starts_with(line, "rz(")) ++n_rot;
+            if (starts_with(line, "t ") || starts_with(line, "tdg ")) ++vc.t_count;
+            else if (starts_with(line, "rz(")) ++vc.n_rot;
         }
-        if (t_count + n_cs + n_ccz + n_rot <= 0)
+        if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0)
             throw StabilizerInputError();
     }
 
-    return {expanded, q_count, t_count, mmt_count, n_cs, n_ccz, n_rot};
+    return {expanded, vc.q_count, vc.t_count, vc.mmt_count, vc.n_cs, vc.n_ccz, vc.n_rot};
 }
 
 MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
@@ -604,8 +900,10 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
         std::string out_name = msi_file_name;
         if (out_name.size() < 5 || out_name.substr(out_name.size() - 5) != ".qasm")
             out_name += ".qasm";
+        const std::string out_path = msi_file_loc + out_name;
+        check_msi_not_overwriting_input(file_path_, from_text_, from_lines_, out_path);
 
-        std::ofstream out(msi_file_loc + out_name);
+        std::ofstream out(out_path);
         if (out.is_open()) {
             for (const auto& line : res.circuit_list)
                 out << line;
@@ -630,85 +928,17 @@ QuCircT2::QuCircT2(const std::string& file_loc, const std::string& file_name,
 }
 
 VerifyResult QuCircT2::verify_input_circuit() const {
-    // Re-use the base validation logic inline (Python duplicates it too).
-    static const std::vector<std::string> header_prefixes = {
-        "OPENQASM ", "include "};
-    static const std::vector<std::string> register_prefixes = {
-        "qreg ", "creg "};
-    static const std::vector<std::string> operation_prefixes = {
-        "h ", "s ", "cx ", "t ", "tdg ", "measure ", "barrier ",
-        "ccx ", "ccz ", "cs ", "csdg "};  // [magic fork] non-T magic gates
+    auto stmts = get_circuit_data();
+    auto vc = validate_and_canonicalize(stmts, /*allow_rotations=*/false, /*require_single_measurement=*/true);
 
-    auto circuit_list = get_circuit_data();
-
-    int t_count = 0, mmt_count = 0, nr_qregs = 0, q_count = 0;
-    int n_cs = 0, n_ccz = 0;
-    int header_count = 0, register_count = 0, operation_count = 0;
-
-    for (const auto& line : circuit_list) {
-        bool matched = false;
-        for (const auto& p : header_prefixes)
-            if (starts_with(line, p)) { ++header_count; matched = true; break; }
-        if (!matched)
-            for (const auto& p : register_prefixes)
-                if (starts_with(line, p)) { ++register_count; matched = true; break; }
-        if (!matched)
-            for (const auto& p : operation_prefixes)
-                if (starts_with(line, p)) { ++operation_count; matched = true; break; }
-
-        if (starts_with(line, "t ") || starts_with(line, "tdg ")) ++t_count;
-        else if (starts_with(line, "cs ") || starts_with(line, "csdg ")) ++n_cs;
-        else if (starts_with(line, "ccz ") || starts_with(line, "ccx ")) ++n_ccz;
-        else if (starts_with(line, "measure ")) ++mmt_count;
-        else if (starts_with(line, "qreg ")) {
-            auto lb = line.find('[');
-            auto rb = line.find(']', lb);
-            q_count = std::stoi(line.substr(lb + 1, rb - lb - 1));
-            ++nr_qregs;
-        }
-    }
-
-    const int n_gadgets = t_count + n_cs + n_ccz;
-    int total = static_cast<int>(circuit_list.size());
-    if (total != header_count + register_count + operation_count)
-        throw NonCliffordTGenInputError();
-    if (n_gadgets <= 0) throw StabilizerInputError();
-    // Task 2 requires exactly 1 measurement
-    if (mmt_count != 1) throw MeasurementInputError();
-    if (!(register_count == 2 && nr_qregs == 1)) throw RegisterInputError();
-    // Task 2: virtual gadgets must be in [1, #gadgets-1] (for Clifford+T input:
-    // virtual qubits in [1, t_count-1], as in PBC_cpp_opt).  With max_magic the
-    // selection happens after T-count optimization, in msi_circuit.
+    const int n_gadgets = vc.t_count + vc.n_cs + vc.n_ccz;
     if (max_magic_ < 0 && !(virtual_qubits_ > 0 && virtual_qubits_ < n_gadgets))
         throw VirtualQubitError();
 
-    // Rename registers to q_stab / c_stab.
-    std::string qreg_name, creg_name;
-    int found = 0;
-    for (const auto& line : circuit_list) {
-        if (starts_with(line, "qreg ")) {
-            auto sp = line.find(' ');
-            auto lb = line.find('[');
-            qreg_name = line.substr(sp + 1, lb - sp - 1);
-            ++found;
-        } else if (starts_with(line, "creg ")) {
-            auto sp = line.find(' ');
-            auto lb = line.find('[');
-            creg_name = line.substr(sp + 1, lb - sp - 1);
-            ++found;
-        }
-        if (found == 2) break;
-    }
+    rename_registers(vc.lines, vc.qreg_name, vc.creg_name);
 
-    rename_registers(circuit_list, qreg_name, creg_name);   // [review 2026-12-05, bug 8]
-
-    // [review 2026-12-05, bug 3] Task 2 has exactly one readout and returns one probability, so
-    // the classical bit it is written to carries no information.  Normalise it to c_stab[0]:
-    // the samplers look for the readout under that name (run_one_hybrid_sample*), and
-    // msi_circuit gives the virtual gadgets the bits c_stab[1..v].  A circuit ending in
-    // "measure q[2] -> c[2];" used to throw "readout c_stab[0] not found" (or to share its
-    // bit with a virtual gadget).  Lines already written to c_stab[0] are left untouched.
-    for (auto& line : circuit_list) {
+    // Task 2 has a single readout; normalize its classical target bit to c_stab[0].
+    for (auto& line : vc.lines) {
         if (!starts_with(line, "measure ")) continue;
         const auto arrow = line.find("->");
         if (arrow == std::string::npos) throw MeasurementInputError();
@@ -718,9 +948,9 @@ VerifyResult QuCircT2::verify_input_circuit() const {
         if (line.compare(tb, semi - tb, "c_stab[0]") != 0)
             line = line.substr(0, arrow) + "-> c_stab[0];\n";
     }
-    hoist_final_measurements(circuit_list);   // [B1 fix, 2026-12-02]
+    hoist_final_measurements(vc.lines);
 
-    return {expand_magic_gates(circuit_list), q_count, t_count, mmt_count, n_cs, n_ccz};
+    return {expand_magic_gates(vc.lines), vc.q_count, vc.t_count, vc.mmt_count, vc.n_cs, vc.n_ccz};
 }
 
 MsiResult QuCircT2::msi_circuit(const std::string& msi_file_loc,
@@ -964,8 +1194,10 @@ MsiResult QuCircT2::msi_circuit(const std::string& msi_file_loc,
         std::string out_name = msi_file_name;
         if (out_name.size() < 5 || out_name.substr(out_name.size() - 5) != ".qasm")
             out_name += ".qasm";
+        const std::string out_path = msi_file_loc + out_name;
+        check_msi_not_overwriting_input(file_path_, from_text_, from_lines_, out_path);
 
-        std::ofstream out(msi_file_loc + out_name);
+        std::ofstream out(out_path);
         if (out.is_open()) {
             for (const auto& line : circuit_list)
                 out << line;

@@ -52,6 +52,8 @@ typedef struct PbcTask2CapOptions {
     int32_t hw_report;             /* 0/1 */
 } PbcTask2CapOptions;
 
+const char* pbc_version(void);
+
 PbcTask1Options pbc_default_task1_options(void);
 PbcTask2CapOptions pbc_default_task2_cap_options(void);
 

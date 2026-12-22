@@ -123,6 +123,44 @@ static int run_self_test() {
         }
     }
 
+    // Active truncation test (ensures chi cap actually truncates under both newest & oldest).
+    {
+        std::string qtr = "OPENQASM 2.0;\ninclude \"qelib1.h\";\nqreg q[8];\ncreg c[8];\n";
+        for (int q = 0; q < 8; ++q) qtr += "h q[" + std::to_string(q) + "];\n";
+        for (int r = 0; r < 3; ++r) {
+            for (int q = 0; q < 8; ++q) qtr += "t q[" + std::to_string(q) + "];\n";
+            for (int q = 0; q + 1 < 8; ++q)
+                qtr += "cx q[" + std::to_string(q) + "],q[" + std::to_string((q + 3) % 8) + "];\n";
+            for (int q = 0; q < 8; ++q) qtr += "h q[" + std::to_string(q) + "];\n";
+        }
+        for (int q = 0; q < 8; ++q)
+            qtr += "measure q[" + std::to_string(q) + "] -> c[" + std::to_string(q) + "];\n";
+        std::ofstream f(scratch + "/trunc8.qasm");
+        f << qtr;
+        f.close();
+
+        for (PivotPolicy pol : {PivotPolicy::Newest, PivotPolicy::Oldest}) {
+            QuCirc::group_mode_default() = 0;
+            pivot_policy_default() = pol;
+            MpsLiveBackend mps_t(2, 1e-12);
+            auto rt = run_pbc_mbqc_prebuilt(scratch + "/", "trunc8", "Mt", "Ct", "Rt",
+                                            4, 0, false, -1, 7u, 1, false, 20, SvMode::Compressed,
+                                            nullptr, &mps_t);
+            int total = 0;
+            for (const auto& [_, cnt] : rt.histogram) total += cnt;
+            if (total != 4 || mps_t.peak_bond_dim() != 2 || !(mps_t.min_step_fidelity() < 1.0)) {
+                std::cerr << "FAIL trunc8 active-truncation test (pivot="
+                          << (pol == PivotPolicy::Oldest ? "oldest" : "newest")
+                          << ", peak_chi=" << mps_t.peak_bond_dim()
+                          << ", min_step_fid=" << mps_t.min_step_fidelity() << ")\n";
+                all_ok = false;
+            }
+        }
+        if (all_ok) {
+            std::cout << "  MPS active truncation (chi=2, newest & oldest) OK\n";
+        }
+    }
+
     std::error_code ec;
     fs::remove_all(scratch, ec);
     return all_ok ? 0 : 1;

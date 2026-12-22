@@ -9,11 +9,13 @@
 #include "t_opt.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <random>
@@ -131,24 +133,26 @@ BlockQP block_qp_of(BlockKind kind, double theta) {
         return b;
     }
     if (kind == BlockKind::CS || kind == BlockKind::CSdg) {
-        // Exact minimal unitary Clifford QPD (l1 = 5/2 over ALL 11,520 2q Cliffords; 7 terms, 4 types).
+        // Exact symmetric minimal unitary Clifford QPD (l1 = 5/2; 7 terms, 4 types):
+        //   U_CS = 1/2 [U(S0 S1) + U(S0† CZ) + U(S1† CZ)] + 1/4 I - 1/4 [U(Z0) + U(Z1) + U(Z0 Z1)].
+        // All negative terms are pure Paulis Z^a (type 0, mass 1.0); types 1..3 each have mass 0.5.
         // Bits: a_mask bit u = Z_u, b_mask bit u = S_u, c_mask bit 0 = CZ(0,1).
         b.k = 2;
         b.l1 = 2.5;
         b.types = {
-            {0, 0, 0.5, 2.5 * 0.5},  // type 0: I
+            {0, 0, 1.0, 2.5 * 1.0},  // type 0: Paulis {I, Z0, Z1, Z0 Z1}
             {3, 0, 0.5, 2.5 * 0.5},  // type 1: S0 S1
-            {2, 1, 0.5, 2.5 * 0.5},  // type 2: S1 CZ
-            {1, 1, 1.0, 2.5 * 1.0},  // type 3: S0 CZ
+            {1, 1, 0.5, 2.5 * 0.5},  // type 2: S0† CZ
+            {2, 1, 0.5, 2.5 * 0.5},  // type 3: S1† CZ
         };
         b.terms = {
-            { 0.50, 0, 0, 0, 0},
-            { 0.50, 1, 0, 3, 0},
-            { 0.50, 2, 2, 2, 1},
-            {-0.25, 3, 0, 1, 1},
-            {-0.25, 3, 2, 1, 1},
-            { 0.25, 3, 1, 1, 1},
-            {-0.25, 3, 3, 1, 1},
+            { 0.25, 0, 0, 0, 0},  // +1/4 I
+            {-0.25, 0, 1, 0, 0},  // -1/4 Z0
+            {-0.25, 0, 2, 0, 0},  // -1/4 Z1
+            {-0.25, 0, 3, 0, 0},  // -1/4 Z0 Z1
+            { 0.50, 1, 0, 3, 0},  // +1/2 S0 S1
+            { 0.50, 2, 1, 1, 1},  // +1/2 S0† CZ  (Z0 S0 CZ)
+            { 0.50, 3, 2, 2, 1},  // +1/2 S1† CZ  (Z1 S1 CZ)
         };
         if (kind == BlockKind::CSdg) {
             // Complex conjugation maps S_u -> S_u† = Z_u S_u, i.e., a_mask ^= b_mask.
@@ -156,38 +160,69 @@ BlockQP block_qp_of(BlockKind kind, double theta) {
         }
         return b;
     }
-    // BlockKind::CCZ: exact minimal unitary Clifford QPD (l1 = 11/4 over ALL 92,897,280 3q Cliffords;
-    // 15 terms, 8 real diagonal types: c_mask bit 0 = CZ(0,1), bit 1 = CZ(0,2), bit 2 = CZ(1,2)).
+    // BlockKind::CCZ: exact symmetric minimal unitary Clifford QPD (l1 = 11/4; 15 terms, 8 types):
+    //   U_CCZ = 1/4 sum_{s != 0} U(D_s) + 1/8 I - 1/8 sum_{a != 0} U(Z^a).
+    // Type 0 holds all 8 Paulis Z^a (mass 1.0); types 1..7 each hold one D_s (mass 0.25).
+    // Bits: c_mask bit 0 = CZ(0,1), bit 1 = CZ(0,2), bit 2 = CZ(1,2).
     b.k = 3;
     b.l1 = 2.75;
     b.types = {
-        {0, 0, 0.25, 2.75 * 0.25},  // type 0: c=(0,0,0)
-        {0, 4, 0.25, 2.75 * 0.25},  // type 1: c=(0,0,1) = CZ(1,2)
-        {0, 2, 0.25, 2.75 * 0.25},  // type 2: c=(0,1,0) = CZ(0,2)
-        {0, 6, 0.25, 2.75 * 0.25},  // type 3: c=(0,1,1) = CZ(0,2) CZ(1,2)
-        {0, 1, 0.25, 2.75 * 0.25},  // type 4: c=(1,0,0) = CZ(0,1)
-        {0, 5, 0.25, 2.75 * 0.25},  // type 5: c=(1,0,1) = CZ(0,1) CZ(1,2)
-        {0, 3, 0.50, 2.75 * 0.50},  // type 6: c=(1,1,0) = CZ(0,1) CZ(0,2)
-        {0, 7, 0.75, 2.75 * 0.75},  // type 7: c=(1,1,1) = CZ(0,1) CZ(0,2) CZ(1,2)
+        {0, 0, 1.00, 2.75 * 1.00},  // type 0: Paulis Z^a (a in F_2^3)
+        {0, 4, 0.25, 2.75 * 0.25},  // type 1: CZ(1,2)
+        {0, 2, 0.25, 2.75 * 0.25},  // type 2: CZ(0,2)
+        {0, 6, 0.25, 2.75 * 0.25},  // type 3: Z2 CZ(0,2) CZ(1,2)
+        {0, 1, 0.25, 2.75 * 0.25},  // type 4: CZ(0,1)
+        {0, 5, 0.25, 2.75 * 0.25},  // type 5: Z1 CZ(0,1) CZ(1,2)
+        {0, 3, 0.25, 2.75 * 0.25},  // type 6: Z0 CZ(0,1) CZ(0,2)
+        {0, 7, 0.25, 2.75 * 0.25},  // type 7: Z0 Z1 Z2 CZ(0,1) CZ(0,2) CZ(1,2)
     };
     b.terms = {
-        { 0.250, 0, 0, 0, 0},
-        { 0.250, 1, 0, 0, 4},
-        { 0.250, 2, 0, 0, 2},
-        { 0.250, 3, 4, 0, 6},
-        { 0.250, 4, 0, 0, 1},
-        { 0.250, 5, 2, 0, 5},
-        { 0.125, 6, 1, 0, 3},
-        {-0.125, 6, 5, 0, 3},
-        {-0.125, 6, 3, 0, 3},
-        {-0.125, 6, 7, 0, 3},
-        {-0.125, 7, 0, 0, 7},
-        {-0.125, 7, 4, 0, 7},
-        {-0.125, 7, 2, 0, 7},
-        {-0.125, 7, 6, 0, 7},
-        { 0.250, 7, 7, 0, 7},
+        { 0.125, 0, 0, 0, 0},  // +1/8 I
+        {-0.125, 0, 1, 0, 0},  // -1/8 Z0
+        {-0.125, 0, 2, 0, 0},  // -1/8 Z1
+        {-0.125, 0, 3, 0, 0},  // -1/8 Z0 Z1
+        {-0.125, 0, 4, 0, 0},  // -1/8 Z2
+        {-0.125, 0, 5, 0, 0},  // -1/8 Z0 Z2
+        {-0.125, 0, 6, 0, 0},  // -1/8 Z1 Z2
+        {-0.125, 0, 7, 0, 0},  // -1/8 Z0 Z1 Z2
+        { 0.250, 1, 0, 0, 4},  // +1/4 CZ(1,2)
+        { 0.250, 2, 0, 0, 2},  // +1/4 CZ(0,2)
+        { 0.250, 3, 4, 0, 6},  // +1/4 Z2 CZ(0,2) CZ(1,2)
+        { 0.250, 4, 0, 0, 1},  // +1/4 CZ(0,1)
+        { 0.250, 5, 2, 0, 5},  // +1/4 Z1 CZ(0,1) CZ(1,2)
+        { 0.250, 6, 1, 0, 3},  // +1/4 Z0 CZ(0,1) CZ(0,2)
+        { 0.250, 7, 7, 0, 7},  // +1/4 Z0 Z1 Z2 CZ(0,1) CZ(0,2) CZ(1,2)
     };
     return b;
+}
+
+template <typename IsRzFn>
+static int max_residual_rz_in_plan(int total_rz, bool use_adapt, const AdaptiveTree& tree,
+                                   const std::vector<int>& static_V, IsRzFn&& is_rz) {
+    if (total_rz <= 0) return 0;
+    if (!use_adapt) {
+        int virt_rz = 0;
+        for (int g : static_V) if (is_rz(g)) ++virt_rz;
+        return std::max(0, total_rz - virt_rz);
+    }
+    if (tree.nodes.empty()) return total_rz;
+    int max_rem = 0;
+    std::function<void(int, int)> dfs = [&](int u, int virt_rz) {
+        const auto& nd = tree.nodes[static_cast<size_t>(u)];
+        if (nd.gate < 0) {
+            max_rem = std::max(max_rem, std::max(0, total_rz - virt_rz));
+            return;
+        }
+        const int next_v = virt_rz + (is_rz(nd.gate) ? 1 : 0);
+        if (!nd.children.empty()) {
+            for (int c : nd.children) if (c >= 0) dfs(c, next_v);
+        } else {
+            if (nd.child0 >= 0) dfs(nd.child0, next_v);
+            if (nd.child1 >= 0) dfs(nd.child1, next_v);
+        }
+    };
+    dfs(0, 0);
+    return max_rem;
 }
 
 // ---------------------------------------------------------------- CapModel
@@ -3950,9 +3985,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             if (use_adapt && !opt.ctrl_reject_leaves && static_valid && static_N > 0 && adapt_N >= static_N)
                 use_adapt = false;
             if (!use_adapt && !static_valid)
-                throw std::runtime_error("--cap " + std::to_string(opt.cap) + ": no virtual set of at most " +
-                                         std::to_string(opt.max_v) + " gadgets keeps every sample's live register "
-                                         "under the cap (model worst " + std::to_string(sel.reg) + ")");
+                throw std::runtime_error("--cap " + std::to_string(opt.cap) + ": no virtual set found within search limits (max_v=" +
+                                         std::to_string(opt.max_v) + ", max_leaves=" + std::to_string(opt.max_leaves) +
+                                         ") keeping every sample's live register under the cap (model worst " +
+                                         std::to_string(sel.reg) + ")");
             if (!use_adapt && static_N == 0) {
                 const double l1sq_r = static_l1sq_r(sel.V);
                 (void)(opt.opt_sampling
@@ -3962,7 +3998,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
 
             int64_t plan_N = use_adapt ? adapt_N : static_N;
             const double plan_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq_r(sel.V));
-            const RusBudget rb = compute_rus_budget(res.n_rot_red, opt.rus_cap, plan_lambda_abs, opt.precision);
+            const int max_ladders_r = max_residual_rz_in_plan(
+                res.n_rot_red, use_adapt, chosen_tree, sel.V,
+                [&](int g) { return g >= 0 && g < P.t_red() && P.u_qp[g].kind == BlockKind::Rz; });
+            const RusBudget rb = compute_rus_budget(max_ladders_r, opt.rus_cap, plan_lambda_abs, opt.precision);
             res.rus_cap_used = opt.rus_cap;
             res.rus_max_ladders = rb.max_ladders;
             res.rus_sys_error_bound = rb.sys_error_bound;
@@ -3994,8 +4033,8 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             auto ctrl_flip_r = [&](int g, int term_idx) -> bool {
                 if (!opt.ctrl_flip_z_sign) return false;
                 const BlockKind bk = P.u_qp[g].kind;
-                if (bk == BlockKind::CS || bk == BlockKind::CSdg) return term_idx == 3;
-                if (bk == BlockKind::CCZ) return term_idx == 7;
+                if (bk == BlockKind::CS || bk == BlockKind::CSdg) return term_idx >= 4;
+                if (bk == BlockKind::CCZ) return term_idx >= 8;
                 return term_idx == 1;
             };
 
@@ -4534,9 +4573,21 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     }
 
     if (!use_adapt && !static_valid)
-        throw std::runtime_error("--cap " + std::to_string(opt.cap) + ": no virtual set of at most " +
-                                 std::to_string(opt.max_v) + " gadgets keeps every sample's live register "
-                                 "under the cap (model worst " + std::to_string(sel.reg) + ")");
+        throw std::runtime_error("--cap " + std::to_string(opt.cap) + ": no virtual set found within search limits (max_v=" +
+                                 std::to_string(opt.max_v) + ", max_leaves=" + std::to_string(opt.max_leaves) +
+                                 ") keeping every sample's live register under the cap (model worst " +
+                                 std::to_string(sel.reg) + ")");
+    if (use_hw_opt && use_adapt) {
+        const double log_l1sq_tree = 2.0 * std::log(std::max(1.0, chosen_tree.l1_total));
+        // Evaluate worst-branch hardware cost proxy over remaining (non-root-virtualized) schedule.
+        std::vector<int> root_v;
+        if (!chosen_tree.nodes.empty() && chosen_tree.nodes[0].gate >= 0)
+            root_v.push_back(chosen_tree.nodes[0].gate);
+        const auto rem_t = rest(order, root_v);
+        const Worst wt = worst(M, root_v, rem_t, low_phys);
+        res.hw_cost_after = eval_hw_cost(M, ghw, eff_hw, opt.cap, chosen_tree.worst_reg,
+                                         wt.area, log_l1sq_tree, rem_t);
+    }
     if (!use_adapt && static_N == 0) {
         const double l1sq_s = static_l1sq(sel.V);
         (void)(opt.opt_sampling
@@ -4546,7 +4597,10 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
 
     int64_t plan_N = use_adapt ? adapt_N : static_N;
     const double plan_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq(sel.V));
-    const RusBudget rb = compute_rus_budget(res.n_rot_red, opt.rus_cap, plan_lambda_abs, opt.precision);
+    const int max_ladders_m = max_residual_rz_in_plan(
+        res.n_rot_red, use_adapt, chosen_tree, sel.V,
+        [&](int g) { return g >= 0 && g < M.t() && M.block_qp(g).kind == BlockKind::Rz; });
+    const RusBudget rb = compute_rus_budget(max_ladders_m, opt.rus_cap, plan_lambda_abs, opt.precision);
     res.rus_cap_used = opt.rus_cap;
     res.rus_max_ladders = rb.max_ladders;
     res.rus_sys_error_bound = rb.sys_error_bound;
@@ -4578,8 +4632,8 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     auto ctrl_flip_term = [&](int g, int term_idx) -> bool {
         if (!opt.ctrl_flip_z_sign) return false;
         const BlockKind bk = M.block_qp(g).kind;
-        if (bk == BlockKind::CS || bk == BlockKind::CSdg) return term_idx == 3;
-        if (bk == BlockKind::CCZ) return term_idx == 7;
+        if (bk == BlockKind::CS || bk == BlockKind::CSdg) return term_idx >= 4;
+        if (bk == BlockKind::CCZ) return term_idx >= 8;
         return term_idx == 1;
     };
 
@@ -5031,15 +5085,30 @@ std::vector<PauliObservable> parse_observables_text(const std::string& text, int
         o.label = line;
         size_t ti = 0;
         double c = 1.0;
-        if (is_number_tok(toks[0], c)) {
-            o.coeff = c;
-            ti = 1;
+        {
+            char* endp = nullptr;
+            const double raw_c = std::strtod(toks[0].c_str(), &endp);
+            if (endp == toks[0].c_str() + toks[0].size()) {
+                if (!std::isfinite(raw_c))
+                    throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                             ": non-finite coefficient '" + toks[0] + "'");
+                o.coeff = raw_c;
+                ti = 1;
+            } else if (is_number_tok(toks[0], c)) {
+                o.coeff = c;
+                ti = 1;
+            }
         }
         if (ti >= toks.size())
             throw std::runtime_error("observable line " + std::to_string(lineno) + ": missing Pauli term");
 
-        if (ti + 1 == toks.size() && static_cast<int>(toks[ti].size()) == n_qubits &&
-            is_dense_pauli(toks[ti])) {
+        if (ti + 1 == toks.size() && is_dense_pauli(toks[ti])) {
+            if (static_cast<int>(toks[ti].size()) != n_qubits) {
+                throw std::runtime_error("observable line " + std::to_string(lineno) +
+                                         ": dense Pauli string '" + toks[ti] + "' has length " +
+                                         std::to_string(toks[ti].size()) + ", expected " +
+                                         std::to_string(n_qubits));
+            }
             for (int q = 0; q < n_qubits; ++q) {
                 const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(toks[ti][q])));
                 if (u != 'I') o.terms.push_back({q, u});
@@ -5055,11 +5124,13 @@ std::vector<PauliObservable> parse_observables_text(const std::string& text, int
                 if (p != 'X' && p != 'Y' && p != 'Z' && p != 'I')
                     throw std::runtime_error("observable line " + std::to_string(lineno) +
                                              ": bad Pauli '" + tk + "'");
-                size_t pos = 0;
-                const int q = std::stoi(tk.substr(1), &pos);
-                if (pos != tk.size() - 1 || q < 0 || q >= n_qubits)
+                int q = -1;
+                const char* num_beg = tk.data() + 1;
+                const char* num_end = tk.data() + tk.size();
+                const auto parsed_q = std::from_chars(num_beg, num_end, q);
+                if (parsed_q.ec != std::errc{} || parsed_q.ptr != num_end || q < 0 || q >= n_qubits)
                     throw std::runtime_error("observable line " + std::to_string(lineno) +
-                                             ": qubit index out of range in '" + tk + "'");
+                                             ": invalid or out-of-range qubit index in '" + tk + "'");
                 if (p != 'I') {
                     if (seen.count(q) && seen[q] != p)
                         throw std::runtime_error("observable line " + std::to_string(lineno) +
@@ -5098,26 +5169,30 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
     const auto wall0 = std::chrono::steady_clock::now();
     BatchCapResult bres;
 
-    // 1. Read raw QASM, strip existing measures, normalize via QuCirc once.
-    const std::string qasm_path = file_loc + circuit + ".qasm";
-    std::ifstream fin(qasm_path);
-    if (!fin) throw std::runtime_error("cannot open circuit file: " + qasm_path);
+    // 1. Read and normalize QASM through QuCirc so aliases (x/z/sdg/cz), comments, and formatting match.
+    QuCirc qraw(file_loc, circuit);
+    const std::vector<std::string> raw_stmts = qraw.get_circuit_data();
     std::vector<std::string> norm_in;
-    std::string raw_line;
+    norm_in.reserve(raw_stmts.size() + 2);
     std::string qreg_name = "q";
+    std::string creg_name = "c";
     bool saw_creg = false;
-    while (std::getline(fin, raw_line)) {
-        const std::string t = trim_ws(raw_line);
-        if (sw(t, "measure ")) continue;
+    for (const auto& raw_stmt : raw_stmts) {
+        const std::string t = trim_ws(raw_stmt);
+        if (sw(t, "measure ") || sw(t, "measure\t")) continue;
         if (sw(t, "qreg ")) {
             const auto br = t.find('[');
             if (br != std::string::npos) qreg_name = trim_ws(t.substr(5, br - 5));
         }
-        if (sw(t, "creg ")) saw_creg = true;
-        norm_in.push_back(raw_line + "\n");
+        if (sw(t, "creg ")) {
+            saw_creg = true;
+            const auto br = t.find('[');
+            if (br != std::string::npos) creg_name = trim_ws(t.substr(5, br - 5));
+        }
+        norm_in.push_back(raw_stmt);
     }
-    if (!saw_creg) norm_in.push_back("creg c[1];\n");
-    norm_in.push_back("measure " + qreg_name + "[0] -> c[0];\n");
+    if (!saw_creg) norm_in.push_back("creg " + creg_name + "[1];\n");
+    norm_in.push_back("measure " + qreg_name + "[0] -> " + creg_name + "[0];\n");
 
     QuCirc qc = QuCirc::from_lines(norm_in);
     const VerifyResult vr = qc.verify_input_circuit();
@@ -5293,13 +5368,24 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
         }
         if (use_adapt && static_ok && static_N > 0 && adapt_N >= static_N) use_adapt = false;
         if (!use_adapt && !static_ok)
-            throw std::runtime_error("hybrid_cap_batch: no virtual set of at most " +
-                                     std::to_string(opt.max_v) + " fits --cap " + std::to_string(opt.cap));
+            throw std::runtime_error("hybrid_cap_batch: no virtual set found within search limits (max_v=" +
+                                     std::to_string(opt.max_v) + ", max_leaves=" + std::to_string(opt.max_leaves) +
+                                     ") fitting --cap " + std::to_string(opt.cap));
+        if (!use_adapt && static_N == 0) {
+            const double l1sq_s = static_l1sq(sel.V);
+            (void)(opt.opt_sampling
+                       ? binomial_zs_samples(std::sqrt(l1sq_s), opt.precision, opt.confidence)
+                       : hoeffding_samples(l1sq_s, opt.precision, opt.confidence));
+        }
         int64_t plan_N = use_adapt ? adapt_N : static_N;
         int grp_n_rot = 0;
-        for (const auto& ln : group_body) if (sw(ln, "rz(")) ++grp_n_rot;
+        for (int g = 0; g < M.t(); ++g)
+            if (M.block_qp(g).kind == BlockKind::Rz) ++grp_n_rot;
+        const int max_ladders_b = max_residual_rz_in_plan(
+            grp_n_rot, use_adapt, chosen_tree, sel.V,
+            [&](int g) { return g >= 0 && g < M.t() && M.block_qp(g).kind == BlockKind::Rz; });
         const double grp_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq(sel.V));
-        const RusBudget rb = compute_rus_budget(grp_n_rot, opt.rus_cap, grp_lambda_abs, opt.precision);
+        const RusBudget rb = compute_rus_budget(max_ladders_b, opt.rus_cap, grp_lambda_abs, opt.precision);
         bres.rus_max_sys_error_bound = std::max(bres.rus_max_sys_error_bound, rb.sys_error_bound);
         if (!rb.guarantee_valid) bres.rus_guarantee_valid = false;
         if (rb.guarantee_valid && rb.sys_error_bound > 0.0) {
@@ -5555,8 +5641,15 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
             if (c.is_cliff) {
                 shot_live[static_cast<size_t>(s)] = 0;
                 double wtot = 0.0;
+                std::mt19937 coin_rng(seeds[s] ^ 0x9e3779b9u);
                 for (size_t k = 0; k < n_obs_g; ++k) {
-                    const double v = sw_fac * c.exact_vals[k];
+                    double ev = c.exact_vals[k];
+                    // When using the binary Zubkov-Serov binomial sample count (--opt-sampling),
+                    // randomize 0-expectation Clifford terms to +/-1 so every shot lies in {-Lambda, +Lambda}.
+                    if (opt.opt_sampling && ev == 0.0) {
+                        ev = (coin_rng() & 1u) ? 1.0 : -1.0;
+                    }
+                    const double v = sw_fac * ev;
                     per_shot_vals[k][static_cast<size_t>(s)] = v;
                     wtot += observables[grp.obs_idx[k]].coeff * v;
                 }

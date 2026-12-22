@@ -5,8 +5,11 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --time=00:10:00
 set -euo pipefail
-cd "$(dirname "$0")/.."  # local default
-if [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then cd "$SLURM_SUBMIT_DIR"; fi
+if [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then
+  cd "$SLURM_SUBMIT_DIR"
+else
+  cd "$(dirname "$0")/.."
+fi
 cases=(e2e_ising6x3 e2e_ising8 e2e_heis8 e2e_tfim2d_3x3)
 i="${SLURM_ARRAY_TASK_ID:-0}"
 [[ "$i" =~ ^[0-3]$ ]] || { echo 'Expected task index 0..3' >&2; exit 2; }
