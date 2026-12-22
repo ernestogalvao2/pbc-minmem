@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "binary_sha256": "a10cfc0cf6620b2d2de055878c2053288ec354b6258d19c464de8cec3e4d09d7",
+  "binary_sha256": "0067dd128781e34221a865a1998d8400050b4279ea99e8391d819537cb7d05e0",
   "runs": [
     {
       "input": "examples/five_t.qasm",
@@ -28,12 +28,12 @@
         "prepared_qubits": 20480,
         "read_release": 12288,
         "basis_h": 28672,
-        "basis_s": 16484,
+        "basis_s": 16347,
         "parity_cx": 28672
       },
       "histogram": {
-        "0": 2555,
-        "1": 1541
+        "0": 2566,
+        "1": 1530
       }
     },
     {
@@ -62,12 +62,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 28672,
-        "basis_s": 6152,
-        "parity_cx": 18470
+        "basis_s": 6107,
+        "parity_cx": 18397
       },
       "histogram": {
-        "0": 2530,
-        "1": 1566
+        "0": 2559,
+        "1": 1537
       }
     },
     {
@@ -96,12 +96,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 16384,
-        "basis_s": 10178,
-        "parity_cx": 18457
+        "basis_s": 10235,
+        "parity_cx": 18430
       },
       "histogram": {
-        "0": 2548,
-        "1": 1548
+        "0": 2598,
+        "1": 1498
       }
     },
     {
@@ -130,12 +130,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 16384,
-        "basis_s": 8217,
+        "basis_s": 8289,
         "parity_cx": 16384
       },
       "histogram": {
-        "0": 2515,
-        "1": 1581
+        "0": 2583,
+        "1": 1513
       }
     },
     {
@@ -161,15 +161,15 @@
         "backend": "cpu-reference",
         "sessions": 256,
         "peak_live": 6,
-        "prepared_qubits": 5888,
-        "read_release": 4608,
-        "basis_h": 5777,
-        "basis_s": 1903,
-        "parity_cx": 9080
+        "prepared_qubits": 3328,
+        "read_release": 2560,
+        "basis_h": 3301,
+        "basis_s": 889,
+        "parity_cx": 4684
       },
       "histogram": {
-        "0": 155,
-        "1": 101
+        "0": 163,
+        "1": 93
       }
     },
     {
@@ -194,16 +194,16 @@
         "schema": 1,
         "backend": "cpu-reference",
         "sessions": 256,
-        "peak_live": 4,
-        "prepared_qubits": 5888,
-        "read_release": 5888,
-        "basis_h": 5120,
-        "basis_s": 1742,
-        "parity_cx": 5837
+        "peak_live": 3,
+        "prepared_qubits": 3328,
+        "read_release": 3328,
+        "basis_h": 2953,
+        "basis_s": 792,
+        "parity_cx": 2930
       },
       "histogram": {
-        "0": 149,
-        "1": 107
+        "0": 146,
+        "1": 110
       }
     },
     {
@@ -228,16 +228,16 @@
         "schema": 1,
         "backend": "cpu-reference",
         "sessions": 256,
-        "peak_live": 4,
-        "prepared_qubits": 5888,
-        "read_release": 5888,
-        "basis_h": 5120,
-        "basis_s": 1742,
-        "parity_cx": 5837
+        "peak_live": 3,
+        "prepared_qubits": 3328,
+        "read_release": 3328,
+        "basis_h": 2953,
+        "basis_s": 792,
+        "parity_cx": 2930
       },
       "histogram": {
-        "0": 149,
-        "1": 107
+        "0": 146,
+        "1": 110
       }
     },
     {

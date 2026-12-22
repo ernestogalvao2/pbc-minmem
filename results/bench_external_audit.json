@@ -1,0 +1,997 @@
+{
+  "meta": {
+    "pbc_minmem_version": "PBC-MinMem 2.0.0",
+    "git_commit": "7c3c420",
+    "git_dirty": false,
+    "binary_sha256": "0067dd128781e34221a865a1998d8400050b4279ea99e8391d819537cb7d05e0",
+    "dp_binary_sha256": "f1c482f94a64d18abb233c4dc26c0015d479bcef0e5815c4e3e9671eff823908",
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "ram_gb": 32.0,
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+    "python": "3.13.7",
+    "power_source": "Now drawing from 'AC Power'",
+    "date": "2026-12-22 08:43:48"
+  },
+  "aer_v2_versions": "2.6.3 0.18.4",
+  "aer_v2_live": [
+    {
+      "circuit": "Toy2 (2q, 2T)",
+      "input_sha256": "385477344d1ccf6d",
+      "n_qubits_original": 2,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 1,
+        "t_out": 1,
+        "compile_ms": 0.213,
+        "shots_ms": 2.15,
+        "total_ms": 2.363,
+        "subproc_wall_ms": 9.117
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 2,
+        "transpile_ms": 29.038,
+        "run_ms": 3.332,
+        "total_ms": 32.369,
+        "unique_outcomes": 2,
+        "status": "ok",
+        "wall_ms": 247.25
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 2,
+        "transpile_ms": 7.85,
+        "run_ms": 13220.968,
+        "total_ms": 13228.818,
+        "unique_outcomes": 2,
+        "status": "ok",
+        "wall_ms": 13442.66
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 2,
+        "transpile_ms": 17.038,
+        "run_ms": 3.753,
+        "total_ms": 20.79,
+        "unique_outcomes": 2,
+        "status": "ok",
+        "wall_ms": 235.11
+      }
+    },
+    {
+      "circuit": "Chain4 (4q, 7T)",
+      "input_sha256": "dd349b683c68e8fb",
+      "n_qubits_original": 4,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 3,
+        "t_out": 7,
+        "compile_ms": 0.41,
+        "shots_ms": 3.751,
+        "total_ms": 4.161,
+        "subproc_wall_ms": 11.225
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 26.192,
+        "run_ms": 0.948,
+        "total_ms": 27.14,
+        "unique_outcomes": 14,
+        "status": "ok",
+        "wall_ms": 240.79
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 8.096,
+        "run_ms": 53830.025,
+        "total_ms": 53838.121,
+        "unique_outcomes": 14,
+        "status": "ok",
+        "wall_ms": 54056.08
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 4,
+        "transpile_ms": 16.386,
+        "run_ms": 6.577,
+        "total_ms": 22.963,
+        "unique_outcomes": 14,
+        "status": "ok",
+        "wall_ms": 235.4
+      }
+    },
+    {
+      "circuit": "Toffoli0 (3q, 7T)",
+      "input_sha256": "6e1fef2738905cca",
+      "n_qubits_original": 3,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 0,
+        "t_out": 0,
+        "compile_ms": 0.293,
+        "shots_ms": 2.202,
+        "total_ms": 2.495,
+        "subproc_wall_ms": 9.91
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 26.139,
+        "run_ms": 0.9,
+        "total_ms": 27.039,
+        "unique_outcomes": 1,
+        "status": "ok",
+        "wall_ms": 238.86
+      },
+      "aer_extended_stabilizer": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 7.502,
+        "run_ms": 31424.664,
+        "total_ms": 31432.166,
+        "unique_outcomes": 1,
+        "status": "ok",
+        "wall_ms": 31642.27
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 16.04,
+        "run_ms": 1.864,
+        "total_ms": 17.905,
+        "unique_outcomes": 1,
+        "status": "ok",
+        "wall_ms": 220.99
+      }
+    },
+    {
+      "circuit": "Grover (3q, 7T)",
+      "input_sha256": "9b266de7a4304d51",
+      "n_qubits_original": 3,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 4,
+        "t_out": 28,
+        "compile_ms": 1.788,
+        "shots_ms": 12.289,
+        "total_ms": 14.077,
+        "subproc_wall_ms": 21.145
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 25.469,
+        "run_ms": 1.368,
+        "total_ms": 26.836,
+        "unique_outcomes": 8,
+        "status": "ok",
+        "wall_ms": 229.9
+      },
+      "aer_extended_stabilizer": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 3
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 3,
+        "transpile_ms": 16.087,
+        "run_ms": 5.501,
+        "total_ms": 21.588,
+        "unique_outcomes": 8,
+        "status": "ok",
+        "wall_ms": 233.1
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 10T)",
+      "input_sha256": "d6516356e7f20428",
+      "n_qubits_original": 25,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 2,
+        "t_out": 5,
+        "compile_ms": 2.503,
+        "shots_ms": 9.601,
+        "total_ms": 12.104,
+        "subproc_wall_ms": 19.806
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 25.985,
+        "run_ms": 3433.564,
+        "total_ms": 3459.549,
+        "unique_outcomes": 999,
+        "status": "ok",
+        "wall_ms": 3674.96
+      },
+      "aer_extended_stabilizer": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 25
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 16.497,
+        "run_ms": 38.161,
+        "total_ms": 54.659,
+        "unique_outcomes": 999,
+        "status": "ok",
+        "wall_ms": 270.13
+      }
+    },
+    {
+      "circuit": "RQC 5x5 (25q, 16T)",
+      "input_sha256": "dc9241cdc67c8024",
+      "n_qubits_original": 25,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 2,
+        "t_out": 3,
+        "compile_ms": 2.717,
+        "shots_ms": 8.9,
+        "total_ms": 11.617,
+        "subproc_wall_ms": 19.531
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 25.336,
+        "run_ms": 4679.655,
+        "total_ms": 4704.99,
+        "unique_outcomes": 1000,
+        "status": "ok",
+        "wall_ms": 4921.27
+      },
+      "aer_extended_stabilizer": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 25
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 25,
+        "transpile_ms": 16.237,
+        "run_ms": 28.922,
+        "total_ms": 45.159,
+        "unique_outcomes": 1000,
+        "status": "ok",
+        "wall_ms": 249.79
+      }
+    },
+    {
+      "circuit": "Heis-1D (12q, 33T)",
+      "input_sha256": "5eb34566b99e8609",
+      "n_qubits_original": 12,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 3,
+        "t_out": 27,
+        "compile_ms": 1.393,
+        "shots_ms": 13.492,
+        "total_ms": 14.885,
+        "subproc_wall_ms": 22.43
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 12,
+        "transpile_ms": 25.522,
+        "run_ms": 2.772,
+        "total_ms": 28.293,
+        "unique_outcomes": 403,
+        "status": "ok",
+        "wall_ms": 232.88
+      },
+      "aer_extended_stabilizer": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 12
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 12,
+        "transpile_ms": 16.489,
+        "run_ms": 20.37,
+        "total_ms": 36.859,
+        "unique_outcomes": 387,
+        "status": "ok",
+        "wall_ms": 247.47
+      }
+    },
+    {
+      "circuit": "Ising-1D (24q, 94T)",
+      "input_sha256": "9717857015fa5d2e",
+      "n_qubits_original": 24,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 3,
+        "t_out": 71,
+        "compile_ms": 11.91,
+        "shots_ms": 26.167,
+        "total_ms": 38.077,
+        "subproc_wall_ms": 45.884
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 24,
+        "transpile_ms": 26.291,
+        "run_ms": 4164.403,
+        "total_ms": 4190.694,
+        "unique_outcomes": 1000,
+        "status": "ok",
+        "wall_ms": 4406.13
+      },
+      "aer_extended_stabilizer": {
+        "status": "measured_oom",
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M'",
+        "wall_ms": 223.11,
+        "n_qubits": 24
+      },
+      "aer_mps": {
+        "ok": true,
+        "n_qubits": 24,
+        "transpile_ms": 16.689,
+        "run_ms": 39.735,
+        "total_ms": 56.424,
+        "unique_outcomes": 998,
+        "status": "ok",
+        "wall_ms": 265.63
+      }
+    },
+    {
+      "circuit": "Ising-1D (100q, 597T)",
+      "input_sha256": "0ba37bae355c7b90",
+      "n_qubits_original": 100,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "off",
+        "w_peak": 4,
+        "t_out": 498,
+        "compile_ms": 367.414,
+        "shots_ms": 434.071,
+        "total_ms": 801.485,
+        "subproc_wall_ms": 809.927
+      },
+      "aer_statevector": {
+        "status": "predicted_infeasible",
+        "reason": "dense 2^100 statevector exceeds 32 GB RAM",
+        "n_qubits": 100
+      },
+      "aer_extended_stabilizer": {
+        "status": "error",
+        "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
+        "wall_ms": 212.01,
+        "n_qubits": 100
+      },
+      "aer_mps": {
+        "status": "error",
+        "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
+        "wall_ms": 211.81,
+        "n_qubits": 100
+      }
+    },
+    {
+      "circuit": "IBM Eagle Z62 d=5 (19q LC, 44T)",
+      "input_sha256": "67c45f4e316b21f2",
+      "n_qubits_original": 19,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "joint",
+        "w_peak": 5,
+        "t_out": 30,
+        "compile_ms": 27.278,
+        "shots_ms": 18.045,
+        "total_ms": 45.323,
+        "subproc_wall_ms": 52.527
+      },
+      "aer_statevector": {
+        "ok": true,
+        "n_qubits": 19,
+        "transpile_ms": 25.262,
+        "run_ms": 61.156,
+        "total_ms": 86.418,
+        "unique_outcomes": 2,
+        "status": "ok",
+        "wall_ms": 293.35
+      },
+      "aer_extended_stabilizer": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 19
+      },
+      "aer_mps": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 19
+      }
+    },
+    {
+      "circuit": "IBM Eagle O10 d=5 (30q LC, 105T)",
+      "input_sha256": "5e21a16dfc8c6476",
+      "n_qubits_original": 30,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "joint",
+        "w_peak": 8,
+        "t_out": 67,
+        "compile_ms": 99.778,
+        "shots_ms": 59.366,
+        "total_ms": 159.144,
+        "subproc_wall_ms": 166.565
+      },
+      "aer_statevector": {
+        "status": "predicted_infeasible",
+        "reason": "dense 2^30 statevector exceeds 32 GB RAM",
+        "n_qubits": 30
+      },
+      "aer_extended_stabilizer": {
+        "status": "measured_oom",
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M'",
+        "wall_ms": 216.64,
+        "n_qubits": 30
+      },
+      "aer_mps": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 30
+      }
+    },
+    {
+      "circuit": "IBM Eagle O17 d=5 (59q LC, 200T)",
+      "input_sha256": "a490c486574effde",
+      "n_qubits_original": 59,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "joint",
+        "w_peak": 10,
+        "t_out": 114,
+        "compile_ms": 623.917,
+        "shots_ms": 134.331,
+        "total_ms": 758.248,
+        "subproc_wall_ms": 765.603
+      },
+      "aer_statevector": {
+        "status": "predicted_infeasible",
+        "reason": "dense 2^59 statevector exceeds 32 GB RAM",
+        "n_qubits": 59
+      },
+      "aer_extended_stabilizer": {
+        "status": "measured_oom",
+        "error": "riment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M'",
+        "wall_ms": 225.88,
+        "n_qubits": 59
+      },
+      "aer_mps": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 59
+      }
+    },
+    {
+      "circuit": "Sycamore 53q OTOC (K20, nd24)",
+      "input_sha256": "bfd543380efd150b",
+      "n_qubits_original": 53,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "joint",
+        "w_peak": 7,
+        "t_out": 47,
+        "compile_ms": 125.806,
+        "shots_ms": 199.025,
+        "total_ms": 324.831,
+        "subproc_wall_ms": 332.221
+      },
+      "aer_statevector": {
+        "status": "predicted_infeasible",
+        "reason": "dense 2^53 statevector exceeds 32 GB RAM",
+        "n_qubits": 53
+      },
+      "aer_extended_stabilizer": {
+        "status": "measured_oom",
+        "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M'",
+        "wall_ms": 242.37,
+        "n_qubits": 53
+      },
+      "aer_mps": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 53
+      }
+    },
+    {
+      "circuit": "Sycamore 53q OTOC (K18, nd40)",
+      "input_sha256": "f7c0e5d274399dbb",
+      "n_qubits_original": 53,
+      "shots": 1000,
+      "pbc_minmem_v2": {
+        "status": "ok",
+        "complete_readouts": "joint",
+        "w_peak": 11,
+        "t_out": 76,
+        "compile_ms": 274.047,
+        "shots_ms": 278.478,
+        "total_ms": 552.525,
+        "subproc_wall_ms": 560.09
+      },
+      "aer_statevector": {
+        "status": "predicted_infeasible",
+        "reason": "dense 2^53 statevector exceeds 32 GB RAM",
+        "n_qubits": 53
+      },
+      "aer_extended_stabilizer": {
+        "status": "measured_oom",
+        "error": "Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M'",
+        "wall_ms": 238.62,
+        "n_qubits": 53
+      },
+      "aer_mps": {
+        "status": "timeout",
+        "timeout_s": 60.0,
+        "n_qubits": 53
+      }
+    }
+  ],
+  "archived_audits": {
+    "qiskit_aer": [
+      {
+        "section": "table5",
+        "circuit": "Toy2 (2q, 2T)",
+        "n_qubits": 2,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 4.739,
+          "total_ms": 41.697
+        },
+        "aer_extended_stabilizer": {
+          "status": "ok",
+          "run_ms": 13644.729,
+          "total_ms": 13652.806
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "Chain4 (4q, 7T)",
+        "n_qubits": 4,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 0.981,
+          "total_ms": 28.261
+        },
+        "aer_extended_stabilizer": {
+          "status": "ok",
+          "run_ms": 53649.642,
+          "total_ms": 53658.082
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "Toffoli0 (3q, 7T)",
+        "n_qubits": 3,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 0.915,
+          "total_ms": 29.574
+        },
+        "aer_extended_stabilizer": {
+          "status": "ok",
+          "run_ms": 31224.24,
+          "total_ms": 31232.57
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "Grover (3q, 7T)",
+        "n_qubits": 5,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 0.943,
+          "total_ms": 27.091
+        },
+        "aer_extended_stabilizer": {
+          "status": "ok",
+          "run_ms": 29678.156,
+          "total_ms": 29685.561
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "RQC 5x5 (25q, 10T)",
+        "n_qubits": 25,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 3521.113,
+          "total_ms": 3546.915
+        },
+        "aer_extended_stabilizer": {
+          "status": "timeout",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "RQC 5x5 (25q, 16T)",
+        "n_qubits": 25,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 4718.104,
+          "total_ms": 4744.675
+        },
+        "aer_extended_stabilizer": {
+          "status": "timeout",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "Heis-1D (12q, 33T)",
+        "n_qubits": 12,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 2.73,
+          "total_ms": 28.779
+        },
+        "aer_extended_stabilizer": {
+          "status": "timeout",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "table5",
+        "circuit": "Ising-1D (24q, 94T)",
+        "n_qubits": 24,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 4199.555,
+          "total_ms": 4225.96
+        },
+        "aer_extended_stabilizer": {
+          "status": "measured_oom",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "Ising-1D (100q, 597T)",
+        "n_qubits": 100,
+        "aer_statevector": {
+          "status": "predicted_infeasible",
+          "run_ms": null,
+          "total_ms": null
+        },
+        "aer_extended_stabilizer": {
+          "status": "error",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "IBM Eagle Z62 d=5 (19q LC, 44T)",
+        "n_qubits": 19,
+        "aer_statevector": {
+          "status": "ok",
+          "run_ms": 62.615,
+          "total_ms": 88.759
+        },
+        "aer_extended_stabilizer": {
+          "status": "timeout",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "IBM Eagle O10 d=5 (30q LC, 105T)",
+        "n_qubits": 30,
+        "aer_statevector": {
+          "status": "predicted_infeasible",
+          "run_ms": null,
+          "total_ms": null
+        },
+        "aer_extended_stabilizer": {
+          "status": "measured_oom",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "IBM Eagle O17 d=5 (59q LC, 200T)",
+        "n_qubits": 59,
+        "aer_statevector": {
+          "status": "predicted_infeasible",
+          "run_ms": null,
+          "total_ms": null
+        },
+        "aer_extended_stabilizer": {
+          "status": "measured_oom",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "Sycamore 53q OTOC (K20, nd24)",
+        "n_qubits": 53,
+        "aer_statevector": {
+          "status": "predicted_infeasible",
+          "run_ms": null,
+          "total_ms": null
+        },
+        "aer_extended_stabilizer": {
+          "status": "measured_oom",
+          "run_ms": null,
+          "total_ms": null
+        }
+      },
+      {
+        "section": "extended",
+        "circuit": "Sycamore 53q OTOC (K18, nd40)",
+        "n_qubits": 53,
+        "aer_statevector": {
+          "status": "predicted_infeasible",
+          "run_ms": null,
+          "total_ms": null
+        },
+        "aer_extended_stabilizer": {
+          "status": "measured_oom",
+          "run_ms": null,
+          "total_ms": null
+        }
+      }
+    ],
+    "clifft": [
+      {
+        "circuit": "Chain4 (4q, 7T)",
+        "status": "ok",
+        "active_width_max": 2,
+        "total_ms": 0.75,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Heis-1D (12q, 33T)",
+        "status": "ok",
+        "active_width_max": 2,
+        "total_ms": 1.49,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Eagle Z62 d=5 (19q LC, 44T)",
+        "status": "ok",
+        "active_width_max": 14,
+        "total_ms": 152.03,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Ising-1D (24q, 94T)",
+        "status": "ok",
+        "active_width_max": 2,
+        "total_ms": 1.89,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "RQC 5x5 (25q, 10T)",
+        "status": "ok",
+        "active_width_max": 1,
+        "total_ms": 1.01,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "RQC 5x5 (25q, 16T)",
+        "status": "ok",
+        "active_width_max": 1,
+        "total_ms": 0.9,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Eagle O10 d=5 (30q LC, 105T)",
+        "status": "timeout",
+        "active_width_max": null,
+        "total_ms": null,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Harvard hIQP 48q (in-block CX)",
+        "status": "timeout",
+        "active_width_max": null,
+        "total_ms": null,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Sycamore K20/nd24 (53q, 96T)",
+        "status": "ok",
+        "active_width_max": 18,
+        "total_ms": 2859.56,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Sycamore K18/nd40 (53q, 160T)",
+        "status": "timeout",
+        "active_width_max": null,
+        "total_ms": null,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Sycamore K18/nd50 (53q, 200T)",
+        "status": "timeout",
+        "active_width_max": null,
+        "total_ms": null,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Eagle O17 d=5 (59q LC, 200T)",
+        "status": "measured_oom",
+        "active_width_max": null,
+        "total_ms": null,
+        "error_excerpt": "<string>:11: DeprecationWarning: Program.peak_rank is deprecated; use peak_active_width\nTraceback (most recent call last):\n  File \"<string>\", line 13, in <modul"
+      },
+      {
+        "circuit": "Ising-1D (100q, 597T)",
+        "status": "ok",
+        "active_width_max": 3,
+        "total_ms": 18.71,
+        "error_excerpt": null
+      },
+      {
+        "circuit": "Eagle full d=5 (127q, 635T, 1sh)",
+        "status": "ok",
+        "active_width_max": 22,
+        "total_ms": 357.16,
+        "error_excerpt": null
+      }
+    ],
+    "pennylane_catalyst": [
+      {
+        "circuit": "Toy2 (2q, 2T)",
+        "n_qubits": 2,
+        "status": "ok_with_warm_exec",
+        "mlir_compile_ms": 89.6,
+        "lightning_first_ms": 337.29,
+        "lightning_warm_1k_ms": 5.5,
+        "ppm_count": 22,
+        "ppr_count": 7,
+        "wire_allocs": 3,
+        "pbc_v1_wall_ms": 11.54
+      },
+      {
+        "circuit": "Chain4 (4q, 7T)",
+        "n_qubits": 4,
+        "status": "ok_with_warm_exec",
+        "mlir_compile_ms": 75.03,
+        "lightning_first_ms": 346.58,
+        "lightning_warm_1k_ms": 6.2,
+        "ppm_count": 122,
+        "ppr_count": 42,
+        "wire_allocs": 5,
+        "pbc_v1_wall_ms": 8.02
+      },
+      {
+        "circuit": "Toffoli0 (3q, 7T)",
+        "n_qubits": 3,
+        "status": "ok_with_warm_exec",
+        "mlir_compile_ms": 71.47,
+        "lightning_first_ms": 341.53,
+        "lightning_warm_1k_ms": 5.9,
+        "ppm_count": 80,
+        "ppr_count": 21,
+        "wire_allocs": 4,
+        "pbc_v1_wall_ms": 5.56
+      },
+      {
+        "circuit": "Grover (3q, 7T)",
+        "n_qubits": 3,
+        "status": "ok_with_warm_exec",
+        "mlir_compile_ms": 82.97,
+        "lightning_first_ms": 343.66,
+        "lightning_warm_1k_ms": 6.04,
+        "ppm_count": 112,
+        "ppr_count": 37,
+        "wire_allocs": 4,
+        "pbc_v1_wall_ms": 6.2
+      },
+      {
+        "circuit": "Heis-1D (12q, 33T)",
+        "n_qubits": 12,
+        "status": "ok_with_warm_exec",
+        "mlir_compile_ms": 216.54,
+        "lightning_first_ms": 609.63,
+        "lightning_warm_1k_ms": 109.68,
+        "ppm_count": 1114,
+        "ppr_count": 370,
+        "wire_allocs": 13,
+        "pbc_v1_wall_ms": 19.18
+      },
+      {
+        "circuit": "Ising-1D (24q, 94T)",
+        "n_qubits": 24,
+        "status": "compile_only_no_warm_exec",
+        "mlir_compile_ms": 229.99,
+        "lightning_first_ms": null,
+        "lightning_warm_1k_ms": null,
+        "ppm_count": 1316,
+        "ppr_count": 380,
+        "wire_allocs": 25,
+        "pbc_v1_wall_ms": 43.76
+      },
+      {
+        "circuit": "RQC 5x5 (25q, 16T)",
+        "n_qubits": 25,
+        "status": "compile_only_no_warm_exec",
+        "mlir_compile_ms": 162.42,
+        "lightning_first_ms": null,
+        "lightning_warm_1k_ms": null,
+        "ppm_count": 854,
+        "ppr_count": 331,
+        "wire_allocs": 26,
+        "pbc_v1_wall_ms": 15.43
+      },
+      {
+        "circuit": "Ising-1D (100q, 597T)",
+        "n_qubits": 100,
+        "status": "compile_only_no_warm_exec",
+        "mlir_compile_ms": 1897.66,
+        "lightning_first_ms": null,
+        "lightning_warm_1k_ms": null,
+        "ppm_count": 8358,
+        "ppr_count": 2394,
+        "wire_allocs": 101,
+        "pbc_v1_wall_ms": 874.65
+      },
+      {
+        "circuit": "IBM Eagle O17 d=5 (59q LC, 200T)",
+        "n_qubits": 59,
+        "status": "compile_only_no_warm_exec",
+        "mlir_compile_ms": 1885.17,
+        "lightning_first_ms": null,
+        "lightning_warm_1k_ms": null,
+        "ppm_count": 7056,
+        "ppr_count": 2583,
+        "wire_allocs": 60,
+        "pbc_v1_wall_ms": 1173.68
+      },
+      {
+        "circuit": "Sycamore 53q OTOC (K20, nd24)",
+        "n_qubits": 53,
+        "status": "timeout",
+        "mlir_compile_ms": null,
+        "lightning_first_ms": null,
+        "lightning_warm_1k_ms": null,
+        "ppm_count": null,
+        "ppr_count": null,
+        "wire_allocs": null,
+        "pbc_v1_wall_ms": 620.08
+      }
+    ]
+  }
+}
