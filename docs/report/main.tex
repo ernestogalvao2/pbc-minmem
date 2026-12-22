@@ -1055,6 +1055,7 @@ Logical-architecture compiler frameworks from Table~\ref{tab:ecosystem} (such as
 Because \code{CompHybPBC}~\cite{comphyb} and \code{PACTS}~\cite{pacts} target Clifford+$T$ circuits only (and do not support native $\CS$/$\CCZ$ magic blocks, continuous-angle RUS \code{rz} ladders, live-register-capped Task~2, or hardware controller profiling), Table~\ref{tab:lineage} and Figure~\ref{fig:lineage} evaluate the shared Clifford+$T$ Task~1 subset ($1{,}000$ exact shots, $1$ thread, $60\;\mathrm{s}$ timeout; \code{results/software-paper-bench.json}).
 Note that \code{PACTS}'s driver skips Aer simulation when $t_{\mathrm{eff}}\ge 24$ as predicted infeasibility rather than executing an out-of-memory crash.
 Alongside the external Python rows, the right three columns show an internal compilation ablation of \tool{}~v1.0.0 (\flag{free-groups} $\to$ \flag{two-sided} $\to$ \flag{reorder}), demonstrating why early readouts and reordering unlock circuits (such as $24$-qubit Ising-1D) that time out even in C++ without reordering.
+On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ confidence (\code{results/software-paper-bench.json}), \tool{}~v1.0.0 similarly runs in $21.2\;\mathrm{ms}$ vs.\ $462.4\;\mathrm{ms}$ (\code{CompHybPBC}) on \code{Toy2-hybrid} ($22\times$ faster) and $138.8\;\mathrm{ms}$ vs.\ $7{,}623\;\mathrm{ms}$ ($55\times$ faster) on \code{Toffoli0-hybrid}.
 
 \begin{table}[htb]
 \centering
@@ -1085,43 +1086,60 @@ Ising-1D ($24, 94$) & Pred.\ OOM ($2^{94}$) & Skipped ($t_{\mathrm{eff}}{=}71$)$
 \begin{figure}[htb]
 \centering
 \begin{tikzpicture}[font=\sffamily\footnotesize]
-  \def\xscale{1.58}
+  \def\xscale{1.56}
   \def\xmin{0.5}
-  \draw[qborder] (0,0) -- (0,4.55);
+  \draw[qborder] (0,0) -- (0,6.65);
   \foreach \lv/\lbl in {1/10\,ms, 2/100\,ms, 3/1\,s, 4/10\,s, 4.78/60\,s}{
-    \draw[qborder,dashed] ({(\lv-\xmin)*\xscale},0) -- ({(\lv-\xmin)*\xscale},4.55);
+    \draw[qborder,dashed] ({(\lv-\xmin)*\xscale},0) -- ({(\lv-\xmin)*\xscale},6.65);
     \node[below,font=\sffamily\scriptsize,color=qslate] at ({(\lv-\xmin)*\xscale},0) {\lbl};
   }
-  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.15,3.55) {RQC $5\times 5$ (16T)};
+  \node[below,font=\sffamily\scriptsize,color=qslate] at ({(2.64-\xmin)*\xscale},-0.42) {Runtime for $1{,}000$ exact shots (log scale; $60\;\mathrm{s}$ timeout)};
+
+  %% Group 1: RQC 5x5 (25q, 16T)
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy,align=right] at (-0.18,5.68) {RQC $5{\times}5$\\(25q, 16T)};
   \foreach \y/\lv/\clr/\txt in {
-    4.20/4.778/qred/{CompHybPBC (Py): $>60$\,s (timeout)},
-    3.78/1.857/qslate/{PACTS (Py/Aer): 71.9\,ms},
-    3.36/1.167/qnavy/{PBC-MinMem (--reorder, $W=2$): 14.7\,ms},
-    2.94/1.019/qteal/{PBC-MinMem (--free-groups, $W=2$): 10.4\,ms}
+    6.36/4.778/qred/{CompHybPBC (Py): $>60$\,s (timeout)},
+    6.02/1.857/qslate/{PACTS (Py/Aer): 71.9\,ms},
+    5.68/1.019/qnavy/{PBC-MinMem (--free-groups, $W=2$): 10.4\,ms},
+    5.34/1.114/qnavy!60/{PBC-MinMem (--two-sided, $W=2$): 13.0\,ms},
+    5.00/1.167/qteal/{PBC-MinMem (--reorder, $W=2$): 14.7\,ms}
   }{
-    \fill[\clr] (0,\y-0.13) rectangle ({(\lv-\xmin)*\xscale},\y+0.13);
-    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.1},\y) {\txt};
+    \fill[\clr] (0,\y-0.11) rectangle ({(\lv-\xmin)*\xscale},\y+0.11);
+    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.10},\y) {\txt};
   }
-  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.15,1.95) {Ising-1D (24q, 94T)};
+  \draw[qborder!70] (-2.2,4.68) -- ({(4.78-\xmin)*\xscale+4.0},4.68);
+
+  %% Group 2: Heis-1D (12q, 33T)
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy,align=right] at (-0.18,3.48) {Heis-1D\\(12q, 33T)};
+  \node[anchor=west,draw=qred!60,fill=qred!8,rounded corners=1.5pt,inner xsep=3pt,inner ysep=1pt,font=\sffamily\scriptsize,text=qred] at (0.08,4.20) {CompHybPBC (Py): skipped --- Pred.\ OOM ($2^{33}$)};
+  \node[anchor=west,draw=qslate!60,fill=qslate!8,rounded corners=1.5pt,inner xsep=3pt,inner ysep=1pt,font=\sffamily\scriptsize,text=qslate] at (0.08,3.84) {PACTS (Py/Aer): skipped --- $t_{\mathrm{eff}}=31$ (Aer OOM)};
   \foreach \y/\lv/\clr/\txt in {
-    2.16/4.778/qred/{PBC-MinMem (--two-sided): $>60$\,s (timeout)},
-    1.74/1.694/qteal/{PBC-MinMem (--reorder, $W=3$): 49.4\,ms}
+    3.48/1.306/qnavy/{PBC-MinMem (--free-groups, $W=11$): 20.2\,ms},
+    3.14/1.240/qnavy!60/{PBC-MinMem (--two-sided, $W=3$): 17.4\,ms},
+    2.80/1.252/qteal/{PBC-MinMem (--reorder, $W=3$): 17.9\,ms}
   }{
-    \fill[\clr] (0,\y-0.13) rectangle ({(\lv-\xmin)*\xscale},\y+0.13);
-    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.1},\y) {\txt};
+    \fill[\clr] (0,\y-0.11) rectangle ({(\lv-\xmin)*\xscale},\y+0.11);
+    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.10},\y) {\txt};
   }
-  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.15,0.65) {Heis-1D (12q, 33T)};
+  \draw[qborder!70] (-2.2,2.48) -- ({(4.78-\xmin)*\xscale+4.0},2.48);
+
+  %% Group 3: Ising-1D (24q, 94T)
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy,align=right] at (-0.18,1.18) {Ising-1D\\(24q, 94T)};
+  \node[anchor=west,draw=qred!60,fill=qred!8,rounded corners=1.5pt,inner xsep=3pt,inner ysep=1pt,font=\sffamily\scriptsize,text=qred] at (0.08,1.98) {CompHybPBC (Py): skipped --- Pred.\ OOM ($2^{94}$)};
+  \node[anchor=west,draw=qslate!60,fill=qslate!8,rounded corners=1.5pt,inner xsep=3pt,inner ysep=1pt,font=\sffamily\scriptsize,text=qslate] at (0.08,1.62) {PACTS (Py/Aer): skipped --- $t_{\mathrm{eff}}=71$ (Aer OOM)};
   \foreach \y/\lv/\clr/\txt in {
-    0.86/1.306/qnavy/{PBC-MinMem (--free-groups, $W=11$): 20.2\,ms},
-    0.44/1.240/qteal/{PBC-MinMem (--two-sided, $W=3$): 17.4\,ms}
+    1.26/4.778/qred/{PBC-MinMem (--free-groups): $>60$\,s (timeout)},
+    0.92/4.778/qred!75/{PBC-MinMem (--two-sided): $>60$\,s (timeout)},
+    0.58/1.694/qteal/{PBC-MinMem (--reorder, $W=3$): 49.4\,ms}
   }{
-    \fill[\clr] (0,\y-0.13) rectangle ({(\lv-\xmin)*\xscale},\y+0.13);
-    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.1},\y) {\txt};
+    \fill[\clr] (0,\y-0.11) rectangle ({(\lv-\xmin)*\xscale},\y+0.11);
+    \node[anchor=west,font=\sffamily\scriptsize] at ({(\lv-\xmin)*\xscale+0.10},\y) {\txt};
   }
 \end{tikzpicture}
-\caption{\textbf{Live comparison against Python PBC predecessors and internal memory-reduction ablation (log scale, $1{,}000$ exact shots; \code{results/software-paper-bench.json}).} On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ confidence, \tool{}~v1.0.0 runs in $21.2\;\mathrm{ms}$ vs.\ $462.4\;\mathrm{ms}$ (\code{CompHybPBC}) on \code{Toy2-hybrid} and $138.8\;\mathrm{ms}$ vs.\ $7{,}623\;\mathrm{ms}$ ($55\times$ faster) on \code{Toffoli0-hybrid}.}\label{fig:lineage}
+\caption{\textbf{All five engines/modes from Table~\ref{tab:lineage} on the three largest Clifford+$T$ circuits ($1{,}000$ exact shots, log scale, $60\;\mathrm{s}$ timeout; \code{results/software-paper-bench.json}).} Solid red bars denote runs aborted at the $60\;\mathrm{s}$ timeout (\code{CompHybPBC} on RQC~$5\times 5$, and \tool{} without \flag{reorder} on $24$-qubit Ising-1D); boxed labels mark runs skipped before simulation because the eager $2^t$ (\code{CompHybPBC}) or $2^{t_{\mathrm{eff}}}$ (\code{PACTS}/Aer) statevector exceeds RAM.}\label{fig:lineage}
 \end{figure}
 
+\FloatBarrier
 \subsection{Live comparisons against Qiskit Aer and \code{Clifft}}\label{sec:ext-bench}
 
 Tables~\ref{tab:aer} and~\ref{tab:clifft} report live single-thread comparisons of \tool{}~v1.0.0 against Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer} and \code{Clifft~0.15.0}~\cite{clifft} (\code{results/bench\_external\_audit.json}).
@@ -1161,14 +1179,14 @@ Ising-1D ($100, 597$) & Pred.\ OOM ($2^{100}$) & Err ($>63$q map) & Err ($>63$q 
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Live comparison: \code{Clifft~0.15.0} vs.\ \tool{}~v1.0.0 ($1{,}000$ shots, 1 thread, Apple~M4 AC, $60\;\mathrm{s}$ timeout; \code{results/bench\_external\_audit.json}).} \code{Clifft} reports retained width~$r_{\max}$ (one less than \tool{}'s $W_{\mathrm{pk}} = r+1$ on equal-rank schedules) and in-process \code{Comp+Sim} alongside full Python subprocess \code{Wall}; \tool{} reports total in-process wall time (compile+sampling; subprocess overhead is $\sim 4\;\mathrm{ms}$). On \code{Harvard hIQP}, \tool{} uses native $\CCZ$ while \code{Clifft} receives the equivalent $7$-$T$-synthesized Clifford+$T$ Stim circuit. On \code{Eagle O17}, \code{Clifft} threw \code{std::bad\_alloc} (\code{measured\_oom}) with no active width reported; four other rows timed out at $60\;\mathrm{s}$.}\label{tab:clifft}
+\caption{\textbf{Live comparison: \code{Clifft~0.15.0} vs.\ \tool{}~v1.0.0 ($1{,}000$ shots, 1 thread, Apple~M4 AC, $60\;\mathrm{s}$ timeout; \code{results/bench\_external\_audit.json}).} \code{Clifft} reports retained width~$r_{\max}$ (one less than \tool{}'s $W_{\mathrm{pk}} = r+1$ on equal-rank schedules) and in-process \code{Comp+Sim} alongside full Python subprocess \code{Wall} (which includes $\sim 55\;\mathrm{ms}$ Python/module startup); \tool{} reports total in-process wall time (compile+sampling; subprocess overhead is $\sim 4\;\mathrm{ms}$). Entries marked ``---'' indicate that \code{Clifft} did not finish—either killed at the $60\;\mathrm{s}$ timeout (\code{$>60$\,s}) or aborted immediately during statevector allocation with \code{std::bad\_alloc} (OOM) on \code{Eagle O17}—so no active width $r_{\max}$ or completion time was produced. On \code{Harvard hIQP}, \tool{} uses native $\CCZ$ while \code{Clifft} receives the equivalent $7$-$T$-synthesized Clifford+$T$ Stim circuit.}\label{tab:clifft}
 \smallskip
 \scriptsize\setlength{\tabcolsep}{2.8pt}
 \begin{tabularx}{\linewidth}{@{}l rrr rr L@{}}
 \toprule
  & \multicolumn{3}{c}{\textbf{\code{Clifft~0.15.0} (C++/Py)}} & \multicolumn{2}{c}{\textbf{\tool{} v1.0.0}} & \\
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}
-\textbf{Circuit ($n, t_{\mathrm{in}}$)} & $r_{\max}$ & \textbf{Comp+Sim} & \textbf{Wall} & $W_{\mathrm{pk}}$ & \textbf{Total} & \textbf{Status / note}\\
+\textbf{Circuit ($n, t_{\mathrm{in}}$)} & $r_{\max}$ & \textbf{Comp+Sim} & \textbf{Wall} & $W_{\mathrm{pk}}$ & \textbf{Total} & \textbf{Outcome / note}\\
 \midrule
 Chain4 ($4, 7$) & 2 & \textbf{1.35\,ms} & 57.7\,ms & 3 & 4.2\,ms & ok (equal $r$)\\
 Heis-1D ($12, 33$) & 2 & \textbf{1.12\,ms} & 54.3\,ms & 3 & 14.8\,ms & ok (equal $r$)\\
@@ -1178,12 +1196,12 @@ Ising-1D ($100, 597$) & 3 & \textbf{19.0\,ms} & 74.9\,ms & 4 & 820.7\,ms & ok (\
 Eagle full $d{=}5$ ($127$, 1\,sh) & 22 & \textbf{354.0\,ms} & 409.4\,ms & 23 & 1,628\,ms & ok (\code{Clifft} faster)\\
 \midrule
 Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 14 & 151.9\,ms & 207.0\,ms & \textbf{5} & \textbf{44.9\,ms} & ok ($10$-qubit cut, $3.4\times$)\\
-Eagle $O_{10}$ $d{=}5$ ($30, 105$) & \code{null} & timeout & 60\,s & \textbf{8} & \textbf{159.0\,ms} & \code{timeout} (no width)\\
-Eagle $O_{17}$ $d{=}5$ ($59, 200$) & \code{null} & \code{bad\_alloc} & 59.3\,ms & \textbf{10} & \textbf{829.3\,ms} & \code{measured\_oom} (no width)\\
+Eagle $O_{10}$ $d{=}5$ ($30, 105$) & --- & $>60$\,s & --- & \textbf{8} & \textbf{159.0\,ms} & \code{Clifft} timed out\\
+Eagle $O_{17}$ $d{=}5$ ($59, 200$) & --- & OOM & --- & \textbf{10} & \textbf{829.3\,ms} & \code{Clifft} OOM (\code{bad\_alloc})\\
 Sycamore-insp.\ $K{=}20, N_D{=}24$ & 18 & 2,485\,ms & 2,540\,ms & \textbf{7} & \textbf{322.2\,ms} & ok ($12$-qubit cut, $7.7\times$)\\
-Sycamore-insp.\ $K{=}18, N_D{=}40$ & \code{null} & timeout & 60\,s & \textbf{11} & \textbf{592.9\,ms} & \code{timeout} (no width)\\
-Sycamore-insp.\ $K{=}18, N_D{=}50$ & \code{null} & timeout & 60\,s & \textbf{13} & \textbf{649.7\,ms} & \code{timeout} (no width)\\
-Harvard hIQP ($48$, in-blk $\CX$) & \code{null} & timeout & 60\,s & \textbf{20} & \textbf{12.95\,s} & \code{timeout} (native $\CCZ$)\\
+Sycamore-insp.\ $K{=}18, N_D{=}40$ & --- & $>60$\,s & --- & \textbf{11} & \textbf{592.9\,ms} & \code{Clifft} timed out\\
+Sycamore-insp.\ $K{=}18, N_D{=}50$ & --- & $>60$\,s & --- & \textbf{13} & \textbf{649.7\,ms} & \code{Clifft} timed out\\
+Harvard hIQP ($48$, in-blk $\CX$) & --- & $>60$\,s & --- & \textbf{20} & \textbf{12.95\,s} & \code{Clifft} timed out (PBC: native $\CCZ$)\\
 \bottomrule
 \end{tabularx}
 \end{table}
