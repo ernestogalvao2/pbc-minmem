@@ -197,7 +197,161 @@ Figure~\ref{fig:tinj} illustrates this magic-state injection gadget and the resu
 
 Eliminating the known input stabilizer state $\ket{0}^{\otimes n}$ reduces the entire circuit to at most $t$ independent commuting Pauli measurements acting solely on the magic register~\cite{bss,pg}.
 Importantly, this compiled program is itself executed on hardware as a dynamic quantum circuit: each measurement of a Pauli product $Q$ on $w$ live magic wires is realized on the fly by applying single-qubit basis rotations ($H$ on $X$ positions, $S$ then $H$ on $Y$ positions, with each $Y$ contributing a minus sign tracked classically), fanning parity into one chosen \emph{pivot} wire via $w-1$ $\CX$ gates, reading the pivot in the $Z$ basis, and immediately \emph{retiring} that wire for reset and reuse~\cite{weight,paper}.
-The remaining $w-1$ wires stay coherent in memory while the classical controller updates its compact Pauli frame with the retired qubit's known $Z$ value and selects the gate sequence for the next Pauli measurement.
+The remaining $w-1$ wires stay coherent in memory while the classical controller updates its compact Pauli frame with the retired qubit's known $Z$ value and selects the gate sequence for the next Pauli measurement (Figure~\ref{fig:pbc-exec}).
+
+\begin{figure}[htb]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  >=Stealth,
+  gate/.style={draw=qnavy,fill=white,thick,minimum width=6.0mm,minimum height=5.4mm,inner sep=1.2pt,rounded corners=1.2pt,font=\scriptsize\bfseries,text=qnavy},
+  adapt/.style={draw=qteal,fill=qteal!10,thick,minimum width=8.6mm,minimum height=5.4mm,inner sep=1.2pt,rounded corners=1.2pt,font=\scriptsize\bfseries,text=qteal},
+  prep/.style={draw=qteal,fill=qteal!14,thick,minimum width=6.4mm,minimum height=5.4mm,inner sep=1.2pt,rounded corners=1.2pt,font=\scriptsize\bfseries,text=qteal},
+  meas/.style={draw=qamber,fill=qamber!10,thick,minimum width=6.6mm,minimum height=5.4mm,inner sep=1.2pt,rounded corners=1.2pt,font=\scriptsize\bfseries,text=qamber},
+  reset/.style={draw=qslate,fill=qbg,thick,densely dashed,minimum width=7.0mm,minimum height=5.4mm,inner sep=1.2pt,rounded corners=1.2pt,font=\scriptsize,text=qslate},
+  ctrlbox/.style={draw=qnavy,fill=qnavy,text=white,rounded corners=3.5pt,inner xsep=6pt,inner ysep=5pt,align=center,minimum height=10.2mm}
+]
+  \def\yCtrl{3.15}
+  \def\yA{0.00}
+  \def\yB{-1.15}
+  \def\yC{-2.30}
+
+  %% Top: Real-Time Classical Controller Band
+  \fill[qnavy!5,rounded corners=4pt] (-1.05,2.40) rectangle (15.45,4.28);
+  \draw[qnavy,thick,rounded corners=4pt] (-1.05,2.40) rectangle (15.45,4.28);
+  \node[anchor=north west,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.90,4.20)
+    {Real-Time Classical Controller (compact Pauli tableau \& frame; no quantum statevector)};
+
+  \node[ctrlbox,text width=3.35cm] (c1) at (1.35,\yCtrl) {%
+    {\bfseries Select $P_1$ gates}\\[-1pt]
+    {\scriptsize basis, parity $\CX$, pivot}%
+  };
+  \node[ctrlbox,fill=qamber!88!black,draw=qamber!88!black,text width=3.55cm] (c2) at (6.10,\yCtrl) {%
+    {\bfseries Update frame with $s_1$}\\[-1pt]
+    {\scriptsize absorb $S^{s_1}$ \& retired $Z$ bit}%
+  };
+  \node[ctrlbox,fill=qteal,draw=qteal,text width=3.65cm] (c3) at (11.00,\yCtrl) {%
+    {\bfseries Select $P_2(s_1)$ gates}\\[-1pt]
+    {\scriptsize adaptive basis, parity, pivot}%
+  };
+  \node[font=\sffamily\normalsize\bfseries,color=qslate] (c4) at (14.45,\yCtrl) {$\cdots$};
+
+  \draw[->,thick,qnavy] (c1.east) -- (c2.west);
+  \draw[->,thick,qteal] (c2.east) -- (c3.west);
+  \draw[->,thick,qslate] (c3.east) -- (c4.west);
+
+  %% Bottom: QPU Magic Register Band (extra bottom clearance below Step 1/2 boxes)
+  \fill[qbg!55,rounded corners=4pt] (-1.05,-3.38) rectangle (15.45,1.25);
+  \draw[qborder,thick,rounded corners=4pt] (-1.05,-3.38) rectangle (15.45,1.25);
+  \node[anchor=south west,font=\sffamily\scriptsize\bfseries,color=qteal] at (-0.90,-3.26)
+    {QPU Magic Register ($\le W_{\mathrm{peak}}$ simultaneously live qubits)};
+
+  %% Step 1 & Step 2 framed sub-blocks inside QPU
+  \fill[white,rounded corners=3pt] (0.45,-2.66) rectangle (5.75,1.02);
+  \draw[qborder!95,rounded corners=3pt] (0.45,-2.66) rectangle (5.75,1.02);
+  \node[anchor=north west,font=\sffamily\scriptsize\bfseries,color=qnavy] at (0.60,0.96)
+    {Step 1: measure Pauli $P_1$};
+
+  \fill[white,rounded corners=3pt] (7.05,-2.66) rectangle (13.35,1.02);
+  \draw[qborder!95,rounded corners=3pt] (7.05,-2.66) rectangle (13.35,1.02);
+  \node[anchor=north west,font=\sffamily\scriptsize\bfseries,color=qteal] at (7.20,0.96)
+    {Step 2: adaptive Pauli $P_2(s_1)$};
+
+  %% Qubit wire labels and lines
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.05,\yA) {slot $q_0$};
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.05,\yB) {slot $q_1$};
+  \node[anchor=east,font=\sffamily\scriptsize\bfseries,color=qnavy] at (-0.05,\yC) {slot $q_2$};
+
+  \draw[qslate,thick] (0.05,\yA) -- (5.05,\yA);
+  \draw[qslate!55,thick,dotted] (5.05,\yA) -- (7.30,\yA);
+  \draw[qslate,thick] (7.30,\yA) -- (14.65,\yA);
+
+  \draw[qslate,thick] (0.05,\yB) -- (12.60,\yB);
+  \draw[qslate!55,thick,dotted] (12.60,\yB) -- (14.00,\yB);
+  \draw[qslate,thick] (14.00,\yB) -- (14.65,\yB);
+
+  \draw[qslate!45,thick,dotted] (0.05,\yC) -- (7.30,\yC);
+  \draw[qslate,thick] (7.30,\yC) -- (14.65,\yC);
+
+  %% Step 1 gates
+  \node[prep] (p1a) at (1.02,\yA) {$\ket{T}$};
+  \node[prep] (p1b) at (1.02,\yB) {$\ket{T}$};
+  \node[font=\sffamily\scriptsize\itshape,color=qslate!85] at (3.10,\yC+0.22) {idle (not yet allocated)};
+
+  \node[gate] (b1a) at (2.15,\yA) {$H$};
+  \node[gate] (b1b) at (2.15,\yB) {$SH$};
+
+  \fill[qnavy] (3.20,\yB) circle (2.2pt);
+  \draw[qnavy,thick] (3.20,\yB) -- (3.20,\yA);
+  \draw[qnavy,thick,fill=white] (3.20,\yA) circle (5.6pt);
+  \draw[qnavy,thick] (3.20,\yA-0.14) -- (3.20,\yA+0.14) (3.06,\yA) -- (3.34,\yA);
+  \node[anchor=south,font=\sffamily\tiny\bfseries,color=qnavy] at (3.20,\yA+0.20) {pivot};
+
+  \node[meas] (m1) at (4.22,\yA) {$M_Z$};
+  \node[reset] (r1) at (5.20,\yA) {rst};
+
+  \node[anchor=south,font=\sffamily\scriptsize\itshape,color=qteal] at (6.40,\yB+0.08) {coherent};
+
+  %% Step 2 gates
+  \node[prep] (p2a) at (7.65,\yA) {$\ket{T}$};
+  \node[prep] (p2c) at (7.65,\yC) {$\ket{T}$};
+  \node[anchor=north,font=\sffamily\tiny\bfseries,color=qteal] at (7.65,\yA-0.30) {reused};
+
+  \node[adapt] (b2a) at (9.00,\yA) {$U(s_1)$};
+  \node[adapt] (b2b) at (9.00,\yB) {$U'(s_1)$};
+  \node[adapt] (b2c) at (9.00,\yC) {$U''(s_1)$};
+
+  \fill[qteal] (10.22,\yA) circle (2.2pt);
+  \draw[qteal,thick] (10.22,\yA) -- (10.22,\yB);
+  \draw[qteal,thick,fill=white] (10.22,\yB) circle (5.6pt);
+  \draw[qteal,thick] (10.22,\yB-0.14) -- (10.22,\yB+0.14) (10.08,\yB) -- (10.36,\yB);
+
+  \fill[qteal] (10.82,\yC) circle (2.2pt);
+  \draw[qteal,thick] (10.82,\yC) -- (10.82,\yB);
+  \draw[qteal,thick,fill=white] (10.82,\yB) circle (5.6pt);
+  \draw[qteal,thick] (10.82,\yB-0.14) -- (10.82,\yB+0.14) (10.68,\yB) -- (10.96,\yB);
+
+  \node[meas] (m2) at (11.82,\yB) {$M_Z$};
+  \node[reset] (r2) at (12.80,\yB) {rst};
+
+  %% Step 3 continuation
+  \node[prep] (p3b) at (14.22,\yB) {$\ket{T}$};
+  \node[anchor=north,font=\sffamily\tiny\bfseries,color=qteal] at (14.22,\yB-0.30) {reused};
+  \node[font=\sffamily\normalsize\bfseries,color=qslate] at (15.05,\yA) {$\cdots$};
+  \node[font=\sffamily\normalsize\bfseries,color=qslate] at (15.05,\yB) {$\cdots$};
+  \node[font=\sffamily\normalsize\bfseries,color=qslate] at (15.05,\yC) {$\cdots$};
+
+  %% Classical Control <-> QPU Arrows
+  \draw[->,thick,qnavy] (c1.south) -- (1.35,1.84) -- (2.60,1.84) -- (2.60,1.04);
+  \node[anchor=south,font=\sffamily\scriptsize,color=qnavy,fill=white,inner sep=1.2pt] at (1.98,1.88) {gates};
+
+  \draw[->,thick,qamber,densely dashed] (m1.north) -- (4.22,1.84) -- (6.10,1.84) -- (c2.south);
+  \node[anchor=south,font=\sffamily\scriptsize\bfseries,color=qamber,fill=white,inner sep=1.2pt] at (5.16,1.88) {outcome $s_1$};
+
+  \draw[->,thick,qteal] (c3.south) -- (11.00,1.84) -- (10.20,1.84) -- (10.20,1.04);
+  \node[anchor=south,font=\sffamily\scriptsize\bfseries,color=qteal,fill=white,inner sep=1.2pt] at (9.42,1.88) {classically controlled gates};
+
+  \draw[->,thick,qamber,densely dashed] (m2.north) -- (11.82,-0.52) -- (13.70,-0.52) -- (13.70,2.78) -- (14.12,2.78);
+  \node[anchor=west,font=\sffamily\scriptsize\bfseries,color=qamber,fill=white,inner sep=1.2pt] at (13.76,1.84) {outcome $s_2$};
+
+  %% Bottom compact legend strip
+  \def\yLeg{-3.86}
+  \node[prep,minimum width=5.4mm,minimum height=4.0mm,font=\tiny\bfseries] at (-0.65,\yLeg) {$\ket{T}$};
+  \node[anchor=west,font=\sffamily\scriptsize,color=qslate] at (-0.28,\yLeg) {Just-in-time magic prep};
+
+  \node[adapt,minimum width=6.6mm,minimum height=4.0mm,font=\tiny\bfseries] at (3.60,\yLeg) {$U(s)$};
+  \node[anchor=west,font=\sffamily\scriptsize,color=qslate] at (4.02,\yLeg) {Adaptive basis rot.\ ($H$, $SH$)};
+
+  \node[meas,minimum width=5.6mm,minimum height=4.0mm,font=\tiny\bfseries] at (8.55,\yLeg) {$M_Z$};
+  \node[anchor=west,font=\sffamily\scriptsize,color=qslate] at (8.92,\yLeg) {Destructive pivot readout};
+
+  \node[reset,minimum width=5.6mm,minimum height=4.0mm,font=\tiny] at (12.60,\yLeg) {rst};
+  \node[anchor=west,font=\sffamily\scriptsize,color=qslate] at (12.97,\yLeg) {Reset \& reuse slot};
+\end{tikzpicture}%
+}
+\caption{\textbf{Conceptual execution of adaptive Pauli-based computation with qubit reuse.} A real-time classical controller (top) maintains the Pauli tableau/frame and dispatches each Pauli measurement as single-qubit basis rotations plus a parity $\CX$ ladder into a chosen \emph{pivot} qubit on a narrow QPU magic register (bottom). After destructive $Z$ readout ($M_Z$), the outcome bit ($s_1, s_2, \dots$) updates the classical frame to determine the next adaptive gate layer while the retired pivot slot is immediately reset (\code{rst}) and reused for a fresh magic state $\ket{T}$; unmeasured slots remain coherent across steps, keeping simultaneous register occupancy at most $W_{\mathrm{peak}}$.}\label{fig:pbc-exec}
+\end{figure}
 
 \subsection{Why early readouts and reordering shrink quantum memory}
 
