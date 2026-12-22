@@ -1,4 +1,4 @@
-// Comprehensive v2.0 regression suite:
+// Comprehensive v1.0.0 regression suite:
 //   1. --hw-report / --target-arch preserve physical backend; --null-backend emits synthetic schema.
 //   2. Capped RUS ladder failure propagation across Task 1/2, JSON, C ABI, and CLI; exact exit guard;
 //      Task 2 systematic-error budget & cap=0 zero-residual check.
@@ -124,7 +124,7 @@ std::string call_t2(const std::string& qasm, const PbcTask2CapOptions& o) {
 
 int main() {
     namespace fs = std::filesystem;
-    const fs::path tmp = "build/test_regression_v2_tmp";
+    const fs::path tmp = "build/test_regression_tmp";
     fs::remove_all(tmp);
     fs::create_directories(tmp);
     const std::string dir = tmp.string() + "/";
@@ -601,6 +601,6 @@ int main() {
     }
 
     fs::remove_all(tmp);
-    std::cout << "ALL V2.0 REGRESSION TESTS PASSED\n";
+    std::cout << "ALL REGRESSION TESTS PASSED\n";
     return 0;
 }

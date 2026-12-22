@@ -19,7 +19,7 @@ This verifies:
 
 ## Release benchmark suite (`results/bench_*.json`)
 
-The primary v2.0 release datasets live under `results/` and are regenerated cleanly into `build/benchmarks/` (or `results/` with `--out-dir results`) by:
+The primary v1.0.0 release datasets live under `results/` and are regenerated cleanly into `build/benchmarks/` (or `results/` with `--out-dir results`) by:
 
 ```sh
 python3 benchmarks/run_release_benchmarks.py --section all
@@ -29,9 +29,9 @@ python3 benchmarks/run_release_benchmarks.py --section all
 - `results/bench_dp_fair.json`: Fair post-reduction exact DP vs. beam-only, greedy-only, qubit-reuse-only, and combined `--reorder` on identical event DAGs (plus the 200-graph `gen_rankwidth_graph` stress suite).
 - `results/bench_hardware_inspired.json`: Hardware-inspired Task 1 `xyz` vs. `joint` widths, Task 2 `--cap` estimates, exact laptop simulations, and `wide_profiler.py` Regime-B profiles.
 - `results/bench_sycamore_transition.json`: 10-seed Sycamore-inspired $N_D = 20 \dots 40$ transition with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.
-- `results/bench_v2_suite.json`: Multi-thread CPU scaling, $\ge 50$-shot pivot-policy Pareto tables, 4-architecture routing, `demo_adapter` 5-platform scorecards, TFIM-6 QWC batching, `--hw-virt`, and 50k-shot noisy Helios validation.
-- `results/bench_external_audit.json`: External-tool comparison audit (v2.0 Qiskit Aer + archived `Clifft 0.15.0` and PennyLane/Catalyst `ppm_compilation`).
+- `results/bench_release_suite.json`: Multi-thread CPU scaling, $\ge 50$-shot pivot-policy Pareto tables, 4-architecture routing, `demo_adapter` 5-platform scorecards, TFIM-6 QWC batching, `--hw-virt`, and 50k-shot noisy Helios validation.
+- `results/bench_external_audit.json`: Live external-tool comparison audit (`Qiskit Aer`, `Clifft`, and `PennyLane / Catalyst` `ppm_compilation`).
 
 ## Archived historical snapshots (`benchmarks/hero/results/`)
 
-Earlier snapshots (`bench_option1_aer.json`, `bench_option2_pennylane.json`, `bench_session_a.json`, `bench_session_a_extra.json`, `e2_hero_task2.json`, `e5_bench_clifft.json`, `e6_exact_dp.json`, `e6_hard_dp.json`, `e7_joint_completion.json`, `e8_noisy_helios.json`, `e8_high_signal.json`, `session3_h3_ensemble.json`, `session5_synthesis.json`, `session6_laptop_sim.json`, `v2_hero_task2_joint.json`, `v2_laptop_sim.json`) are kept as frozen historical provenance records. All published v2.0 tables and figures draw from the single-commit `results/bench_*.json` release datasets above.
+Earlier snapshots (`bench_option1_aer.json`, `bench_option2_pennylane.json`, `bench_session_a.json`, `bench_session_a_extra.json`, `e2_hero_task2.json`, `e5_bench_clifft.json`, `e6_exact_dp.json`, `e6_hard_dp.json`, `e7_joint_completion.json`, `e8_noisy_helios.json`, `e8_high_signal.json`, `session3_h3_ensemble.json`, `session5_synthesis.json`, `session6_laptop_sim.json`, `v2_hero_task2_joint.json`, `v2_laptop_sim.json`) are kept as frozen historical provenance records. All published v1.0.0 tables and figures draw from the single-commit `results/` release datasets above.

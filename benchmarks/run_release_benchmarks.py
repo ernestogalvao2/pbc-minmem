@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible release benchmark suite for PBC-MinMem v2.0.
+"""Reproducible release benchmark suite for PBC-MinMem v1.0.0.
 
 Generates clean, provenance-tagged JSON datasets under `--out-dir` (default:
 `build/benchmarks`, leaving tracked `results/` untouched unless `--out-dir results`
@@ -20,16 +20,15 @@ Sections:
   4. sycamore  -> bench_sycamore_transition.json
      10-seed Sycamore-inspired 53q OTOC transition (N_D = 20..40) with per-shot
      all-to-all and routed 2Q counts and single-clock hardware timing metrics.
-  5. v2_suite  -> bench_v2_suite.json
+  5. suite     -> bench_release_suite.json
      Multi-thread CPU scaling (5-repeat medians), >=50-shot pivot-policy Pareto
      tables with SEs, 4-architecture routing, demo_adapter 5-platform scorecards,
      15-term TFIM-6 QWC batch estimation, --hw-virt, and 50k-shot noisy Helios
      trajectories / blast-radius / REM normalized to exact 19q <Z_62>.
   6. external  -> bench_external_audit.json
-     External-tool comparison audit: fresh v2.0 Qiskit Aer rerun when qiskit_aer
-     is available (statevector, extended_stabilizer, exact MPS), plus audited
-     archived Clifft 0.15.0 and PennyLane/Catalyst manifests alongside v2.0
-     PBC-MinMem runs on the identical circuits.
+     Live external-tool comparisons against Qiskit Aer, Clifft, and
+     PennyLane/Catalyst (when installed) alongside PBC-MinMem v1.0.0 runs on the
+     identical circuits.
 
 Usage (from repository root after `make -j4 pbc libpbc bench-dp-fair demo-adapter`):
   python3 benchmarks/run_release_benchmarks.py --section all
@@ -143,7 +142,7 @@ def host_meta() -> Dict[str, Any]:
     git_dirty = bool(cmd_out(["git", "-C", str(REPO), "status", "--porcelain"]))
     power = (cmd_out(["pmset", "-g", "ps"]).splitlines()[0] if is_mac and cmd_out(["pmset", "-g", "ps"]) else "n/a")
     comp = (cmd_out([cxx, "--version"]).splitlines()[0] if cmd_out([cxx, "--version"]) else "unknown")
-    ver = cmd_out([str(PBC_BIN), "--version"]) or "2.0.0"
+    ver = cmd_out([str(PBC_BIN), "--version"]) or "1.0.0"
     return {
         "pbc_minmem_version": ver,
         "git_commit": git_commit,
@@ -989,11 +988,11 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Section 5: Reproducible v2.0 Suite (replaces untraceable v2-curation-bench.json)
+# Section 5: Reproducible Release Feature & Scaling Suite
 # ---------------------------------------------------------------------------
 
-def run_section_v2_suite(out_dir: Path, quick: bool = False) -> None:
-    print("\n=== Section 5: Reproducible v2.0 Feature & Scaling Suite ===", flush=True)
+def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 5: Reproducible Feature & Scaling Suite ===", flush=True)
     repeats = 1 if quick else 5
 
     # 5A: Multi-thread CPU scaling (median of 5 repeats)
@@ -1209,7 +1208,7 @@ def run_section_v2_suite(out_dir: Path, quick: bool = False) -> None:
                     }
                     print(f"  [5D demo_adapter] {cname} ({pol}): {len(plat_rows)} platform rows parsed", flush=True)
 
-    # 5E: Task 2 v2.0 features (shipped examples/tfim6.qasm QWC batch + --hw-virt)
+    # 5E: Task 2 extensions (shipped examples/tfim6.qasm QWC batch + --hw-virt)
     tfim6_qasm = (REPO / "examples/tfim6.qasm").read_text()
     tfim6_obs = (REPO / "examples/observables_tfim6.txt").read_text()
     qwc_res = run_pbc_json(
@@ -1321,9 +1320,9 @@ def run_section_v2_suite(out_dir: Path, quick: bool = False) -> None:
             flush=True,
         )
 
-    save_json(out_dir / "bench_v2_suite.json", {
+    save_json(out_dir / "bench_release_suite.json", {
         "meta": host_meta(),
-        "description": "Fully reproducible v2.0 CPU scaling, Pareto, routing, platform demo, QWC batch, hw-virt, and noisy Helios suite",
+        "description": "Fully reproducible v1.0.0 CPU scaling, Pareto, routing, platform demo, QWC batch, hw-virt, and noisy Helios suite",
         "cpu_scaling": cpu_scaling,
         "pareto": pareto,
         "routing": routing,
@@ -1341,22 +1340,192 @@ def run_section_v2_suite(out_dir: Path, quick: bool = False) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Section 6: External-Tool Comparisons (Fresh v2.0 Qiskit Aer + Fixed Audit)
+# Section 6: Live External-Tool Comparisons (Qiskit Aer, Clifft, PennyLane)
 # ---------------------------------------------------------------------------
 
-def detect_aer_python(explicit: Optional[str] = None) -> Optional[str]:
+def detect_python_with(module_expr: str, explicit: Optional[str] = None, env_var: Optional[str] = None) -> Optional[str]:
     cands = [explicit] if explicit else [
-        os.environ.get("PBC_AER_PYTHON"),
+        os.environ.get(env_var) if env_var else None,
         sys.executable,
+        str(REPO.parents[1] / ".venv_extbench" / "bin" / "python"),
         str(REPO.parents[1] / ".venv_pacts" / "bin" / "python"),
     ]
     for c in cands:
         if not c or not os.path.exists(c):
             continue
-        p = subprocess.run([c, "-c", "import qiskit, qiskit_aer"], capture_output=True)
+        p = subprocess.run([c, "-c", module_expr], capture_output=True)
         if p.returncode == 0:
             return c
     return None
+
+
+def detect_aer_python(explicit: Optional[str] = None) -> Optional[str]:
+    return detect_python_with("import qiskit, qiskit_aer", explicit=explicit, env_var="PBC_AER_PYTHON")
+
+
+def qasm2_to_stim(qasm: str) -> str:
+    """Convert Clifford+T OpenQASM 2.0 (with terminal measurements) to Stim format for Clifft."""
+    gate_map = {
+        "h": "H", "s": "S", "sdg": "S_DAG", "x": "X", "y": "Y", "z": "Z",
+        "t": "T", "tdg": "T_DAG", "cx": "CX", "cz": "CZ",
+    }
+    lines: List[str] = []
+    meas: List[str] = []
+    for raw in qasm.splitlines():
+        raw = raw.split("//")[0].strip()
+        if not raw:
+            continue
+        for stmt in raw.split(";"):
+            stmt = stmt.strip()
+            if not stmt or stmt.startswith(("OPENQASM", "include", "qreg", "creg", "barrier")):
+                continue
+            m = re.match(r"^measure\s+\w+\[(\d+)\]", stmt)
+            if m:
+                meas.append(m.group(1))
+                continue
+            m = re.match(r"^([a-zA-Z0-9_]+)\s+\w+\[(\d+)\](?:\s*,\s*\w+\[(\d+)\])?$", stmt)
+            if m:
+                g = m.group(1).lower()
+                if g not in gate_map:
+                    raise ValueError(f"Unsupported gate for Stim/Clifft: {stmt}")
+                if m.group(3) is not None:
+                    lines.append(f"{gate_map[g]} {m.group(2)} {m.group(3)}")
+                else:
+                    lines.append(f"{gate_map[g]} {m.group(2)}")
+                continue
+            raise ValueError(f"Unrecognized QASM statement for Stim/Clifft: {stmt}")
+    if meas:
+        lines.append("M " + " ".join(meas))
+    return "\n".join(lines) + "\n"
+
+
+def run_clifft_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
+    stim_txt = qasm2_to_stim(qasm)
+    code = (
+        "import clifft, json, sys, time\n"
+        "stim_txt = open(sys.argv[1]).read()\n"
+        "shots = int(sys.argv[2])\n"
+        "t0 = time.perf_counter()\n"
+        "prog = clifft.compile(stim_txt)\n"
+        "t1 = time.perf_counter()\n"
+        "res = clifft.sample(prog, shots=shots, seed=7, threads=1)\n"
+        "t2 = time.perf_counter()\n"
+        "print(json.dumps({\n"
+        "  'status': 'ok',\n"
+        "  'compile_ms': round((t1 - t0) * 1000.0, 2),\n"
+        "  'sample_ms': round((t2 - t1) * 1000.0, 2),\n"
+        "  'total_ms': round((t2 - t0) * 1000.0, 2),\n"
+        "  'active_width_max': int(prog.peak_active_width),\n"
+        "  'n_shots': shots,\n"
+        "}))\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="pbc-clifft-") as td:
+        sf = Path(td) / "circ.stim"
+        sf.write_text(stim_txt)
+        t0 = time.perf_counter()
+        try:
+            p = subprocess.run([ext_py, "-B", "-c", code, str(sf), str(shots)], capture_output=True, text=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "timeout_s": timeout_s, "wall_ms": round(timeout_s * 1000.0, 1)}
+        wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if p.returncode != 0:
+            err = (p.stderr or p.stdout).strip()[-300:]
+            st = "measured_oom" if ("bad_alloc" in err or "MemoryError" in err or "memory" in err.lower()) else "error"
+            return {"status": st, "error": err, "wall_ms": wall_ms}
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+        d["wall_ms"] = wall_ms
+        return d
+
+
+def run_pennylane_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 90.0) -> Dict[str, Any]:
+    code = (
+        "import json, re, sys, time\n"
+        "import pennylane as qml\n"
+        "import catalyst\n"
+        "qasm = open(sys.argv[1]).read()\n"
+        "shots = int(sys.argv[2])\n"
+        "n = int(re.search(r'qreg\\s+\\w+\\[(\\d+)\\]', qasm).group(1))\n"
+        "ops, meas = [], []\n"
+        "for raw in qasm.splitlines():\n"
+        "    raw = raw.split('//')[0].strip()\n"
+        "    if not raw: continue\n"
+        "    for stmt in raw.split(';'):\n"
+        "        stmt = stmt.strip()\n"
+        "        if not stmt or stmt.startswith(('OPENQASM','include','qreg','creg','barrier')): continue\n"
+        "        m = re.match(r'^measure\\s+\\w+\\[(\\d+)\\]', stmt)\n"
+        "        if m: meas.append(int(m.group(1))); continue\n"
+        "        m = re.match(r'^([a-zA-Z0-9_]+)\\s+\\w+\\[(\\d+)\\](?:\\s*,\\s*\\w+\\[(\\d+)\\])?$', stmt)\n"
+        "        if m: ops.append((m.group(1).lower(), int(m.group(2)), int(m.group(3)) if m.group(3) else None))\n"
+        "def body():\n"
+        "    for g, q0, q1 in ops:\n"
+        "        if g == 'h': qml.Hadamard(q0)\n"
+        "        elif g == 's': qml.S(q0)\n"
+        "        elif g == 'sdg': qml.adjoint(qml.S)(q0)\n"
+        "        elif g == 'x': qml.PauliX(q0)\n"
+        "        elif g == 'y': qml.PauliY(q0)\n"
+        "        elif g == 'z': qml.PauliZ(q0)\n"
+        "        elif g == 't': qml.T(q0)\n"
+        "        elif g == 'tdg': qml.adjoint(qml.T)(q0)\n"
+        "        elif g == 'cx': qml.CNOT([q0, q1])\n"
+        "        elif g == 'cz': qml.CZ([q0, q1])\n"
+        "    return [qml.sample(wires=q) for q in meas]\n"
+        "dev_name = 'lightning.qubit' if n <= 12 else 'null.qubit'\n"
+        "dev = qml.device(dev_name, wires=n)\n"
+        "@qml.qjit(target='mlir')\n"
+        "@catalyst.passes.ppm_compilation\n"
+        "@qml.qnode(dev, shots=shots)\n"
+        "def qnode_mlir():\n"
+        "    return body()\n"
+        "t0 = time.perf_counter()\n"
+        "_ = qnode_mlir.mlir\n"
+        "t1 = time.perf_counter()\n"
+        "_ = qnode_mlir.mlir_opt\n"
+        "t2 = time.perf_counter()\n"
+        "sp = qml.specs(qnode_mlir)()\n"
+        "t3 = time.perf_counter()\n"
+        "gt = dict(sp.resources.gate_types)\n"
+        "ppm = sum(v for k, v in gt.items() if 'PauliMeasure' in k)\n"
+        "ppr = sum(v for k, v in gt.items() if 'PauliRot' in k)\n"
+        "out = {\n"
+        "    'status': 'compile_only_no_warm_exec',\n"
+        "    'n_qubits': n,\n"
+        "    'n_input_gates': len(ops),\n"
+        "    'mlir_trace_ms': round((t1 - t0) * 1000.0, 2),\n"
+        "    'mlir_opt_ms': round((t2 - t1) * 1000.0, 2),\n"
+        "    'mlir_compile_ms': round((t2 - t0) * 1000.0, 2),\n"
+        "    'specs_ms': round((t3 - t2) * 1000.0, 2),\n"
+        "    'wire_allocs': int(sp.resources.num_allocs),\n"
+        "    'ppm_count': int(ppm),\n"
+        "    'ppr_count': int(ppr),\n"
+        "    'compiled_depth': int(sp.resources.depth),\n"
+        "}\n"
+        "if n <= 12:\n"
+        "    @qml.qjit\n"
+        "    @qml.qnode(qml.device('lightning.qubit', wires=n), shots=shots)\n"
+        "    def qnode_run():\n"
+        "        return body()\n"
+        "    tf0 = time.perf_counter(); _ = qnode_run(); tf1 = time.perf_counter()\n"
+        "    _ = qnode_run(); tf2 = time.perf_counter()\n"
+        "    out['lightning_first_ms'] = round((tf1 - tf0) * 1000.0, 2)\n"
+        "    out['lightning_warm_1k_ms'] = round((tf2 - tf1) * 1000.0, 2)\n"
+        "    out['status'] = 'ok_with_warm_exec'\n"
+        "print(json.dumps(out))\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="pbc-pl-") as td:
+        qf = Path(td) / "circ.qasm"
+        qf.write_text(qasm)
+        t0 = time.perf_counter()
+        try:
+            p = subprocess.run([ext_py, "-B", "-c", code, str(qf), str(shots)], capture_output=True, text=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "timeout_s": timeout_s, "wall_ms": round(timeout_s * 1000.0, 1)}
+        wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if p.returncode != 0:
+            err = (p.stderr or p.stdout).strip()[-300:]
+            return {"status": "error", "error": err, "wall_ms": wall_ms}
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+        d["proc_wall_ms"] = wall_ms
+        return d
 
 
 def run_aer_method(aer_py: str, qasm: str, method: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
@@ -1400,163 +1569,190 @@ def run_aer_method(aer_py: str, qasm: str, method: str, shots: int, timeout_s: f
         return d
 
 
-def run_section_external(out_dir: Path, aer_python: Optional[str] = None, quick: bool = False) -> None:
-    print("\n=== Section 6: External-Tool Comparison & Fixed Audit Manifest ===", flush=True)
+def run_section_external(
+    out_dir: Path,
+    aer_python: Optional[str] = None,
+    ext_python: Optional[str] = None,
+    quick: bool = False,
+) -> None:
+    print("\n=== Section 6: Live External-Tool Comparisons (Aer, Clifft, PennyLane) ===", flush=True)
     aer_py = detect_aer_python(aer_python)
     aer_ver = cmd_out([aer_py, "-c", "import qiskit, qiskit_aer; print(qiskit.__version__, qiskit_aer.__version__)"]) if aer_py else "not_installed"
+    clifft_py = detect_python_with("import clifft", explicit=ext_python, env_var="PBC_EXT_PYTHON")
+    clifft_ver = cmd_out([clifft_py, "-c", "import clifft; print(clifft.version())"]) if clifft_py else "not_installed"
+    pl_py = detect_python_with("import pennylane, catalyst", explicit=ext_python, env_var="PBC_EXT_PYTHON")
+    pl_ver = cmd_out([pl_py, "-c", "import pennylane, catalyst; print(pennylane.__version__, catalyst.__version__)"]) if pl_py else "not_installed"
 
-    # Fresh v2.0 Qiskit Aer + PBC-MinMem v2.0 comparison
-    aer_v2_rows = []
+    # Shared circuit corpus
+    q_toy2 = (REPO / "circuits/ToyExample2/Toy2-input.qasm").read_text()
+    q_chain4 = (REPO / "examples/paper/chain_layers.qasm").read_text()
+    q_toff0 = (REPO / "circuits/ToyExample3/Toffoli0.qasm").read_text()
+    q_grover = (REPO / "circuits/bench/grover/grover_3_7t.qasm").read_text()
+    q_rqc10 = gen_rqc_5x5(10, 5)
+    q_rqc16 = gen_rqc_5x5(16, 5)
+    q_heis12 = gen_heis1d(12, 1)
+    q_ising24 = gen_tfim1d(24, 2)
+    q_ising100 = (REPO / "examples/large/tfim1d_100_3.qasm").read_text()
+    q_eagle_z62 = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True)[0]
+    q_eagle_o10 = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O10", theta="pi4", lightcone_prune=True)[0]
+    q_eagle_o17 = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0]
+    q_eagle_full = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="full", theta="pi4", lightcone_prune=False)[0]
+    q_syc_k20_24 = generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0]
+    q_syc_k18_40 = generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0]
+    q_syc_k18_50 = generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=50, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0]
+    q_hiqp_native = generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="native", seed=2024)[0]
+    q_hiqp_tsynth = generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=1, ccz_mode="tsynth", seed=2024)[0]
+
+    def pbc_summary(qasm: str, cm: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
+        pbc_flags = ["--mbqc", "--reorder", "--complete-readouts", cm, "--shots", str(shots), "--threads", "1", "--seed", "7"]
+        d = run_pbc_json(qasm, "--task1", pbc_flags, timeout_s=timeout_s)
+        return {
+            "status": d["status"],
+            "complete_readouts": cm,
+            "w_peak": d.get("sv_max_live"),
+            "t_out": d.get("t_count"),
+            "num_measured": d.get("num_measured"),
+            "compile_ms": d.get("offline_compile_ms"),
+            "shots_ms": round(d["shots_wall_s"] * 1000.0, 3) if "shots_wall_s" in d else None,
+            "total_ms": round(d["total_wall_s"] * 1000.0, 3) if "total_wall_s" in d else None,
+            "subproc_wall_ms": d.get("subproc_wall_ms"),
+        }
+
+    # 1. Live Qiskit Aer comparison
+    aer_rows = []
     if aer_py:
-        print(f"  Running fresh v2.0 Qiskit Aer comparison ({aer_ver})...", flush=True)
+        print(f"  Running live Qiskit Aer comparison ({aer_ver})...", flush=True)
         aer_circuits = [
-            ("Toy2 (2q, 2T)", (REPO / "circuits/ToyExample2/Toy2-input.qasm").read_text(), "off"),
-            ("Chain4 (4q, 7T)", (REPO / "examples/paper/chain_layers.qasm").read_text(), "off"),
-            ("Toffoli0 (3q, 7T)", (REPO / "circuits/ToyExample3/Toffoli0.qasm").read_text(), "off"),
-            ("Grover (3q, 7T)", (REPO / "circuits/bench/grover/grover_3_7t.qasm").read_text(), "off"),
-            ("RQC 5x5 (25q, 10T)", gen_rqc_5x5(10, 5), "off"),
-            ("RQC 5x5 (25q, 16T)", gen_rqc_5x5(16, 5), "off"),
-            ("Heis-1D (12q, 33T)", gen_heis1d(12, 1), "off"),
-            ("Ising-1D (24q, 94T)", gen_tfim1d(24, 2), "off"),
-            ("Ising-1D (100q, 597T)", (REPO / "examples/large/tfim1d_100_3.qasm").read_text(), "off"),
-            ("IBM Eagle Z62 d=5 (19q LC, 44T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "joint"),
-            ("IBM Eagle O10 d=5 (30q LC, 105T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O10", theta="pi4", lightcone_prune=True)[0], "joint"),
-            ("IBM Eagle O17 d=5 (59q LC, 200T)", generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0], "joint"),
-            ("Sycamore 53q OTOC (K20, nd24)", generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0], "joint"),
-            ("Sycamore 53q OTOC (K18, nd40)", generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=40, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0], "joint"),
+            ("Toy2 (2q, 2T)", q_toy2, "off"),
+            ("Chain4 (4q, 7T)", q_chain4, "off"),
+            ("Toffoli0 (3q, 7T)", q_toff0, "off"),
+            ("Grover (3q, 7T)", q_grover, "off"),
+            ("RQC 5x5 (25q, 10T)", q_rqc10, "off"),
+            ("RQC 5x5 (25q, 16T)", q_rqc16, "off"),
+            ("Heis-1D (12q, 33T)", q_heis12, "off"),
+            ("Ising-1D (24q, 94T)", q_ising24, "off"),
+            ("Ising-1D (100q, 597T)", q_ising100, "off"),
+            ("IBM Eagle Z62 d=5 (19q LC, 44T)", q_eagle_z62, "joint"),
+            ("IBM Eagle O10 d=5 (30q LC, 105T)", q_eagle_o10, "joint"),
+            ("IBM Eagle O17 d=5 (59q LC, 200T)", q_eagle_o17, "joint"),
+            ("Sycamore 53q OTOC (K20, nd24)", q_syc_k20_24, "joint"),
+            ("Sycamore 53q OTOC (K18, nd40)", q_syc_k18_40, "joint"),
         ]
         if quick:
             aer_circuits = aer_circuits[:4]
         shots = 100 if quick else 1000
         for label, qasm, cm in aer_circuits:
-            pbc_flags = ["--mbqc", "--reorder", "--complete-readouts", cm, "--shots", str(shots), "--threads", "1", "--seed", "7"]
-            pbc_d = run_pbc_json(qasm, "--task1", pbc_flags, timeout_s=60.0)
+            pbc_s = pbc_summary(qasm, cm, shots, timeout_s=60.0)
             sv_d = run_aer_method(aer_py, qasm, "statevector", shots, timeout_s=60.0)
             es_d = run_aer_method(aer_py, qasm, "extended_stabilizer", shots, timeout_s=60.0)
             mps_d = run_aer_method(aer_py, qasm, "matrix_product_state", shots, timeout_s=60.0)
-            aer_v2_rows.append({
+            aer_rows.append({
                 "circuit": label,
                 "input_sha256": sha16(qasm),
                 "n_qubits_original": count_qasm_original_qubits(qasm),
                 "shots": shots,
-                "pbc_minmem_v2": {
-                    "status": pbc_d["status"],
-                    "complete_readouts": cm,
-                    "w_peak": pbc_d.get("sv_max_live"),
-                    "t_out": pbc_d.get("t_count"),
-                    "compile_ms": pbc_d.get("offline_compile_ms"),
-                    "shots_ms": round(pbc_d["shots_wall_s"] * 1000.0, 3) if "shots_wall_s" in pbc_d else None,
-                    "total_ms": round(pbc_d["total_wall_s"] * 1000.0, 3) if "total_wall_s" in pbc_d else None,
-                    "subproc_wall_ms": pbc_d.get("subproc_wall_ms"),
-                },
+                "pbc_minmem": pbc_s,
                 "aer_statevector": sv_d,
                 "aer_extended_stabilizer": es_d,
                 "aer_mps": mps_d,
             })
             print(
-                f"  [6-Aer] {label:34s} | PBC={pbc_d.get('total_wall_s', 0)*1000:6.1f}ms (W={pbc_d.get('sv_max_live')}) | "
+                f"  [6-Aer] {label:34s} | PBC={pbc_s.get('total_ms') or 0:6.1f}ms (W={pbc_s.get('w_peak')}) | "
                 f"SV={sv_d.get('run_ms', sv_d['status'])} | ES={es_d.get('run_ms', es_d['status'])} | MPS={mps_d.get('run_ms', mps_d['status'])}",
                 flush=True,
             )
 
-    # Fixed audit of archived external JSONs (Aer, Clifft, PennyLane/Catalyst)
-    audit: Dict[str, Any] = {
+    # 2. Live Clifft comparison
+    clifft_rows = []
+    if clifft_py:
+        print(f"  Running live Clifft comparison ({clifft_ver})...", flush=True)
+        clifft_circuits = [
+            ("Chain4 (4q, 7T)", q_chain4, q_chain4, "off", 1000),
+            ("Heis-1D (12q, 33T)", q_heis12, q_heis12, "off", 1000),
+            ("Eagle Z62 d=5 (19q LC, 44T)", q_eagle_z62, q_eagle_z62, "joint", 1000),
+            ("Ising-1D (24q, 94T)", q_ising24, q_ising24, "off", 1000),
+            ("RQC 5x5 (25q, 10T)", q_rqc10, q_rqc10, "off", 1000),
+            ("RQC 5x5 (25q, 16T)", q_rqc16, q_rqc16, "off", 1000),
+            ("Eagle O10 d=5 (30q LC, 105T)", q_eagle_o10, q_eagle_o10, "joint", 1000),
+            ("Harvard hIQP 48q (in-block CX)", q_hiqp_native, q_hiqp_tsynth, "joint", 1000),
+            ("Sycamore K20/nd24 (53q, 96T)", q_syc_k20_24, q_syc_k20_24, "joint", 1000),
+            ("Sycamore K18/nd40 (53q, 160T)", q_syc_k18_40, q_syc_k18_40, "joint", 1000),
+            ("Sycamore K18/nd50 (53q, 200T)", q_syc_k18_50, q_syc_k18_50, "joint", 1000),
+            ("Eagle O17 d=5 (59q LC, 200T)", q_eagle_o17, q_eagle_o17, "joint", 1000),
+            ("Ising-1D (100q, 597T)", q_ising100, q_ising100, "off", 1000),
+            ("Eagle full d=5 (127q, 635T, 1sh)", q_eagle_full, q_eagle_full, "joint", 1),
+        ]
+        if quick:
+            clifft_circuits = clifft_circuits[:3]
+        for label, q_pbc, q_cf, cm, shots in clifft_circuits:
+            s_use = min(shots, 100) if quick else shots
+            pbc_s = pbc_summary(q_pbc, cm, s_use, timeout_s=60.0)
+            cf_d = run_clifft_method(clifft_py, q_cf, s_use, timeout_s=60.0)
+            clifft_rows.append({
+                "circuit": label,
+                "shots": s_use,
+                "pbc_minmem": pbc_s,
+                "clifft": cf_d,
+            })
+            print(
+                f"  [6-Clifft] {label:34s} | PBC={pbc_s.get('total_ms') or 0:7.1f}ms (W={pbc_s.get('w_peak')}) | "
+                f"Clifft={cf_d.get('total_ms', cf_d['status'])} (r={cf_d.get('active_width_max')}, wall={cf_d.get('wall_ms')})",
+                flush=True,
+            )
+
+    # 3. Live PennyLane / Catalyst comparison
+    pl_rows = []
+    if pl_py:
+        print(f"  Running live PennyLane/Catalyst comparison ({pl_ver})...", flush=True)
+        pl_circuits = [
+            ("Toy2 (2q, 2T)", q_toy2, "off"),
+            ("Chain4 (4q, 7T)", q_chain4, "off"),
+            ("Toffoli0 (3q, 7T)", q_toff0, "off"),
+            ("Grover (3q, 7T)", q_grover, "off"),
+            ("Heis-1D (12q, 33T)", q_heis12, "off"),
+            ("Ising-1D (24q, 94T)", q_ising24, "off"),
+            ("RQC 5x5 (25q, 16T)", q_rqc16, "off"),
+            ("Ising-1D (100q, 597T)", q_ising100, "off"),
+            ("IBM Eagle O17 d=5 (59q LC, 200T)", q_eagle_o17, "joint"),
+            ("Sycamore 53q OTOC (K20, nd24)", q_syc_k20_24, "joint"),
+        ]
+        if quick:
+            pl_circuits = pl_circuits[:3]
+        shots = 100 if quick else 1000
+        for label, qasm, cm in pl_circuits:
+            pbc_s = pbc_summary(qasm, cm, shots, timeout_s=60.0)
+            pl_d = run_pennylane_method(pl_py, qasm, shots, timeout_s=90.0)
+            pl_rows.append({
+                "circuit": label,
+                "n_qubits": count_qasm_original_qubits(qasm),
+                "shots": shots,
+                "pbc_minmem": pbc_s,
+                "pennylane_catalyst": pl_d,
+            })
+            print(
+                f"  [6-PL] {label:34s} | PBC={pbc_s.get('total_ms') or 0:6.1f}ms (W={pbc_s.get('w_peak')}, M={pbc_s.get('num_measured')}) | "
+                f"PL={pl_d.get('status')} mlir={pl_d.get('mlir_compile_ms')}ms warm={pl_d.get('lightning_warm_1k_ms')}ms ppm={pl_d.get('ppm_count')}",
+                flush=True,
+            )
+
+    save_json(out_dir / "bench_external_audit.json", {
         "meta": host_meta(),
-        "aer_v2_versions": aer_ver,
-        "aer_v2_live": aer_v2_rows,
-        "archived_audits": {"qiskit_aer": [], "clifft": [], "pennylane_catalyst": []},
-    }
-
-    # 1. Archived Qiskit Aer (reads BOTH table5 and extended, checks oom_2n!)
-    aer_p = HERO_DIR / "results" / "bench_option1_aer.json"
-    if aer_p.exists():
-        raw = json.loads(aer_p.read_text())
-        for sec in ("table5", "extended"):
-            for r in raw.get(sec, []):
-                rec: Dict[str, Any] = {"section": sec, "circuit": r.get("circuit"), "n_qubits": r.get("n_qubits")}
-                for k in ("aer_statevector", "aer_extended_stabilizer"):
-                    v = r.get(k, {})
-                    if v.get("ok"):
-                        st = "ok"
-                    elif v.get("timeout"):
-                        st = "timeout"
-                    elif v.get("oom_2n") or v.get("oom_2t"):
-                        st = "predicted_infeasible"
-                    elif "Insufficient memory" in str(v.get("error", "")):
-                        st = "measured_oom"
-                    elif v.get("error"):
-                        st = "error"
-                    else:
-                        st = "not_run"
-                    rec[k] = {"status": st, "run_ms": v.get("run_ms"), "total_ms": v.get("total_ms")}
-                audit["archived_audits"]["qiskit_aer"].append(rec)
-
-    # 2. Archived Clifft 0.15.0
-    clifft_p = HERO_DIR / "results" / "e5_bench_clifft.json"
-    if clifft_p.exists():
-        raw = json.loads(clifft_p.read_text())
-        for r in raw.get("rows", []):
-            cf = r.get("clifft", {})
-            if cf.get("ok"):
-                st = "ok"
-            elif cf.get("timeout"):
-                st = "timeout"
-            elif "bad_alloc" in str(cf.get("error", "")) or "memory" in str(cf.get("error", "")).lower():
-                st = "measured_oom"
-            else:
-                st = "error"
-            audit["archived_audits"]["clifft"].append({
-                "circuit": r.get("circuit"),
-                "status": st,
-                "active_width_max": cf.get("active_width_max") if cf.get("ok") else None,
-                "total_ms": cf.get("total_ms") if cf.get("ok") else None,
-                "error_excerpt": str(cf.get("error", ""))[:160] if st in ("measured_oom", "error") else None,
-            })
-
-    # 3. Archived PennyLane / Catalyst (fixes key bug: reads lightning_warm_1k_ms!)
-    pl_p = HERO_DIR / "results" / "bench_option2_pennylane.json"
-    if pl_p.exists():
-        raw = json.loads(pl_p.read_text())
-        for r in raw.get("rows", []):
-            pc = r.get("pennylane_catalyst", {})
-            warm_ms = pc.get("lightning_warm_1k_ms")
-            first_ms = pc.get("lightning_first_ms")
-            if pc.get("timeout"):
-                st = "timeout"
-            elif pc.get("ok") and warm_ms is not None:
-                st = "ok_with_warm_exec"
-            elif pc.get("ok"):
-                st = "compile_only_no_warm_exec"
-            else:
-                st = "error"
-            audit["archived_audits"]["pennylane_catalyst"].append({
-                "circuit": r.get("circuit"),
-                "n_qubits": r.get("n_qubits"),
-                "status": st,
-                "mlir_compile_ms": pc.get("mlir_compile_ms"),
-                "lightning_first_ms": first_ms,
-                "lightning_warm_1k_ms": warm_ms,
-                "ppm_count": pc.get("ppm_count"),
-                "ppr_count": pc.get("ppr_count"),
-                "wire_allocs": pc.get("wire_allocs"),
-                "pbc_v1_wall_ms": r.get("pbc_minmem", {}).get("wall_ms"),
-            })
-
-    print(
-        f"  Archived audits: Aer={len(audit['archived_audits']['qiskit_aer'])}, "
-        f"Clifft={len(audit['archived_audits']['clifft'])}, "
-        f"PennyLane={len(audit['archived_audits']['pennylane_catalyst'])} "
-        f"(warm_exec={sum(1 for x in audit['archived_audits']['pennylane_catalyst'] if x['status'] == 'ok_with_warm_exec')})",
-        flush=True,
-    )
-    save_json(out_dir / "bench_external_audit.json", audit)
+        "versions": {
+            "qiskit_aer": aer_ver,
+            "clifft": clifft_ver,
+            "pennylane_catalyst": pl_ver,
+        },
+        "aer_live": aer_rows,
+        "clifft_live": clifft_rows,
+        "pennylane_live": pl_rows,
+    })
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--section",
-        choices=["latency", "dp", "hero", "sycamore", "v2_suite", "external", "all"],
+        choices=["latency", "dp", "hero", "sycamore", "suite", "external", "all"],
         default="all",
     )
     ap.add_argument(
@@ -1566,6 +1762,7 @@ def main() -> None:
         help="Destination directory for JSON files (default: build/benchmarks; pass results only to refresh release archive).",
     )
     ap.add_argument("--aer-python", default=None, help="Optional Python interpreter with qiskit_aer installed.")
+    ap.add_argument("--ext-python", default=None, help="Optional Python interpreter with clifft and pennylane/catalyst installed.")
     ap.add_argument("--quick", action="store_true", help="Fast smoke subset for testing.")
     args = ap.parse_args()
 
@@ -1587,10 +1784,10 @@ def main() -> None:
         run_section_hero(out_dir, quick=args.quick)
     if sec in ("sycamore", "all"):
         run_section_sycamore(out_dir, quick=args.quick)
-    if sec in ("v2_suite", "all"):
-        run_section_v2_suite(out_dir, quick=args.quick)
+    if sec in ("suite", "all"):
+        run_section_release_suite(out_dir, quick=args.quick)
     if sec in ("external", "all"):
-        run_section_external(out_dir, aer_python=args.aer_python, quick=args.quick)
+        run_section_external(out_dir, aer_python=args.aer_python, ext_python=args.ext_python, quick=args.quick)
     print("\nALL REQUESTED BENCHMARK SECTIONS COMPLETE.", flush=True)
 
 

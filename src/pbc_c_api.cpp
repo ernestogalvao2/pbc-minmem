@@ -126,7 +126,7 @@ unsigned resolve_effective_seed(unsigned seed) {
 extern "C" {
 
 const char* pbc_version(void) {
-    return "2.0.0";
+    return "1.0.0";
 }
 
 PbcTask1Options pbc_default_task1_options(void) {

@@ -3,7 +3,7 @@
 Generated verbatim from the current build with `./build/pbc --help`. The [usage guide](usage.md) explains which combinations to use, `--observables` syntax, Python API defaults, estimator assumptions, and limitations.
 
 ```text
-PBC-MinMem 2.0.0 — Pauli-Based Computation compiler and simulator
+PBC-MinMem 1.0.0 — Pauli-Based Computation compiler and simulator
   (builds on CompHybPBC: Peres & Galvao, Quantum 7, 1126 (2023))
 
 Usage:
@@ -144,8 +144,7 @@ Examples:
   ./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling
 ```
 
-## Notes on v2.0.0 CLI semantics and provenance fields
+## Notes on CLI semantics and provenance fields
 
-- **Removed legacy flags:** `--lc`, `--h-gadget`, and `--precompile` were removed from the public CLI in Version `2.0.0` (passing them exits with status `1` and an explanatory message).
 - **`--allow-rus-failure`:** allows physical CLI runs to exit `0` instead of `2` when bounded repeat-until-success (RUS) ladders incur observed failures (Task 1) or when the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$ (Task 2, where $L_{\max}$ counts only unvirtualized `rz` ladders per branch).
 - **Provenance JSON fields:** every JSON summary (including `--vq` and `--observables`) emits `"version"`, `"synthetic"` (`true`/`false`), `"result_kind"` (`"physical"`, `"synthetic_profile"`, or `"synthetic_dummy"`), and the effective non-zero `"seed"`. Passing `--json -` writes pure JSON to `stdout` and redirects human logs to `stderr`. Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.

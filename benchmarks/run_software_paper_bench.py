@@ -89,7 +89,7 @@ def machine_meta():
 
     def detect_version():
         v = cmd_out([BIN_MINMEM, "--version"])
-        return v or "2.0.0"
+        return v or "1.0.0"
 
     def detect_bin_sha():
         try:

@@ -88,7 +88,7 @@ TEST_REV_BIN   := $(BUILDDIR)/test_review_fixes
 MAIN_SRC       := $(SRCDIR)/main.cpp
 MAIN_BIN       := $(BUILDDIR)/pbc
 
-.PHONY: all pbc test test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression_v2 bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
+.PHONY: all pbc test test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
 
 all: pbc test
 
@@ -182,7 +182,7 @@ test_statevector: $(TEST_SV_BIN)
 test_hybrid: $(TEST_HYB_BIN)
 	./$(TEST_HYB_BIN)
 
-test: test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression_v2 test_mps_backend
+test: test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression test_mps_backend
 
 $(TEST_TOPT_BIN): $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o -o $@
@@ -618,11 +618,11 @@ test_session5: $(BUILDDIR)/test_session5
 $(BUILDDIR)/test_session5: $(TESTDIR)/test_session5.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session5.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
-test_regression_v2: $(BUILDDIR)/test_regression_v2 $(MAIN_BIN) $(BUILDDIR)/bench_dp_fair $(LIBPBC_BIN)
-	./$(BUILDDIR)/test_regression_v2
+test_regression: $(BUILDDIR)/test_regression $(MAIN_BIN) $(BUILDDIR)/bench_dp_fair $(LIBPBC_BIN)
+	./$(BUILDDIR)/test_regression
 
-$(BUILDDIR)/test_regression_v2: $(TESTDIR)/test_regression_v2.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_regression_v2.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+$(BUILDDIR)/test_regression: $(TESTDIR)/test_regression.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_regression.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
 # End-to-end checks for the shared examples in the manuscripts.
 MPICXX ?= mpicxx

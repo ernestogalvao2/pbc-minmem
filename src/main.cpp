@@ -38,7 +38,7 @@
 #include <unistd.h>
 #include <vector>
 
-#define PBC_MINMEM_VERSION "2.0.0"
+#define PBC_MINMEM_VERSION "1.0.0"
 
 namespace {
 struct ScopedScratchDir {
@@ -400,7 +400,7 @@ int main(int argc, char* argv[]) {
             if (match(argv[i], "--precompile") || match(argv[i], "--h-gadget") || match(argv[i], "--lc")) {
                 throw std::invalid_argument(
                     std::string(argv[i]) +
-                    " has been removed from the public CLI because its legacy sampling path is unsound "
+                    " is not supported on the public CLI "
                     "(use --mbqc or the default pipeline)");
             } else if (match(argv[i], "--reference-backend")) {
                 reference = true;

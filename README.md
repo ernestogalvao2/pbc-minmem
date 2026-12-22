@@ -4,16 +4,16 @@ By **Ernesto F. Galvão**
 
 **Adaptive Pauli-based computation, hybrid estimation, and controller-latency profiling**
 
-Repository: <https://github.com/ernestogalvao2/pbc-minmem> (Version `2.0.0`)
+Repository: <https://github.com/ernestogalvao2/pbc-minmem> (Version `1.0.0`)
 
 PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classically controlled Pauli measurements. Use it for **Task 1** (exact sampling from the circuit's output distribution with qubit reuse), **Task 2** (hybrid estimation of an output probability or QWC-grouped multi-observable Hamiltonian under a live magic-qubit cap), or **controller latency, topology routing, qubit-lifetime, and MCMR blast-radius profiling** for HPC–QPU integration. The compiler, SIMD deferred-top compressed CPU simulator, C/Python API (`libpbc`), reference adapter, declarative hardware profiles, and profiling tools have zero external dependencies beyond a GCC/Clang C++17 compiler and Make.
 
 ## Self-contained documentation bundle
 
-- **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 2.0.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage (with `--allow-rus-failure` and synthetic-vs-physical provenance), post-reduction block-aware exact DP vs. `--reorder` benchmark (`32/32` standard curated + `197/200` $G(n,\tfrac{1}{2})$ random graph-state stress instances via `make bench-dp-fair`), v2 SIMD/deferred-top CPU speedups (5-repeat medians), lifetime–CNOT Pareto pivoting and explicit feedback depth, metric-closure Steiner-tree (KMB 2-approx) routing accounting across four preset architectures, hardware-inspired circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy trajectory & blast-radius findings, HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins, and an external-tool comparison appendix (live v2.0.0 Qiskit Aer~0.18.4 plus audited v1.0 baselines for `CompHybPBC`, `PACTS`, `Clifft 0.15.0`, and PennyLane/Catalyst). Editable source: [docs/report/main.tex](docs/report/main.tex).
+- **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 1.0.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage (with `--allow-rus-failure` and synthetic-vs-physical provenance), post-reduction block-aware exact DP vs. `--reorder` benchmark (`32/32` standard curated + `197/200` $G(n,\tfrac{1}{2})$ random graph-state stress instances via `make bench-dp-fair`), SIMD/deferred-top multi-thread CPU scaling (5-repeat medians), lifetime–CNOT Pareto pivoting and explicit feedback depth, metric-closure Steiner-tree (KMB 2-approx) routing accounting across four preset architectures, hardware-inspired circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy trajectory & blast-radius findings, HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins, and a live external-tool comparison appendix (`CompHybPBC`, `PACTS`, Qiskit Aer, `Clifft`, and PennyLane/Catalyst). Editable source: [docs/report/main.tex](docs/report/main.tex).
 - **Companion theory paper** (*Reducing quantum memory in Pauli-based computation*, forthcoming on arXiv) — Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound ($t>0$; single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion, symmetric native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and hardware-inspired circuit benchmarks.
 
-The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126). Version 2.0.0 adds:
+The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126), adding:
 
 - Free-group reductions, early output-parity readouts, block-aware heuristic gate reordering (with `--target-width` / `--opt` slack control and $L_*$-scored partial-readout search for $K\le 160, n\le 128$), and native `--complete-readouts joint` optimal completion (default in Task 2 `--cap`).
 - Native CS and CCZ resources (with the companion paper's symmetric diagonal-Clifford channel decompositions), continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / GCC-Clang scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic chunked shot scheduling.
@@ -77,7 +77,7 @@ make paper-check              # 9 sampling schedules and 4 capped estimates (Pyt
 
 | Goal | Material |
 | --- | --- |
-| PBC primer, v2 benchmarks, routing & latency guide | [Software paper](docs/PBC-MinMem.pdf) and [LaTeX](docs/report/main.tex) |
+| PBC primer, benchmarks, routing & latency guide | [Software paper](docs/PBC-MinMem.pdf) and [LaTeX](docs/report/main.tex) |
 | Theoretical bounds & proofs | Companion theory paper (forthcoming on arXiv) |
 | Run circuits, `--complete-readouts joint`, `--pivot-policy`, `--observables`, `--json` | [User guide](docs/usage.md) and [option reference](docs/cli.md) |
 | Implement a QPU adapter, routing profile, or noisy diagnostic | [Device contract](docs/backend.md), [C++ interface](src/live_backend.h), [`profiles/`](profiles/), and [adapter demo](examples/custom_backend_demo.cpp) |

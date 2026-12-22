@@ -47,10 +47,10 @@ done
 [ "$(body --two-sided --reorder)" = "$(body --reorder)" ]; check "--two-sided --reorder: whole output = --reorder" $? "outputs differ"
 [ "$(body --reorder)" != "$(body --two-sided)" ]; check "(the two flags do differ on this circuit)" $? "same output: the test circuit is too easy"
 
-echo "Removed legacy flags (--precompile, --h-gadget, --lc) are rejected"
+echo "Unsupported flags (--precompile, --h-gadget, --lc) are rejected"
 for fl in "--precompile o1" "--h-gadget" "--lc"; do
   out=$("$BIN" --task1 "$W/" aux --shots 20 --seed 5 $fl 2>&1); rc=$?
-  { [ $rc -eq 1 ] && echo "$out" | grep -q "removed from the public CLI" && ! echo "$out" | grep -q "Histogram"; }
+  { [ $rc -eq 1 ] && echo "$out" | grep -q "is not supported on the public CLI" && ! echo "$out" | grep -q "Histogram"; }
   check "$fl refused cleanly (rc=1)" $? "rc=$rc: $out"
 done
 for mode in "" "--mbqc" "--o1"; do
@@ -91,7 +91,7 @@ usage=$("$BIN" --help 2>&1)
 err=$("$BIN" --task1 "$W/" aux --shots 20 --seed 1 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING"
 check "task1 without removed flags: no warning" $? "warned"
 err=$("$BIN" --task2 "$W/" ro2 --vq 1 --precision 0.2 --seed 7 --h-gadget 2>&1 >/dev/null); rc=$?
-{ [ $rc -eq 1 ] && echo "$err" | grep -q "removed from the public CLI"; }
+{ [ $rc -eq 1 ] && echo "$err" | grep -q "is not supported on the public CLI"; }
 check "--task2 --h-gadget refused cleanly" $? "rc=$rc: $err"
 err=$("$BIN" --task2 "$W/" ro2 --vq 1 --precision 0.2 --seed 7 2>&1 >/dev/null); ! echo "$err" | grep -q "WARNING"
 check "--task2 without --h-gadget: no warning" $? "warned"
