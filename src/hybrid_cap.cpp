@@ -3753,6 +3753,31 @@ void maybe_apply_joint_completion(int n,
     }
 }
 
+struct RusBudget {
+    int max_ladders = 0;
+    double sys_error_bound = 0.0;
+    double stat_precision = 0.0;
+    bool guarantee_valid = true;
+};
+
+static RusBudget compute_rus_budget(int max_ladders, int rus_cap,
+                                    double lambda_abs, double requested_precision) {
+    RusBudget b;
+    b.max_ladders = std::max(0, max_ladders);
+    b.stat_precision = requested_precision;
+    if (b.max_ladders <= 0) return b;
+    const double p_fail = rus_per_shot_failure_bound(b.max_ladders, rus_cap);
+    b.sys_error_bound = std::min(1.0, std::max(0.0, lambda_abs) * p_fail);
+    if (b.sys_error_bound >= requested_precision) {
+        b.guarantee_valid = false;
+        b.stat_precision = requested_precision;
+    } else if (b.sys_error_bound > 0.0) {
+        b.stat_precision = requested_precision - b.sys_error_bound;
+        b.guarantee_valid = true;
+    }
+    return b;
+}
+
 }  // namespace
 
 CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, const CapOptions& opt) {
@@ -3935,7 +3960,25 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                            : hoeffding_samples(l1sq_r, opt.precision, opt.confidence));
             }
 
-            const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
+            int64_t plan_N = use_adapt ? adapt_N : static_N;
+            const double plan_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq_r(sel.V));
+            const RusBudget rb = compute_rus_budget(res.n_rot_red, opt.rus_cap, plan_lambda_abs, opt.precision);
+            res.rus_cap_used = opt.rus_cap;
+            res.rus_max_ladders = rb.max_ladders;
+            res.rus_sys_error_bound = rb.sys_error_bound;
+            res.rus_stat_precision = rb.stat_precision;
+            res.rus_guarantee_valid = rb.guarantee_valid;
+            if (rb.guarantee_valid && rb.sys_error_bound > 0.0) {
+                plan_N = use_adapt
+                    ? (opt.opt_sampling
+                           ? binomial_zs_samples(chosen_tree.l1_total, rb.stat_precision, opt.confidence)
+                           : adaptive_samples(chosen_tree.ew2, chosen_tree.w_max,
+                                              rb.stat_precision, opt.confidence, opt.use_bennett))
+                    : (opt.opt_sampling
+                           ? binomial_zs_samples(plan_lambda_abs, rb.stat_precision, opt.confidence)
+                           : hoeffding_samples(plan_lambda_abs * plan_lambda_abs, rb.stat_precision, opt.confidence));
+            }
+            const int N = static_cast<int>(plan_N);
             res.nr_samples = N;
             res.used_adaptive = use_adapt;
 
@@ -4190,6 +4233,7 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
 
             res.xi.assign(N, 0.0);
             std::vector<int> shot_live(N, 0);
+            std::vector<int> shot_rus_fail(N, 0);
             const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
             std::vector<PbcStateMbqc> shot_ws;
             shot_ws.reserve(n_shot_thr);
@@ -4228,11 +4272,16 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                 const int bit = r.outcome.at(0) == '1';
                 res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
                 shot_live[s] = r.live_peak;
+                shot_rus_fail[s] = r.rus_failures;
             });
             res.n_over_cap = (N == 0) ? probe_over : 0;
             for (int lv : shot_live) {
                 res.live_max = std::max(res.live_max, lv);
                 if (lv > opt.cap) ++res.n_over_cap;
+            }
+            for (int rf : shot_rus_fail) {
+                res.rus_failures += rf;
+                if (rf > 0) ++res.rus_failed_shots;
             }
             double p = 0.0;
             for (double x : res.xi) p += (1.0 - x) / (2.0 * N);
@@ -4495,7 +4544,25 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
                    : hoeffding_samples(l1sq_s, opt.precision, opt.confidence));
     }
 
-    const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
+    int64_t plan_N = use_adapt ? adapt_N : static_N;
+    const double plan_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq(sel.V));
+    const RusBudget rb = compute_rus_budget(res.n_rot_red, opt.rus_cap, plan_lambda_abs, opt.precision);
+    res.rus_cap_used = opt.rus_cap;
+    res.rus_max_ladders = rb.max_ladders;
+    res.rus_sys_error_bound = rb.sys_error_bound;
+    res.rus_stat_precision = rb.stat_precision;
+    res.rus_guarantee_valid = rb.guarantee_valid;
+    if (rb.guarantee_valid && rb.sys_error_bound > 0.0) {
+        plan_N = use_adapt
+            ? (opt.opt_sampling
+                   ? binomial_zs_samples(chosen_tree.l1_total, rb.stat_precision, opt.confidence)
+                   : adaptive_samples(chosen_tree.ew2, chosen_tree.w_max,
+                                      rb.stat_precision, opt.confidence, opt.use_bennett))
+            : (opt.opt_sampling
+                   ? binomial_zs_samples(plan_lambda_abs, rb.stat_precision, opt.confidence)
+                   : hoeffding_samples(plan_lambda_abs * plan_lambda_abs, rb.stat_precision, opt.confidence));
+    }
+    const int N = static_cast<int>(plan_N);
     res.nr_samples = N;
     res.used_adaptive = use_adapt;
 
@@ -4812,6 +4879,7 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     // one shot per sample
     res.xi.assign(N, 0.0);
     std::vector<int> shot_live(N, 0);
+    std::vector<int> shot_rus_fail(N, 0);
     const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
     std::vector<PbcStateMbqc> shot_ws;
     shot_ws.reserve(n_shot_thr);
@@ -4851,11 +4919,16 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
         const int bit = r.outcome.at(0) == '1';
         res.xi[s] = signs[s] * weights[s] * (bit ? -1.0 : 1.0);
         shot_live[s] = r.live_peak;
+        shot_rus_fail[s] = r.rus_failures;
     });
     res.n_over_cap = (N == 0) ? probe_over : 0;
     for (int lv : shot_live) {
         res.live_max = std::max(res.live_max, lv);
         if (lv > opt.cap) ++res.n_over_cap;
+    }
+    for (int rf : shot_rus_fail) {
+        res.rus_failures += rf;
+        if (rf > 0) ++res.rus_failed_shots;
     }
     double p = 0;
     for (double x : res.xi) p += (1.0 - x) / (2.0 * N);
@@ -5222,7 +5295,24 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
         if (!use_adapt && !static_ok)
             throw std::runtime_error("hybrid_cap_batch: no virtual set of at most " +
                                      std::to_string(opt.max_v) + " fits --cap " + std::to_string(opt.cap));
-        const int N = static_cast<int>(use_adapt ? adapt_N : static_N);
+        int64_t plan_N = use_adapt ? adapt_N : static_N;
+        int grp_n_rot = 0;
+        for (const auto& ln : group_body) if (sw(ln, "rz(")) ++grp_n_rot;
+        const double grp_lambda_abs = use_adapt ? chosen_tree.l1_total : std::sqrt(static_l1sq(sel.V));
+        const RusBudget rb = compute_rus_budget(grp_n_rot, opt.rus_cap, grp_lambda_abs, opt.precision);
+        bres.rus_max_sys_error_bound = std::max(bres.rus_max_sys_error_bound, rb.sys_error_bound);
+        if (!rb.guarantee_valid) bres.rus_guarantee_valid = false;
+        if (rb.guarantee_valid && rb.sys_error_bound > 0.0) {
+            plan_N = use_adapt
+                ? (opt.opt_sampling
+                       ? binomial_zs_samples(chosen_tree.l1_total, rb.stat_precision, opt.confidence)
+                       : adaptive_samples(chosen_tree.ew2, chosen_tree.w_max,
+                                          rb.stat_precision, opt.confidence, opt.use_bennett))
+                : (opt.opt_sampling
+                       ? binomial_zs_samples(grp_lambda_abs, rb.stat_precision, opt.confidence)
+                       : hoeffding_samples(grp_lambda_abs * grp_lambda_abs, rb.stat_precision, opt.confidence));
+        }
+        const int N = static_cast<int>(plan_N);
         const double grp_l1 = use_adapt
             ? (opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2))
             : std::sqrt(static_l1sq(sel.V));
@@ -5455,6 +5545,7 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
         std::vector<double> obs_sum(n_obs_g, 0.0), obs_sum2(n_obs_g, 0.0);
         std::vector<double> grp_wsum(static_cast<size_t>(N), 0.0);
         std::vector<int> shot_live(static_cast<size_t>(N), 0);
+        std::vector<int> shot_rus_fail(static_cast<size_t>(N), 0);
         std::vector<std::vector<double>> per_shot_vals(
             n_obs_g, std::vector<double>(static_cast<size_t>(N), 0.0));
 
@@ -5479,6 +5570,7 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
                 throw std::runtime_error("hybrid_cap_batch: unexpected outcome length " +
                                          std::to_string(r.outcome.size()) + " != " + std::to_string(n));
             shot_live[static_cast<size_t>(s)] = r.live_peak;
+            shot_rus_fail[static_cast<size_t>(s)] = r.rus_failures;
             double wtot = 0.0;
             for (size_t k = 0; k < n_obs_g; ++k) {
                 int par = 0;
@@ -5493,6 +5585,10 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
         for (int lv : shot_live) {
             bres.live_max = std::max(bres.live_max, lv);
             if (lv > opt.cap) ++bres.n_over_cap;
+        }
+        for (int rf : shot_rus_fail) {
+            bres.rus_failures += rf;
+            if (rf > 0) ++bres.rus_failed_shots;
         }
         const double dN = static_cast<double>(N);
         for (size_t k = 0; k < n_obs_g; ++k) {

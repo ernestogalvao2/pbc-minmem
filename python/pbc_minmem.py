@@ -433,13 +433,17 @@ c[0] = measure q[0];
 c[1] = measure q[1];
 """
     q2 = from_qasm3(demo_q3)
+    res_base = pbc.sample(q2, shots=256, seed=7, hw_report=False)
     res_s = pbc.sample(q2, shots=256, seed=7, hw_report=True)
     assert len(res_s["hw_report"]) == 5 and res_s["live_probe"] == 1
+    assert not res_s["synthetic"] and res_s["histogram"] == res_base["histogram"]
+    res_p = pbc.profile(q2, shots=8, seed=7)
+    assert res_p["synthetic"] and res_p["result_kind"] == "synthetic_profile" and "histogram" not in res_p
     stim_txt = "H 0 1\nT 0\nCX 0 1\nT_DAG 1\nH 0 1\nM 0 1\n"
     res_st = pbc.sample(from_stim(stim_txt), shots=256, seed=7)
     assert sum(res_st["histogram"].values()) == 256
     cap_q2 = (Path(_REPO_ROOT) / "tests/cap/e2e_ising6x3.qasm").read_text(encoding="utf-8")
     res_c = pbc.hybrid_cap(cap_q2, cap=2, precision=0.05, confidence=0.99, seed=7)
-    assert res_c["live_max"] <= 2 and res_c["n_over_cap"] == 0
+    assert res_c["live_max"] <= 2 and res_c["n_over_cap"] == 0 and not res_c["synthetic"]
     print(f"pbc_minmem.py self-test OK (backend={pbc.backend}, "
           f"sample_hw_rows={len(res_s['hw_report'])}, cap_samples={res_c['samples']})")

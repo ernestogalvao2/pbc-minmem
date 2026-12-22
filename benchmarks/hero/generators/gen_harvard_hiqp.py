@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Generator for H2: Harvard / QuEra 12q, 24q, 48q Hypercube IQP (hIQP) circuits.
+"""Generator for H2: Harvard / QuEra-inspired 12q, 24q, 48q Hypercube IQP (hIQP) ensemble.
 
 Primary sources:
   - Bluvstein et al., Nature 626, 58-65 (2024) [arXiv:2312.03982], Fig. 5 & ED Fig. 6
   - Hangleiter et al., PRX Quantum 6, 020338 (2025) [arXiv:2404.19005], Sec. II.C
 
-Exact logical gate counts reproduced from Bluvstein et al. Fig. 5 (hyperdepth=1, D=3 [[8,3,2]]):
+NOTE: This is a hardware-inspired ensemble: in-block CZ and permutation-CNOT placements
+are randomized subject to the published logical gate-count constraints below (not literal
+archived hardware shot sequences).
+
+Logical gate counts matched from Bluvstein et al. Fig. 5 (hyperdepth=1, D=3 [[8,3,2]]):
   - h=2 (4 blocks,  12 logical qubits):  8 logical CCZ,  12 inter-block CNOT,   8 in-block CZ  (20 2q)
   - h=3 (8 blocks,  24 logical qubits): 20 logical CCZ,  36 inter-block CNOT,  36 in-block CZ  (72 2q)
   - h=4 (16 blocks, 48 logical qubits): 48 logical CCZ,  96 inter-block CNOT, 132 in-block CZ (228 2q)

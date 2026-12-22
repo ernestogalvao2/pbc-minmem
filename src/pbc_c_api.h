@@ -3,6 +3,10 @@
  * All functions return a heap-allocated JSON string on success (free with
  * pbc_free_string) or NULL on error (if err_out != NULL, receives a
  * heap-allocated error message also freed with pbc_free_string).
+ *
+ * Thread safety: calls into pbc_run_task1_qasm_json and
+ * pbc_run_task2_cap_qasm_json are serialized internally via a process-wide
+ * mutex so concurrent callers cannot race on process-wide compiler defaults.
  */
 #pragma once
 
@@ -26,7 +30,7 @@ typedef struct PbcTask1Options {
     int32_t reference_backend;   /* 0/1 */
     int32_t null_backend;        /* 0/1 */
     int32_t profile_latency;     /* 0/1 */
-    int32_t hw_report;           /* 0/1 (implies profile_latency; defaults to null_backend if none) */
+    int32_t hw_report;           /* 0/1 (implies profile_latency; preserves reference_backend unless null_backend is set) */
 } PbcTask1Options;
 
 typedef struct PbcTask2CapOptions {

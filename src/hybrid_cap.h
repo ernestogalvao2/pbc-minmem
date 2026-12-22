@@ -331,6 +331,13 @@ struct CapResult {
     int over_cap_virtualized = 0;// [Session 4] extra gates virtualized while reg_base <= cap
     double hw_cost_before = 0.0; // [Session 4] J(empty) before virtualization
     double hw_cost_after = 0.0;  // [Session 4] J(V) after virtualization
+    int rus_cap_used = 20;
+    int rus_max_ladders = 0;
+    int64_t rus_failures = 0;
+    int64_t rus_failed_shots = 0;
+    double rus_sys_error_bound = 0.0;
+    double rus_stat_precision = 0.0;
+    bool rus_guarantee_valid = true;
     std::vector<double> xi;      // per-sample values (sign * weight * (-1)^bit)
 };
 
@@ -362,6 +369,10 @@ struct BatchCapResult {
     int live_max = 0;
     int n_over_cap = 0;
     double max_l1_norm = 1.0;
+    int64_t rus_failures = 0;
+    int64_t rus_failed_shots = 0;
+    double rus_max_sys_error_bound = 0.0;
+    bool rus_guarantee_valid = true;
     double total_time_s = 0.0;
 };
 

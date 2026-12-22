@@ -154,3 +154,31 @@ ReorderOpt& reorder_opt_mode();  // default Width
 // Test hook (control of test_review_fixes Group 17): when nonzero, adds a non-commuting X on
 // measured[0] during stabilizer completion (destroys the output law).  0 everywhere else.
 int& complete_readouts_test_bad();
+
+// Fair post-reduction audit comparing exact DP, beam-only (B=30), greedy-only,
+// qubit-reuse-only, and combined --reorder on the identical post-reduction event DAG.
+struct ReorderAudit {
+    int n_qubits = 0;
+    int t_in = 0;
+    int k_events = 0;
+    int magic_out = 0;
+    int input_peak = 0;
+    bool dp_solved = false;
+    long dp_prefixes = 0;
+    double dp_ms = 0.0;
+    int dp_peak = -1;
+    int beam_width = 0;
+    int beam_only_peak = -1;
+    int greedy_only_peak = -1;
+    int qreuse_only_peak = -1;
+    int combined_peak = -1;
+    int pass_cut_after = -1;
+};
+
+ReorderAudit audit_reorder_post_reduction(const std::vector<std::string>& lines,
+                                          int q_count,
+                                          int complete_mode = 0,
+                                          long dp_prefix_limit = 250000);
+
+// Install/clear a scoped audit target invoked inside free_group_pass(mode=4).
+void set_active_reorder_audit(ReorderAudit* audit, long dp_prefix_limit = 250000);

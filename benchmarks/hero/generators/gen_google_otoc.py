@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Generator for H3: Google Quantum AI 53q Sycamore OTOC(1) circuits.
+"""Generator for H3: Sycamore-inspired 53q OTOC(1) circuit ensemble.
 
-Primary source: Mi et al., Science 374, 1479-1483 (2021) [arXiv:2101.08870]
-  - 53-qubit Sycamore 2D grid (Q_a + 52 system qubits Q_1..Q_52)
-  - Two-qubit gates: pure Clifford iSWAP = U_FSIM(pi/2, 0, 0, 0, 0) in Arute 2019 ABCDCDAB order
+Inspired by Mi et al., Science 374, 1479-1483 (2021) [arXiv:2101.08870]:
+  - Punctured 6 x 9 rectangular grid of 53 qubits (91 nearest-neighbor edges across matchings
+    A-D before ancilla isolation; NOT the literal 86-coupler 2019 Google Sycamore chip layout).
+  - Two-qubit gates: pure Clifford iSWAP = U_FSIM(pi/2, 0, 0, 0, 0) in ABCDCDAB order
   - Single-qubit gates: predominantly Clifford {sqrt(+-X), sqrt(+-Y)} plus N_D exact non-Clifford
     rotations {sqrt(+-W), sqrt(+-V)} in U (each exact 2-T Clifford+T: T sqrt(+-X) Tdg or Tdg sqrt(+-X) T)
   - Protocol: |+Y>_{Q_a} |+X>^{52} -> CZ(Q_a, Q_1) -> U -> X_{Q_b} -> U^dag -> CZ(Q_a, Q_1) -> measure <Y>_{Q_a}
-  - Includes Google's exact double lightcone filter (Fig. S2.6A): removes gates outside the
-    butterfly cone of Q_b (in U and U^dag) and outside the backward cone of Q_1 (in U^dag).
+  - Includes a double lightcone filter removing gates outside the butterfly cone of Q_b
+    (in U and U^dag) and outside the backward cone of Q_1 (in U^dag).
 """
 from __future__ import annotations
 
@@ -20,27 +21,21 @@ from typing import Dict, List, Optional, Set, Tuple
 
 
 def sycamore_53_grid() -> Tuple[List[Tuple[int, int]], Dict[str, List[Tuple[int, int]]]]:
-    """Return 53 Sycamore grid coordinates (r, c) and Arute 2019 ABCD coupler patterns.
+    """Return 53 punctured 6x9 grid coordinates (u, v) and ABCD coupler patterns.
 
-    Standard 54-qubit Sycamore rotated diamond (rows 0..9, cols 0..9 with specific active
-    sites, minus 1 inactive qubit = 53 qubits; 86 nearest-neighbor couplers partitioned
-    into 4 parallel matching layers A, B, C, D).
+    NOTE: This Sycamore-inspired layout has 91 nearest-neighbor edges across matchings A, B, C, D
+    before ancilla isolation (not the literal 86-coupler 2019 Google Sycamore device graph).
     """
-    # Standard Sycamore 54-qubit coordinates (from Arute et al., Nature 2019 / Cirq Sycamore)
-    # Rows (r, c) where r+c in {4..13} and r-c in {-4..5} -> let's build exact 54-qubit diamond
-    # (6 x 9 tilted rectangle = 54 qubits), minus 1 corner/edge qubit = 53 qubits!
     coords: List[Tuple[int, int]] = []
     for u in range(6):
         for v in range(9):
-            # Map (u, v) in 6x9 grid to integer square lattice (r, c)
-            # Adjacent in (u,v) iff Manhattan distance 1 -> exact Sycamore 6x9 grid topology!
             coords.append((u, v))
-    # Drop 1 edge qubit to match 53-qubit Sycamore (as in Arute 2019 & Mi 2021)
+    # Drop 1 corner qubit to obtain 53 qubits (91 remaining grid edges).
     coords.remove((0, 8))
     assert len(coords) == 53
     idx = {pt: i for i, pt in enumerate(coords)}
 
-    # Partition nearest-neighbor edges into 4 parallel matchings A, B, C, D (Arute 2019):
+    # Partition nearest-neighbor edges into 4 parallel matchings A, B, C, D:
     #   A: horizontal edges (u, v)-(u, v+1) with (u + v) even
     #   B: horizontal edges (u, v)-(u, v+1) with (u + v) odd
     #   C: vertical edges   (u, v)-(u+1, v) with (u + v) even
@@ -56,6 +51,7 @@ def sycamore_53_grid() -> Tuple[List[Tuple[int, int]], Dict[str, List[Tuple[int,
             j = idx[(u + 1, v)]
             key = "C" if ((u + v) % 2 == 0) else "D"
             patterns[key].append((i, j))
+    assert sum(len(v) for v in patterns.values()) == 91
     return coords, patterns
 
 

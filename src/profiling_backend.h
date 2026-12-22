@@ -415,6 +415,13 @@ public:
                     t_enter - ctrl_start_).count();
                 push_sample_ns(post_shot_samples_, post_shot_count_, post_shot_sum_ns_,
                                post_shot_max_ns_, post_ns);
+                // Include residual slots still live when the shot ends (incomplete readout)
+                // so sum_q tau_q == sum_s W_s holds identically with count == prepared_qubits.
+                for (int birth : slot_birth_) {
+                    const int res_age = step_idx_ - birth;
+                    push_sample_int(lifetime_samples_, lifetime_count_, lifetime_sum_,
+                                    lifetime_max_, res_age);
+                }
                 leaked_qubits_ += static_cast<uint64_t>(slot_birth_.size());
                 if (saw_read_in_shot_) {
                     parallel_layers_total_ += static_cast<uint64_t>(shot_parallel_layers_);
@@ -452,6 +459,9 @@ public:
     uint64_t frame_only_reads() const { return frame_only_reads_; }
     uint64_t qubit_step_area() const { return qubit_step_area_; }
     uint64_t retained_step_area() const { return retained_step_area_; }
+    uint64_t leaked_qubits() const { return leaked_qubits_; }
+    uint64_t lifetime_count() const { return lifetime_count_; }
+    double lifetime_sum() const { return lifetime_sum_; }
     uint64_t parity_cx() const { return parity_cx_; }
     double parallel_readout_layers() const {
         return parallel_layer_shots_

@@ -16,12 +16,15 @@
 #include <fstream>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
 
 namespace {
+
+std::mutex g_c_api_mutex;
 
 char* dup_cstr(const std::string& s) {
     char* p = static_cast<char*>(std::malloc(s.size() + 1));
@@ -149,8 +152,10 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         if (o.reference_backend && o.null_backend)
             throw std::invalid_argument("choose at most one of reference_backend and null_backend");
 
+        std::lock_guard<std::mutex> api_lock(g_c_api_mutex);
+
         const bool want_hw = (o.hw_report != 0);
-        const bool use_null = (o.null_backend != 0) || (want_hw && !o.reference_backend);
+        const bool use_null = (o.null_backend != 0);
         const bool want_prof = (o.profile_latency != 0) || want_hw;
         const bool want_backend = (o.reference_backend != 0) || use_null || want_prof;
         const bool use_mbqc = (o.use_mbqc != 0) || want_backend;
@@ -202,6 +207,8 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         if (o.group_mode > 0) {
             const auto t0 = std::chrono::steady_clock::now();
             QuCirc qc(dir, name);
+            qc.set_group_mode(o.group_mode);
+            qc.set_complete_readouts(o.complete_readouts);
             qc.set_rus_cap(o.rus_cap);
             pre_msi = qc.msi_circuit(dir, "MSI", false);
             pre_msi_time_s = std::chrono::duration<double>(
@@ -220,10 +227,14 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         const double offline_compile_ms = (pre_msi_time_s + result.compile_time_s) * 1e3;
         if (prof_dev) prof_dev->set_offline_compile_ms(offline_compile_ms);
 
+        const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, o.rus_cap);
+        const bool is_synth = use_null || (o.dummy != 0);
         std::ostringstream js;
         js << std::fixed << std::setprecision(6)
            << "{\"schema\":1,\"task\":\"task1\""
            << ",\"pipeline\":\"" << (use_mbqc ? "mbqc" : "string") << "\""
+           << ",\"synthetic\":" << (is_synth ? "true" : "false")
+           << ",\"result_kind\":\"" << (use_null ? "synthetic_profile" : (o.dummy ? "synthetic_dummy" : "physical")) << "\""
            << ",\"dummy\":" << (o.dummy ? "true" : "false")
            << ",\"shots\":" << o.shots
            << ",\"seed\":" << o.seed
@@ -237,6 +248,12 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
            << ",\"n_t\":" << result.n_t
            << ",\"n_cs\":" << result.n_cs
            << ",\"n_ccz\":" << result.n_ccz
+           << ",\"n_rot\":" << result.n_rot
+           << ",\"rus_cap\":" << o.rus_cap
+           << ",\"rus_failures\":" << result.rus_failures
+           << ",\"rus_failed_shots\":" << result.rus_failed_shots
+           << ",\"rus_failure_prob_bound\":" << std::scientific << std::setprecision(6) << rus_p_bound << std::fixed
+           << ",\"rus_exact_ok\":" << (result.rus_failures == 0 ? "true" : "false")
            << ",\"live_probe\":" << result.live_probe
            << ",\"sv_max_live\":" << result.sv_max_live
            << ",\"compiled_depth\":" << result.compiled_depth
@@ -256,14 +273,16 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
                << ",\"area_before\":" << g.area_before
                << ",\"area_after\":" << g.area_after << "}";
         }
-        js << ",\"histogram\":{";
-        bool first = true;
-        for (const auto& [k, v] : result.histogram) {
-            if (!first) js << ",";
-            first = false;
-            js << "\"" << json_escape(k) << "\":" << v;
+        if (!use_null) {
+            js << ",\"histogram\":{";
+            bool first = true;
+            for (const auto& [k, v] : result.histogram) {
+                if (!first) js << ",";
+                first = false;
+                js << "\"" << json_escape(k) << "\":" << v;
+            }
+            js << "}";
         }
-        js << "}";
         if (prof_dev) {
             js << ",\"latency_profile\":";
             prof_dev->write_json(js);
@@ -296,8 +315,10 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         if (o.reference_backend && o.null_backend)
             throw std::invalid_argument("choose at most one of reference_backend and null_backend");
 
+        std::lock_guard<std::mutex> api_lock(g_c_api_mutex);
+
         const bool want_hw = (o.hw_report != 0);
-        const bool use_null = (o.null_backend != 0) || (want_hw && !o.reference_backend);
+        const bool use_null = (o.null_backend != 0);
         const bool want_prof = (o.profile_latency != 0) || want_hw;
         const bool want_backend = (o.reference_backend != 0) || use_null || want_prof;
         if (want_backend && o.threads != 1)
@@ -358,13 +379,19 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         std::ostringstream js;
         js << std::fixed << std::setprecision(6)
            << "{\"schema\":1,\"task\":\"task2_cap\""
+           << ",\"synthetic\":" << (use_null ? "true" : "false")
+           << ",\"result_kind\":\"" << (use_null ? "synthetic_profile" : "physical") << "\""
            << ",\"cap\":" << o.cap
            << ",\"adaptive_requested\":" << (o.adaptive ? "true" : "false")
            << ",\"used_adaptive\":" << (r.used_adaptive ? "true" : "false")
            << ",\"opt_sampling\":" << (o.opt_sampling ? "true" : "false")
-           << ",\"precision\":" << o.precision
-           << ",\"confidence\":" << o.confidence
-           << ",\"seed\":" << o.seed
+           << ",\"requested_precision\":" << o.precision
+           << ",\"requested_confidence\":" << o.confidence;
+        if (!use_null && r.rus_guarantee_valid) {
+            js << ",\"precision\":" << o.precision
+               << ",\"confidence\":" << o.confidence;
+        }
+        js << ",\"seed\":" << o.seed
            << ",\"threads\":" << o.threads
            << ",\"pivot_policy\":\"" << (o.pivot_policy ? "oldest" : "newest") << "\""
            << ",\"t_in\":" << r.t_in
@@ -378,9 +405,18 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
            << ",\"samples\":" << r.nr_samples
            << ",\"static_samples_ref\":" << r.static_samples_ref
            << ",\"l1_norm\":" << r.l1_norm
-           << ",\"probability\":" << r.probability
-           << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability)
-           << ",\"offline_plan_ms\":" << std::setprecision(3) << (r.plan_time_s * 1e3)
+           << ",\"rus_cap\":" << r.rus_cap_used
+           << ",\"rus_max_ladders\":" << r.rus_max_ladders
+           << ",\"rus_failures\":" << r.rus_failures
+           << ",\"rus_failed_shots\":" << r.rus_failed_shots
+           << ",\"rus_sys_error_bound\":" << std::scientific << r.rus_sys_error_bound << std::fixed
+           << ",\"rus_stat_precision\":" << r.rus_stat_precision
+           << ",\"rus_guarantee_valid\":" << (r.rus_guarantee_valid ? "true" : "false");
+        if (!use_null) {
+            js << ",\"probability\":" << r.probability
+               << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability);
+        }
+        js << ",\"offline_plan_ms\":" << std::setprecision(3) << (r.plan_time_s * 1e3)
            << ",\"total_wall_s\":" << std::setprecision(6) << r.total_time_s;
         if (prof_dev) {
             js << ",\"latency_profile\":";

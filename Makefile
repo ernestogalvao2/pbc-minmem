@@ -540,7 +540,7 @@ clean:
 $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ): $(HEADERS)
 
 .PHONY: test_live_backend test_latency_and_pivot demo-adapter libpbc test_session1 test_session2 test_session3 test_session4 test_session5 test_session6
-test: test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6
+test: test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_referee_fixes
 test_live_backend: $(BUILDDIR)/test_live_backend
 	./$(BUILDDIR)/test_live_backend
 
@@ -556,6 +556,11 @@ $(BUILDDIR)/test_latency_and_pivot: $(TESTDIR)/test_latency_and_pivot.cpp $(HEAD
 demo-adapter: $(BUILDDIR)/demo_adapter
 
 $(BUILDDIR)/demo_adapter: examples/custom_backend_demo.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+bench-dp-fair: $(BUILDDIR)/bench_dp_fair
+
+$(BUILDDIR)/bench_dp_fair: benchmarks/bench_dp_fair.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $< $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
 # Shared library for C ABI and Python ctypes wrapper (zero external deps).
@@ -618,6 +623,12 @@ test_session5: $(BUILDDIR)/test_session5
 
 $(BUILDDIR)/test_session5: $(TESTDIR)/test_session5.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_session5.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_referee_fixes: $(BUILDDIR)/test_referee_fixes $(MAIN_BIN)
+	./$(BUILDDIR)/test_referee_fixes
+
+$(BUILDDIR)/test_referee_fixes: $(TESTDIR)/test_referee_fixes.cpp $(SRCDIR)/pbc_c_api.cpp $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TESTDIR)/test_referee_fixes.cpp $(SRCDIR)/pbc_c_api.cpp $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
 
 # End-to-end checks for the shared examples in the two manuscripts.
 .PHONY: paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers

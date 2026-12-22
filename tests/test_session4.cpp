@@ -393,7 +393,7 @@ int main() {
         const std::string ising8 = "examples/large/tfim2d_8x8_2.qasm";
         if (std::filesystem::exists(ising8)) {
             require(std::system(("./build/pbc --task1 " + ising8 +
-                                 " --reorder --target-arch sc-heavyhex --shots 1 --seed 7 --json - > /dev/null").c_str()) == 0,
+                                 " --reorder --target-arch sc-heavyhex --null-backend --shots 1 --seed 7 --json - > /dev/null").c_str()) == 0,
                     "CLI sc-heavyhex Ising 8x8 failed");
         }
         std::cout << "[PASS] 5. CLI integration (--hw-virt, --over-cap, --max-v, --observables, sc-heavyhex)\n";

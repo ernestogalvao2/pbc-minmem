@@ -59,7 +59,11 @@ def ibm_eagle_127_edges() -> Tuple[int, List[Tuple[int, int]], Dict[int, Tuple[i
 
 
 def ibm_heron_156_edges() -> Tuple[int, List[Tuple[int, int]], Dict[int, Tuple[int, int]]]:
-    """Return (n_qubits=156, 176 undirected edges, (row, col) coords) for IBM 156q Heron (e.g. ibm_fez/marrakesh)."""
+    """Return (n_qubits=156, 176 undirected edges, (row, col) coords) for IBM 156q Heron.
+
+    NOTE: The 156-qubit Heron kicked-Ising circuits are a heavy-hex extension of the
+    Kim et al. (2023) 127-qubit Eagle protocol (not a literal published Eagle instance).
+    """
     # 8 horizontal rows of 16 qubits = 128, interleaved with 7 bridge rows of 4 qubits = 28 -> 156 qubits.
     # Staggered bridges: even gaps at cols 3,7,11,15; odd gaps at cols 1,5,9,13.
     coords: Dict[int, Tuple[int, int]] = {}

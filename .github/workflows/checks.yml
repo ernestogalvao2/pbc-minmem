@@ -20,3 +20,4 @@ jobs:
       - run: make -j2 test
       - run: python3 examples/compare_sampling.py > build/sampling.json
       - run: python3 examples/hybrid_sweep.py --out build/hybrid.json
+      - run: python3 benchmarks/run_software_paper_bench.py --quick --out build/ci-bench.json

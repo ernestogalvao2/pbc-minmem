@@ -114,6 +114,12 @@ public:
     void end_shot() noexcept override {
         if (in_shot_) {
             for (auto& t : trackers_) {
+                for (double b_us : t.slot_birth_us) {
+                    const double age_us = t.shot_clock_us - b_us;
+                    t.max_qubit_age_us = std::max(t.max_qubit_age_us, age_us);
+                    t.sum_qubit_age_us += age_us;
+                    ++t.retired_qubits;
+                }
                 t.sum_shot_time_us += t.shot_clock_us;
                 t.slot_birth_us.clear();
             }

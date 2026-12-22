@@ -31,6 +31,9 @@ Task 1 options (PBC compilation + simulation):
   --precompile ORDER 1WQC pre-compilation (ORDER: o1, o2, o3)
   --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a
                      non-dyadic angle (default 20; string and --mbqc pipelines)
+  --allow-rus-failure
+                     Exit 0 instead of 2 on physical runs when bounded RUS ladders
+                     incur failures or eps_sys >= precision
   --free-gadgets     Delete free T/T† gadgets before compiling (normal-form
                      theory of arXiv:2610.30315; output law unchanged); Task 1 also
                      reduces CS/CCZ blocks with a free qubit to Clifford + Z
@@ -145,3 +148,8 @@ Examples:
   ./build/pbc --task1 circuits/ToyExample1/ Toy1-input --shots 2048
   ./build/pbc --task2 circuits/ToyExample2/ Toy2-input-hybrid --vq 1
 ```
+
+## Additional v2.0 CLI flags and provenance fields
+
+- `--allow-rus-failure`: allows a physical CLI run (Task 1 `--mbqc` or Task 2 `--cap`) to exit `0` even when bounded repeat-until-success (RUS) ladders incur failures or the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$. Without this flag, physical runs return exit code `2` in those cases.
+- Provenance JSON fields: every JSON summary includes `"synthetic"` (`true`/`false`) and `"result_kind"` (`"physical"`, `"synthetic_profile"`, or `"synthetic_dummy"`). Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.

@@ -3118,6 +3118,7 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
     int max_magic_weight = 0;
     double sum_gadget_meas = 0;              // [M5]
     int rus_failures = 0;
+    int rus_failed_shots = 0;
     std::map<int, int> measured_hist;
     int meas_ne_gadget = 0;
     int sv_max_live = 0;                     // [#2]
@@ -3136,6 +3137,7 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
         max_magic_weight = std::max(max_magic_weight, sr.max_magic_weight);
         sum_gadget_meas += sr.gadget_meas;
         rus_failures += sr.rus_failures;
+        if (sr.rus_failures > 0) ++rus_failed_shots;
         measured_hist[static_cast<int>(sr.num_measured)]++;
         if (rus && static_cast<int>(sr.num_measured) != sr.gadget_meas) ++meas_ne_gadget;
         sv_max_live = std::max(sv_max_live, sr.sv_max_live);
@@ -3255,6 +3257,8 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
     result.n_rus_qubits = msi.n_rus_qubits;
     result.avg_gadget_meas = sum_gadget_meas / shots;
     result.rus_failures = rus_failures;
+    result.rus_failed_shots = rus_failed_shots;
+    result.rus_cap_used = rus_cap;
     result.measured_hist = measured_hist;
     result.shots_meas_ne_gadget = meas_ne_gadget;
     result.sv_mode = sv_eff;                 // [#2]
@@ -3839,6 +3843,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int max_magic_weight = 0;
     double sum_gadget_meas = 0;              // [M5]
     int rus_failures = 0;
+    int rus_failed_shots = 0;
     std::map<int, int> measured_hist;
     int meas_ne_gadget = 0;
     int sv_max_live = 0;                     // [#2]
@@ -3857,6 +3862,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         max_magic_weight = std::max(max_magic_weight, sr.max_magic_weight);
         sum_gadget_meas += sr.gadget_meas;
         rus_failures += sr.rus_failures;
+        if (sr.rus_failures > 0) ++rus_failed_shots;
         measured_hist[static_cast<int>(sr.num_measured)]++;
         if (rus && static_cast<int>(sr.num_measured) != sr.gadget_meas) ++meas_ne_gadget;
         sv_max_live = std::max(sv_max_live, sr.sv_max_live);
@@ -3976,6 +3982,8 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     result.n_rus_qubits = msi.n_rus_qubits;
     result.avg_gadget_meas = sum_gadget_meas / shots;
     result.rus_failures = rus_failures;
+    result.rus_failed_shots = rus_failed_shots;
+    result.rus_cap_used = rus_cap;
     result.measured_hist = measured_hist;
     result.shots_meas_ne_gadget = meas_ne_gadget;
     result.sv_mode = sv_eff;                 // [#2]
@@ -4500,14 +4508,14 @@ SingleShot run_single_shot(const MsiResult& msi, bool dummy, int greedy_order, u
     }
     const ShotResult r = run_one_shot(clifford, msi.q_count, msi.t_count, first_gate_index,
                                       msi.magic_blocks, dummy, greedy_order, seed, 0, 0, sv_mode);
-    return {r.outcome_str, r.live_peak};
+    return {r.outcome_str, r.live_peak, r.rus_failures};
 }
 
 SingleShot run_single_shot_mbqc(const MbqcPattern& pattern, bool dummy, int greedy_order,
                                 unsigned seed, SvMode sv_mode) {
     const ShotResult r = run_one_shot_mbqc(pattern, dummy, greedy_order, seed, 0, 0, sv_mode,
                                            nullptr, nullptr, false);
-    return {r.outcome_str, r.live_peak};
+    return {r.outcome_str, r.live_peak, r.rus_failures};
 }
 
 SingleShot run_single_shot_mbqc_fast(const MbqcPattern& pattern, const MbqcPrefix* prefix,
@@ -4515,7 +4523,7 @@ SingleShot run_single_shot_mbqc_fast(const MbqcPattern& pattern, const MbqcPrefi
                                      unsigned seed, SvMode sv_mode) {
     const ShotResult r = run_one_shot_mbqc(pattern, dummy, greedy_order, seed, 0, 0, sv_mode,
                                            &ws, prefix, false);
-    return {r.outcome_str, r.live_peak};
+    return {r.outcome_str, r.live_peak, r.rus_failures};
 }
 
 // ---------- [review 2026-12-05, P1.2] the drivers with their original signatures ----------

@@ -426,6 +426,8 @@ struct PbcResult {
     std::vector<int> rus_ladder_len; // [2026-12-02] rungs of each compiled ladder
     double avg_gadget_meas = 0;
     int rus_failures = 0;
+    int rus_failed_shots = 0;
+    int rus_cap_used = 20;
     std::map<int, int> measured_hist;
     int shots_meas_ne_gadget = 0;   // [M5] RUS mode: shots with #quantum measurements != #gadget measurements
     // [#2] statevector mode actually used, and (Compressed only) the largest dense
@@ -453,11 +455,17 @@ struct PbcResult {
     ProcessingOrder precomp_order = ProcessingOrder::O1;
 };
 
+// Analytical per-shot union bound for at most n_ladders capped RUS ladders with rus_cap attempts each.
+inline double rus_per_shot_failure_bound(int n_ladders, int rus_cap) {
+    if (n_ladders <= 0) return 0.0;
+    return std::min(1.0, static_cast<double>(n_ladders) * std::ldexp(1.0, -rus_cap));
+}
+
 // [cap, 2026-12-04] One shot of an already gadgetized circuit: run_pbc's shot loop for a single
 // shot (outcome string = the c_stab measurements in processing order, and the LiveCount peak).
 // Used by the Task-2 --cap driver (hybrid_cap.cpp), which compiles each sample circuit once and
 // runs one shot per sample.
-struct SingleShot { std::string outcome; int live_peak = 0; };
+struct SingleShot { std::string outcome; int live_peak = 0; int rus_failures = 0; };
 SingleShot run_single_shot(const MsiResult& msi, bool dummy, int greedy_order, unsigned seed,
                            SvMode sv_mode);
 // [review 2026-12-05, P1.5] The same shot through the tableau (MBQC) pipeline, on a pattern

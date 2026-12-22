@@ -84,16 +84,17 @@ def emit_sqrt_iswap(lines: List[str], a: int, b: int, inverse: bool = False) -> 
 #   |11>: e^{i2a} * 1      = e^{i 2a} !!
 # So setting a = -phi/2 gives diag(1, 1, 1, e^{-i phi}) EXACTLY (up to global phase 1)!!
 def emit_rz_or_synth(lines: List[str], q: int, angle: float, synth_k: Optional[int], rng: Optional[random.Random] = None) -> None:
-    """Emit either native PBC-MinMem `rz(angle)` (RUS ladder) or a Ross-Selinger-structure k-T chain.
+    """Emit either native PBC-MinMem `rz(angle)` (RUS ladder) or a synthetic alternating k-T string.
 
-    For synth_k != None, the chain is deterministic in |angle| and emits the exact
-    adjoint for negative angles, so U_synth^dag @ U_synth == I identically in OTOC echoes.
+    WARNING: When synth_k != None, this emits a pseudorandom alternating H/SH/T scheduling
+    stress string of length synth_k (deterministic in |angle| with exact adjoints for echo
+    consistency). It is NOT a unitary approximant of R_Z(angle) and must NOT be cited as a
+    Ross-Selinger synthesis accuracy or T-count comparison.
     """
     if synth_k is None:
         lines.append(f"rz({angle:.8f}) q[{q}];")
         return
-    # Canonical Ross-Selinger normal form (Selinger 2015 / Ross-Selinger 2016):
-    # Alternating H / SH with T (exact T-count = synth_k, all on single wire q).
+    # Synthetic alternating H / SH / T scheduling stress string (exact T-count = synth_k).
     # Derive deterministic S-insertion bits from |angle| so +angle and -angle are exact adjoints.
     key = int(round(abs(angle) * 1e6))
     local_rng = random.Random(key ^ 0x5A17)

@@ -17,6 +17,7 @@ Covers four reproducible experiments (1 thread, fixed seeds, zero AOT):
      and qubit dwell-time comparison (--pivot-policy newest vs oldest).
 """
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -46,18 +47,64 @@ def machine_meta():
         try:
             return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
         except Exception:
-            return "unknown"
+            return ""
 
+    def first_line(txt, default="unknown"):
+        lines = txt.splitlines()
+        return lines[0].strip() if lines else default
+
+    def detect_ram_gb():
+        if platform.system() == "Darwin":
+            raw = cmd_out(["sysctl", "-n", "hw.memsize"])
+            try:
+                return round(int(raw) / (1024 ** 3), 1)
+            except (TypeError, ValueError):
+                return 0.0
+        try:
+            with open("/proc/meminfo", "r", encoding="utf-8") as f:
+                for ln in f:
+                    if ln.startswith("MemTotal:"):
+                        kb = int(ln.split()[1])
+                        return round(kb / (1024 ** 2), 1)
+        except Exception:
+            pass
+        return 0.0
+
+    def detect_cpu():
+        if platform.system() == "Darwin":
+            return cmd_out(["sysctl", "-n", "machdep.cpu.brand_string"]) or platform.processor() or "unknown"
+        try:
+            with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+                for ln in f:
+                    if ln.startswith("model name") and ":" in ln:
+                        return ln.split(":", 1)[1].strip()
+        except Exception:
+            pass
+        return platform.processor() or "unknown"
+
+    def detect_git_commit():
+        return cmd_out(["git", "-C", REPO, "rev-parse", "--short", "HEAD"]) or "exported"
+
+    is_mac = platform.system() == "Darwin"
+    ncpu_raw = cmd_out(["sysctl", "-n", "hw.ncpu"]) if is_mac else ""
+    ncpu = ncpu_raw if ncpu_raw else str(os.cpu_count() or "unknown")
+    power = first_line(cmd_out(["pmset", "-g", "ps"]), "unknown") if is_mac else "n/a"
     return {
-        "cpu": cmd_out(["sysctl", "-n", "machdep.cpu.brand_string"]),
-        "ncpu": cmd_out(["sysctl", "-n", "hw.ncpu"]),
-        "ram_gb": round(int(cmd_out(["sysctl", "-n", "hw.memsize"]) or "0") / (1024 ** 3), 1),
+        "pbc_minmem_version": "2.0",
+        "git_commit": detect_git_commit(),
+        "cpu": detect_cpu(),
+        "ncpu": ncpu,
+        "ram_gb": detect_ram_gb(),
         "platform": platform.platform(),
-        "compiler": cmd_out(["g++", "--version"]).splitlines()[0],
+        "compiler": first_line(cmd_out(["g++", "--version"]), "unknown"),
         "python": platform.python_version(),
-        "power_source": cmd_out(["pmset", "-g", "ps"]).splitlines()[0],
+        "power_source": power,
         "date": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+
+def qasm_sha256(qasm_txt):
+    return hashlib.sha256(qasm_txt.encode("utf-8")).hexdigest()[:16]
 
 
 def pacts_compat(txt):
@@ -379,41 +426,63 @@ def run_minmem_json(qasm_txt, name, task_flag, extra_args, timeout_s=180.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(REPO, "results", "software-paper-bench.json"))
+    ap.add_argument("--quick", action="store_true",
+                    help="Run a fast self-contained subset with zero external repository dependencies (suitable for CI).")
     args = ap.parse_args()
 
-    out = {"meta": machine_meta(), "exp_a_lineage": [], "exp_b_hybrid": [], "exp_c_large_and_dummy": [], "exp_d_latency_and_lifetime": []}
-    print(f"[meta] CPU={out['meta']['cpu']} | power={out['meta']['power_source']}", flush=True)
+    out = {"meta": machine_meta(), "quick": args.quick, "exp_a_lineage": [], "exp_b_hybrid": [], "exp_c_large_and_dummy": [], "exp_d_latency_and_lifetime": []}
+    print(f"[meta] CPU={out['meta']['cpu']} | commit={out['meta']['git_commit']} | power={out['meta']['power_source']}", flush=True)
 
     # ------------------------------------------------------------------
     # Experiment A: Controlled Task 1 Lineage & Ablation (1,000 shots)
     # ------------------------------------------------------------------
     print("\n=== Experiment A: Task 1 Lineage & Ablation ===", flush=True)
+    grover_pacts = os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm")
+    grover_path = grover_pacts if os.path.exists(grover_pacts) else os.path.join(REPO, "circuits/bench/grover/grover_3_7t.qasm")
+    grover_label = "Grover (3q, 7T)" if os.path.exists(grover_pacts) else "Grover (3q, 7T, bundled)"
     lineage_circuits = [
         ("Toy2 (2q, 2T)", open(os.path.join(REPO, "circuits/ToyExample2/Toy2-input.qasm")).read(), False),
         ("Chain4 (4q, 7T)", open(os.path.join(REPO, "examples/paper/chain_layers.qasm")).read(), False),
         ("Toffoli0 (3q, 7T)", open(os.path.join(REPO, "circuits/ToyExample3/Toffoli0.qasm")).read(), False),
-        ("Grover (3q, 7T)", open(os.path.join(PACTS_DIR, "toy_examples/8._Grover/Grover-input-mall.qasm")).read(), False),
+        (grover_label, open(grover_path).read(), False),
         ("RQC 5x5 (25q, 10T)", gen_rqc_5x5(10, seed=5), False),
         ("RQC 5x5 (25q, 16T)", gen_rqc_5x5(16, seed=5), False),
         ("Heis-1D (12q, 33T)", gen_heis1d(12, 1), True),
         ("Ising-1D (24q, 94T)", gen_tfim1d(24, 2), True),
     ]
-    shots_a = 1000
+    if args.quick:
+        lineage_circuits = lineage_circuits[:4]
+    shots_a = 100 if args.quick else 1000
     for label, qasm, eager_oom in lineage_circuits:
         print(f"  [A] {label}...", flush=True)
-        row = {"circuit": label, "shots": shots_a}
+        row = {
+            "circuit": label,
+            "input_sha256": qasm_sha256(qasm),
+            "shots": shots_a,
+            "seed": 7,
+            "threads": 1,
+            "peak_convention": "sv_max_live (observed max across shots)",
+            "elapsed_time_def": "process_wall_ms (subprocess) / shots_wall_s (in-process shots)",
+        }
         if eager_oom:
-            row["comphyb_py"] = {"oom_2t": True}
-            row["pbc_cpp_23"] = {"oom_2t": True}
+            row["comphyb_py"] = {"oom_2t": True, "status": "predicted_oom_2t"}
+            row["pbc_cpp_23"] = {"oom_2t": True, "status": "predicted_oom_2t"}
+        elif args.quick:
+            row["comphyb_py"] = {"status": "skipped_quick"}
+            row["pbc_cpp_23"] = {"status": "skipped_quick"}
         else:
             row["comphyb_py"] = run_comphyb_t1(qasm, "c", shots_a, timeout_s=60.0)
             row["pbc_cpp_23"] = run_cpp_legacy(BIN_PBC23, qasm, "c",
                                                ["--shots", str(shots_a), "--seed", "7", "--greedy-order", "1"],
                                                compat_p23=True, timeout_s=60.0)
-        row["pacts"] = run_pacts_t1(qasm, "c", shots_a, timeout_s=60.0)
-        row["pbc_cpp_opt"] = run_cpp_legacy(BIN_PBCOPT, qasm, "c",
-                                            ["--mbqc", "--sv-mode", "compressed", "--shots", str(shots_a), "--threads", "1", "--seed", "7"],
-                                            compat_p23=True, timeout_s=60.0)
+        if args.quick:
+            row["pacts"] = {"status": "skipped_quick"}
+            row["pbc_cpp_opt"] = {"status": "skipped_quick"}
+        else:
+            row["pacts"] = run_pacts_t1(qasm, "c", shots_a, timeout_s=60.0)
+            row["pbc_cpp_opt"] = run_cpp_legacy(BIN_PBCOPT, qasm, "c",
+                                                ["--mbqc", "--sv-mode", "compressed", "--shots", str(shots_a), "--threads", "1", "--seed", "7"],
+                                                compat_p23=True, timeout_s=60.0)
         for tag, flags in [
             ("minmem_fg", ["--mbqc", "--free-groups", "--shots", str(shots_a), "--threads", "1", "--seed", "7"]),
             ("minmem_ts", ["--mbqc", "--two-sided", "--shots", str(shots_a), "--threads", "1", "--seed", "7"]),
@@ -421,14 +490,17 @@ def main():
         ]:
             r0 = run_minmem_json(qasm, "c", "--task1", flags, timeout_s=60.0)
             if "process_wall_ms" not in r0:
+                r0.setdefault("status", "error")
                 row[tag] = r0
                 continue
             runs = [r0]
-            if r0["process_wall_ms"] < 5000.0:
+            if not args.quick and r0["process_wall_ms"] < 5000.0:
                 runs.extend(run_minmem_json(qasm, "c", "--task1", flags, timeout_s=60.0) for _ in range(2))
             med_wall = round(statistics.median([x["process_wall_ms"] for x in runs if "process_wall_ms" in x]), 2)
             med_shots_ms = round(statistics.median([x["shots_wall_s"] * 1000.0 for x in runs if "shots_wall_s" in x]), 2)
             row[tag] = {
+                "status": "ok",
+                "flags": flags,
                 "wall_ms": med_wall,
                 "shots_ms": med_shots_ms,
                 "compile_ms": r0["offline_compile_ms"],
@@ -466,24 +538,43 @@ def main():
         ("Mixed CS+CCZ native", os.path.join(REPO, "examples/paper/mixed.qasm"), [3, 2]),
         ("Mixed CS+CCZ T-synth", os.path.join(REPO, "examples/paper/mixed_synth.qasm"), [3, 2]),
     ]
-    for label, path, caps in cap_cases:
-        qasm = open(path).read()
-        for c in caps:
-            print(f"  [B2] {label} cap={c}...", flush=True)
-            row = {"kind": "cap_ablation", "circuit": label, "cap": c}
-            for tag, extra in [
-                ("static_hoeff", []),
-                ("static_opt", ["--opt-sampling"]),
-                ("adaptive_opt", ["--adaptive", "--opt-sampling"]),
-            ]:
-                if label.startswith("Ising 6") and c == 1 and tag != "adaptive_opt":
-                    continue
-                res = run_minmem_json(qasm, "c", "--task2",
-                                      ["--cap", str(c), "--precision", "0.05", "--confidence", "0.99",
-                                       "--threads", "1", "--seed", "7"] + extra,
-                                      timeout_s=180.0)
-                row[tag] = res
+    if args.quick:
+        cap_cases = cap_cases[:1]
+        for label, path, caps in cap_cases:
+            qasm = open(path).read()
+            row = {
+                "kind": "cap_ablation",
+                "circuit": label,
+                "input_sha256": qasm_sha256(qasm),
+                "cap": 2,
+                "seed": 7,
+                "threads": 1,
+                "adaptive_opt": run_minmem_json(qasm, "c", "--task2",
+                                                ["--cap", "2", "--adaptive", "--opt-sampling",
+                                                 "--precision", "0.05", "--confidence", "0.99",
+                                                 "--threads", "1", "--seed", "7"],
+                                                timeout_s=60.0),
+            }
             out["exp_b_hybrid"].append(row)
+    else:
+        for label, path, caps in cap_cases:
+            qasm = open(path).read()
+            for c in caps:
+                print(f"  [B2] {label} cap={c}...", flush=True)
+                row = {"kind": "cap_ablation", "circuit": label, "input_sha256": qasm_sha256(qasm), "cap": c, "seed": 7, "threads": 1}
+                for tag, extra in [
+                    ("static_hoeff", []),
+                    ("static_opt", ["--opt-sampling"]),
+                    ("adaptive_opt", ["--adaptive", "--opt-sampling"]),
+                ]:
+                    if label.startswith("Ising 6") and c == 1 and tag != "adaptive_opt":
+                        continue
+                    res = run_minmem_json(qasm, "c", "--task2",
+                                          ["--cap", str(c), "--precision", "0.05", "--confidence", "0.99",
+                                           "--threads", "1", "--seed", "7"] + extra,
+                                          timeout_s=180.0)
+                    row[tag] = res
+                out["exp_b_hybrid"].append(row)
 
     # ------------------------------------------------------------------
     # Experiment C: Large-Scale Sampling + --dummy Structural Probes
@@ -500,12 +591,14 @@ def main():
         ("Ising 8x8 grid, 4 steps (wide probe)", gen_tfim2d(8, 4), False),
         ("Ising 10x10 grid, 4 steps (wide probe)", gen_tfim2d(10, 4), False),
     ]
+    if args.quick:
+        large_cases = large_cases[:1]
     for label, qasm, run_exact in large_cases:
         print(f"  [C] {label}...", flush=True)
-        row = {"circuit": label}
+        row = {"circuit": label, "input_sha256": qasm_sha256(qasm), "threads": 1}
         row["dummy_100"] = run_minmem_json(qasm, "c", "--task1",
                                            ["--mbqc", "--reorder", "--dummy", "--shots", "100", "--threads", "1", "--seed", "7"])
-        if run_exact:
+        if run_exact and not args.quick:
             runs = [run_minmem_json(qasm, "c", "--task1",
                                     ["--mbqc", "--reorder", "--shots", "1000", "--threads", "1", "--seed", str(sd)],
                                     timeout_s=120.0)
@@ -541,9 +634,11 @@ def main():
         ("Native CS+CCZ chain 64q", gen_cs_ccz_chain_64(), ["--mbqc", "--reorder"], 50),
         ("Ising 8x8 grid, 4 steps (NullBackend)", gen_tfim2d(8, 4), ["--mbqc", "--reorder"], 20),
     ]
+    if args.quick:
+        lat_cases = lat_cases[:2]
     for label, qasm, flags, nshots in lat_cases:
         print(f"  [D] {label} ({nshots} shots, newest vs oldest)...", flush=True)
-        row = {"circuit": label, "shots": nshots}
+        row = {"circuit": label, "input_sha256": qasm_sha256(qasm), "shots": nshots, "seed": 7, "threads": 1, "synthetic": True}
         for pol in ("newest", "oldest"):
             res = run_minmem_json(qasm, "c", "--task1",
                                   flags + ["--shots", str(nshots), "--threads", "1", "--seed", "7",

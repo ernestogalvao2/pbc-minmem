@@ -107,6 +107,9 @@ static void print_usage(const char* prog) {
         << "  --precompile ORDER 1WQC pre-compilation (ORDER: o1, o2, o3)\n"
         << "  --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a\n"
         << "                     non-dyadic angle (default 20; string and --mbqc pipelines)\n"
+        << "  --allow-rus-failure\n"
+        << "                     Exit 0 instead of 2 on physical runs when bounded RUS ladders\n"
+        << "                     incur failures or eps_sys >= precision\n"
         << "  --free-gadgets     Delete free T/T\u2020 gadgets before compiling (normal-form\n"
         << "                     theory of arXiv:2610.30315; output law unchanged); Task 1 also\n"
         << "                     reduces CS/CCZ blocks with a free qubit to Clifford + Z\n"
@@ -295,6 +298,7 @@ int main(int argc, char* argv[]) {
     bool use_precompile = false;
     bool use_h_gadget = false;
     int rus_cap = 20;   // [M5]
+    bool allow_rus_failure = false;
     SvMode sv_mode = SvMode::Auto;   // [#2]
     bool use_mbqc = false;
     bool free_gadgets = false;   // [2b]
@@ -493,6 +497,8 @@ int main(int argc, char* argv[]) {
                 std::cerr << "Error: --rus-cap must be between 1 and 52\n";
                 return 1;
             }
+        } else if (match(argv[i], "--allow-rus-failure")) {
+            allow_rus_failure = true;
         } else if (match(argv[i], "--sv-mode") && i + 1 < argc) {
             try {
                 sv_mode = parse_sv_mode(argv[++i]);
@@ -604,9 +610,6 @@ int main(int argc, char* argv[]) {
         if (pivot_horizon < 1 || pivot_horizon > 3)
             throw std::invalid_argument("--horizon must be between 1 and 3");
         if (hw_report) {
-            if (!reference && !null_backend) {
-                null_backend = true;
-            }
             profile_latency = true;
             if (task1 && !use_mbqc && !use_o1 && !use_lc && !use_precompile && !use_h_gadget && !dummy) {
                 use_mbqc = true;
@@ -639,9 +642,6 @@ int main(int argc, char* argv[]) {
             } else if (!target_arch.empty()) {
                 throw std::invalid_argument(
                     "--target-arch must be ion-qccd, neutral-atom, sc-heavyhex, or ftqc-lattice");
-            }
-            if (!reference && !null_backend) {
-                null_backend = true;
             }
             if (task1 && !use_mbqc && !use_o1 && !use_lc && !use_precompile && !use_h_gadget && !dummy) {
                 use_mbqc = true;
@@ -945,9 +945,22 @@ int main(int argc, char* argv[]) {
                       << "Depth: " << result.compiled_depth
                       << "  H+S: " << result.compiled_hs
                       << "  CNOTs: " << result.compiled_cx << "\n";
-            if (result.n_rot > 0)
+            const bool want_report_only = null_backend || dummy;
+            if (result.n_rot > 0) {
+                const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, rus_cap);
                 std::cout << "Gadget measurements per shot: " << result.avg_gadget_meas
-                          << "  RUS failures: " << result.rus_failures << "\n";
+                          << "  RUS failures: " << result.rus_failures
+                          << "  Failed shots: " << result.rus_failed_shots << "/" << shots
+                          << "  Per-shot failure bound <= " << std::scientific << rus_p_bound
+                          << std::defaultfloat << "\n";
+                if (result.rus_failures > 0) {
+                    std::cerr << "WARNING: " << result.rus_failures
+                              << " capped RUS ladder failure(s) in " << result.rus_failed_shots
+                              << "/" << shots << " shot(s) (rus_cap=" << rus_cap
+                              << ", per-shot bound <= " << std::scientific << rus_p_bound
+                              << std::defaultfloat << "); outcomes are biased relative to the ideal circuit.\n";
+                }
+            }
             if (result.n_rot > 0 || sv_mode != SvMode::Auto)          // [C5]
                 std::cout << "Live magic register (compressed statevector, probe shot): "
                           << result.live_probe << " qubits\n";
@@ -991,11 +1004,14 @@ int main(int argc, char* argv[]) {
             }
 
             std::cout << "\nTime: " << result.total_time_s << " s"
-                      << "  (per shot: " << result.total_time_s / shots << " s)\n\n"
-                      << "Histogram:\n";
-
-            for (const auto& [outcome, count] : result.histogram) {
-                std::cout << "  " << outcome << " : " << count << "\n";
+                      << "  (per shot: " << result.total_time_s / shots << " s)\n\n";
+            if (null_backend) {
+                std::cout << "Histogram: (omitted -- synthetic --null-backend dry run; no physical outcomes)\n";
+            } else {
+                std::cout << "Histogram:\n";
+                for (const auto& [outcome, count] : result.histogram) {
+                    std::cout << "  " << outcome << " : " << count << "\n";
+                }
             }
 
             const double offline_compile_ms = (pre_msi_time_s + result.compile_time_s) * 1e3;
@@ -1034,12 +1050,15 @@ int main(int argc, char* argv[]) {
                 }
             }
             if (ran_blast && want_blast_radius) blast_rep.print_table(std::cout);
+            const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, rus_cap);
             if (!json_out_path.empty()) {
                 std::ostringstream js;
                 js << std::fixed << std::setprecision(6)
                    << "{\"schema\":1,\"task\":\"task1\""
                    << ",\"circuit\":\"" << json_escape(dir + circuit + ".qasm") << "\""
                    << ",\"pipeline\":\"" << (use_lc ? "o1_lc" : use_mbqc ? "mbqc" : use_o1 ? "o1" : use_precompile ? "1wqc" : "string") << "\""
+                   << ",\"synthetic\":" << (want_report_only ? "true" : "false")
+                   << ",\"result_kind\":\"" << (null_backend ? "synthetic_profile" : (dummy ? "synthetic_dummy" : "physical")) << "\""
                    << ",\"dummy\":" << (dummy ? "true" : "false")
                    << ",\"shots\":" << shots
                    << ",\"seed\":" << seed
@@ -1058,6 +1077,12 @@ int main(int argc, char* argv[]) {
                    << ",\"n_t\":" << result.n_t
                    << ",\"n_cs\":" << result.n_cs
                    << ",\"n_ccz\":" << result.n_ccz
+                   << ",\"n_rot\":" << result.n_rot
+                   << ",\"rus_cap\":" << rus_cap
+                   << ",\"rus_failures\":" << result.rus_failures
+                   << ",\"rus_failed_shots\":" << result.rus_failed_shots
+                   << ",\"rus_failure_prob_bound\":" << std::scientific << std::setprecision(6) << rus_p_bound << std::fixed
+                   << ",\"rus_exact_ok\":" << (result.rus_failures == 0 ? "true" : "false")
                    << ",\"live_probe\":" << result.live_probe
                    << ",\"sv_max_live\":" << result.sv_max_live
                    << ",\"compiled_depth\":" << result.compiled_depth
@@ -1079,14 +1104,16 @@ int main(int argc, char* argv[]) {
                        << ",\"fb_rounds_before\":" << g.fb_rounds_before
                        << ",\"fb_rounds_after\":" << g.fb_rounds_after << "}";
                 }
-                js << ",\"histogram\":{";
-                bool first_h = true;
-                for (const auto& [k, v] : result.histogram) {
-                    if (!first_h) js << ",";
-                    js << "\"" << json_escape(k) << "\":" << v;
-                    first_h = false;
+                if (!null_backend) {
+                    js << ",\"histogram\":{";
+                    bool first_h = true;
+                    for (const auto& [k, v] : result.histogram) {
+                        if (!first_h) js << ",";
+                        js << "\"" << json_escape(k) << "\":" << v;
+                        first_h = false;
+                    }
+                    js << "}";
                 }
-                js << "}";
                 if (prof_adapter) {
                     js << ",\"latency_profile\":";
                     prof_adapter->write_json(js);
@@ -1136,6 +1163,17 @@ int main(int argc, char* argv[]) {
                 }
                 js << "}";
                 write_json_file(js.str());
+            }
+            if (!want_report_only && !allow_rus_failure && result.rus_failures > 0) {
+                if (reference) ref_adapter.report(std::cout);
+                if (profile_latency && prof_adapter) prof_adapter->report_line(std::cout);
+                if (routed_adapter) routed_adapter->print_summary(std::cout);
+                if (hw_report && hw_adapter) {
+                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
+                        ? prof_adapter->inter_step_p50_us() : 5.0;
+                    hw_adapter->print_table(std::cout, p50);
+                }
+                return 2;
             }
 
         } else if (cap_live >= 0) {   // [cap, 2026-12-04] Task 2 against the live register
@@ -1198,19 +1236,32 @@ int main(int argc, char* argv[]) {
                           << "  Compiled samples: " << br.n_compiled
                           << "  Total shots: " << br.total_shots
                           << "  Live max: " << br.live_max
-                          << "  Over cap: " << br.n_over_cap << "\n"
-                          << std::fixed << std::setprecision(6)
-                          << "Weighted sum: " << br.weighted_sum << " +/- " << br.weighted_stderr
-                          << "  Time: " << br.total_time_s << " s\n\n";
-                for (const auto& ob : br.observables) {
-                    std::cout << "  " << ob.label << " [g" << ob.group_idx << "]: "
-                              << ob.estimate << " +/- " << ob.stderr_est
-                              << " (coeff=" << ob.coeff << ", shots=" << ob.shots << ")\n";
+                          << "  Over cap: " << br.n_over_cap << "\n";
+                if (null_backend) {
+                    std::cout << "Weighted sum: (omitted -- synthetic --null-backend dry run; no physical estimate)\n"
+                              << "  Time: " << br.total_time_s << " s\n\n";
+                } else {
+                    std::cout << std::fixed << std::setprecision(6)
+                              << "Weighted sum: " << br.weighted_sum << " +/- " << br.weighted_stderr
+                              << "  Time: " << br.total_time_s << " s\n\n";
+                    for (const auto& ob : br.observables) {
+                        std::cout << "  " << ob.label << " [g" << ob.group_idx << "]: "
+                                  << ob.estimate << " +/- " << ob.stderr_est
+                                  << " (coeff=" << ob.coeff << ", shots=" << ob.shots << ")\n";
+                    }
+                }
+                if (br.rus_failures > 0 || !br.rus_guarantee_valid) {
+                    std::cerr << "WARNING: batch RUS failure/budget issue: rus_failures=" << br.rus_failures
+                              << " failed_shots=" << br.rus_failed_shots
+                              << " max_sys_error_bound=" << std::scientific << br.rus_max_sys_error_bound
+                              << std::defaultfloat << " guarantee_valid=" << (br.rus_guarantee_valid ? "true" : "false") << "\n";
                 }
                 if (!json_out_path.empty()) {
                     std::ostringstream js;
                     js << std::fixed << std::setprecision(6)
                        << "{\"schema\":1,\"task\":\"task2_batch\""
+                       << ",\"synthetic\":" << (null_backend ? "true" : "false")
+                       << ",\"result_kind\":\"" << (null_backend ? "synthetic_profile" : "physical") << "\""
                        << ",\"circuit\":\"" << json_escape(dir + circuit + ".qasm") << "\""
                        << ",\"cap\":" << cap_live
                        << ",\"n_groups\":" << br.n_groups
@@ -1219,22 +1270,34 @@ int main(int argc, char* argv[]) {
                        << ",\"live_max\":" << br.live_max
                        << ",\"n_over_cap\":" << br.n_over_cap
                        << ",\"max_l1_norm\":" << br.max_l1_norm
-                       << ",\"weighted_sum\":" << br.weighted_sum
-                       << ",\"weighted_stderr\":" << br.weighted_stderr
-                       << ",\"total_wall_s\":" << br.total_time_s
+                       << ",\"rus_cap\":" << rus_cap
+                       << ",\"rus_failures\":" << br.rus_failures
+                       << ",\"rus_failed_shots\":" << br.rus_failed_shots
+                       << ",\"rus_max_sys_error_bound\":" << std::scientific << br.rus_max_sys_error_bound << std::fixed
+                       << ",\"rus_guarantee_valid\":" << (br.rus_guarantee_valid ? "true" : "false");
+                    if (!null_backend) {
+                        js << ",\"weighted_sum\":" << br.weighted_sum
+                           << ",\"weighted_stderr\":" << br.weighted_stderr;
+                    }
+                    js << ",\"total_wall_s\":" << br.total_time_s
                        << ",\"observables\":[";
                     for (size_t i = 0; i < br.observables.size(); ++i) {
                         const auto& ob = br.observables[i];
                         if (i) js << ",";
                         js << "{\"label\":\"" << json_escape(ob.label) << "\""
-                           << ",\"coeff\":" << ob.coeff
-                           << ",\"estimate\":" << ob.estimate
-                           << ",\"stderr\":" << ob.stderr_est
-                           << ",\"group_idx\":" << ob.group_idx
+                           << ",\"coeff\":" << ob.coeff;
+                        if (!null_backend) {
+                            js << ",\"estimate\":" << ob.estimate
+                               << ",\"stderr\":" << ob.stderr_est;
+                        }
+                        js << ",\"group_idx\":" << ob.group_idx
                            << ",\"shots\":" << ob.shots << "}";
                     }
                     js << "]}";
                     write_json_file(js.str());
+                }
+                if (!null_backend && !allow_rus_failure && (!br.rus_guarantee_valid || br.rus_failures > 0)) {
+                    return 2;
                 }
                 return 0;
             }
@@ -1283,9 +1346,32 @@ int main(int argc, char* argv[]) {
                       << r.magic_min << ".." << r.magic_max << "; largest live register (all shots) "
                       << r.live_max << (r.n_over_cap ? "  WARNING: " + std::to_string(r.n_over_cap) +
                                          " shot(s) above the cap" : std::string()) << "\n"
-                      << "\n=== Results ===\n"
-                      << "Estimated probability: " << r.probability << "\n"
-                      << "Samples: " << r.nr_samples;
+                      << "\n=== Results ===\n";
+            if (null_backend) {
+                std::cout << "Estimated probability: (omitted -- synthetic --null-backend dry run; no physical estimate or confidence guarantee)\n";
+            } else {
+                std::cout << "Estimated probability: " << r.probability << "\n";
+            }
+            if (r.rus_max_ladders > 0 || r.rus_failures > 0) {
+                std::cout << "RUS cap: " << r.rus_cap_used
+                          << "  Max ladders/shot: " << r.rus_max_ladders
+                          << "  Failures: " << r.rus_failures
+                          << "  Failed shots: " << r.rus_failed_shots << "/" << r.nr_samples
+                          << "  Sys error bound: " << std::scientific << r.rus_sys_error_bound
+                          << std::defaultfloat
+                          << "  Guarantee valid: " << (r.rus_guarantee_valid ? "true" : "false") << "\n";
+                if (!r.rus_guarantee_valid || r.rus_failures > 0) {
+                    std::cerr << "WARNING: capped RUS failure/systematic-error warning: rus_failures="
+                              << r.rus_failures << ", failed_shots=" << r.rus_failed_shots
+                              << "/" << r.nr_samples << ", sys_error_bound="
+                              << std::scientific << r.rus_sys_error_bound << std::defaultfloat
+                              << (r.rus_guarantee_valid
+                                      ? " (reserved inside precision budget)"
+                                      : " (exceeds requested precision; confidence guarantee INVALID)")
+                              << "\n";
+                }
+            }
+            std::cout << "Samples: " << r.nr_samples;
             if (r.used_adaptive && r.static_samples_ref > 0)
                 std::cout << " (vs static " << (cap_opt_sampling ? "ZS " : "Hoeffding ")
                           << r.static_samples_ref << ": "
@@ -1299,14 +1385,20 @@ int main(int argc, char* argv[]) {
                 std::ostringstream js;
                 js << std::fixed << std::setprecision(6)
                    << "{\"schema\":1,\"task\":\"task2_cap\""
+                   << ",\"synthetic\":" << (null_backend ? "true" : "false")
+                   << ",\"result_kind\":\"" << (null_backend ? "synthetic_profile" : "physical") << "\""
                    << ",\"circuit\":\"" << json_escape(dir + circuit + ".qasm") << "\""
                    << ",\"cap\":" << cap_live
                    << ",\"adaptive_requested\":" << (cap_adaptive ? "true" : "false")
                    << ",\"used_adaptive\":" << (r.used_adaptive ? "true" : "false")
                    << ",\"opt_sampling\":" << (cap_opt_sampling ? "true" : "false")
-                   << ",\"precision\":" << precision
-                   << ",\"confidence\":" << confidence_level
-                   << ",\"seed\":" << seed
+                   << ",\"requested_precision\":" << precision
+                   << ",\"requested_confidence\":" << confidence_level;
+                if (!null_backend && r.rus_guarantee_valid) {
+                    js << ",\"precision\":" << precision
+                       << ",\"confidence\":" << confidence_level;
+                }
+                js << ",\"seed\":" << seed
                    << ",\"threads\":" << num_threads
                    << ",\"pivot_policy\":\"" << pivot_policy_name(pivot_policy) << "\""
                    << ",\"max_age\":" << pivot_max_age
@@ -1323,12 +1415,21 @@ int main(int argc, char* argv[]) {
                    << ",\"samples\":" << r.nr_samples
                    << ",\"static_samples_ref\":" << r.static_samples_ref
                    << ",\"l1_norm\":" << r.l1_norm
+                   << ",\"rus_cap\":" << r.rus_cap_used
+                   << ",\"rus_max_ladders\":" << r.rus_max_ladders
+                   << ",\"rus_failures\":" << r.rus_failures
+                   << ",\"rus_failed_shots\":" << r.rus_failed_shots
+                   << ",\"rus_sys_error_bound\":" << std::scientific << r.rus_sys_error_bound << std::fixed
+                   << ",\"rus_stat_precision\":" << r.rus_stat_precision
+                   << ",\"rus_guarantee_valid\":" << (r.rus_guarantee_valid ? "true" : "false")
                    << ",\"over_cap_virtualized\":" << r.over_cap_virtualized
                    << ",\"hw_cost_before\":" << r.hw_cost_before
-                   << ",\"hw_cost_after\":" << r.hw_cost_after
-                   << ",\"probability\":" << r.probability
-                   << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability)
-                   << ",\"offline_plan_ms\":" << std::setprecision(3) << (r.plan_time_s * 1e3)
+                   << ",\"hw_cost_after\":" << r.hw_cost_after;
+                if (!null_backend) {
+                    js << ",\"probability\":" << r.probability
+                       << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability);
+                }
+                js << ",\"offline_plan_ms\":" << std::setprecision(3) << (r.plan_time_s * 1e3)
                    << ",\"total_wall_s\":" << std::setprecision(6) << r.total_time_s;
                 if (prof_adapter) {
                     js << ",\"latency_profile\":";
@@ -1346,6 +1447,17 @@ int main(int argc, char* argv[]) {
                 }
                 js << "}";
                 write_json_file(js.str());
+            }
+            if (!null_backend && !allow_rus_failure && (!r.rus_guarantee_valid || r.rus_failures > 0)) {
+                if (reference) ref_adapter.report(std::cout);
+                if (profile_latency && prof_adapter) prof_adapter->report_line(std::cout);
+                if (routed_adapter) routed_adapter->print_summary(std::cout);
+                if (hw_report && hw_adapter) {
+                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
+                        ? prof_adapter->inter_step_p50_us() : 5.0;
+                    hw_adapter->print_table(std::cout, p50);
+                }
+                return 2;
             }
         } else { // task2
             std::cout << "=== Hybrid PBC (Task 2) ===\n"

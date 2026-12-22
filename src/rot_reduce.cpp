@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -1065,6 +1066,16 @@ int& two_sided_test_shift() { static int shift = 0; return shift; }
 int& complete_readouts_mode() { static int m = 0; return m; }
 bool& min_area_mode() { static bool m = false; return m; }
 
+namespace {
+ReorderAudit* g_active_audit = nullptr;
+long g_active_dp_limit = 250000;
+}  // namespace
+
+void set_active_reorder_audit(ReorderAudit* audit, long dp_prefix_limit) {
+    g_active_audit = audit;
+    g_active_dp_limit = dp_prefix_limit;
+}
+
 const char* reorder_opt_name(ReorderOpt o) {
     switch (o) {
         case ReorderOpt::Width:         return "width";
@@ -2040,11 +2051,15 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             compute_aux_metrics(res.order, res.m);
             res.mx = res.m.mx;
             res.area = res.m.area;
+            const int audit_beam_mx = res.mx;
+            int audit_greedy_mx = -1;
+            int audit_qreuse_mx = -1;
 
-            auto consider_cand = [&](std::vector<int>&& cord) {
+            auto consider_cand = [&](std::vector<int>&& cord, int* out_mx = nullptr) {
                 if (static_cast<int>(cord.size()) != K) return;
                 OrderMetrics cm;
                 eval_order(cord, cm);
+                if (out_mx) *out_mx = cm.mx;
                 const bool take = default_obj
                     ? (cm.mx < res.m.mx || (cm.mx == res.m.mx && cm.area < res.m.area))
                     : better_metrics(cm, res.m);
@@ -2077,7 +2092,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                     flipb(D, best_j);
                     gord.push_back(best_j);
                 }
-                consider_cand(std::move(gord));
+                consider_cand(std::move(gord), &audit_greedy_mx);
             }
 
             // Candidate 3: commuting qubit-reuse seeded order (note Open Question 2)
@@ -2085,7 +2100,63 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                 std::vector<int> ev_ops(K);
                 for (int e = 0; e < K; ++e) ev_ops[e] = events[e].op;
                 auto rord = qubit_reuse_event_order(n, ops, ev_ops, pred);
-                consider_cand(std::move(rord));
+                consider_cand(std::move(rord), &audit_qreuse_mx);
+            }
+
+            if (g_active_audit) {
+                ReorderAudit& au = *g_active_audit;
+                au.n_qubits = n;
+                au.k_events = K;
+                au.beam_width = B;
+                au.input_peak = res.mx0 + 1;
+                au.beam_only_peak = audit_beam_mx + 1;
+                au.greedy_only_peak = (audit_greedy_mx >= 0) ? (audit_greedy_mx + 1) : -1;
+                au.qreuse_only_peak = (audit_qreuse_mx >= 0) ? (audit_qreuse_mx + 1) : -1;
+                au.combined_peak = std::min(res.mx, res.mx0) + 1;
+                // Exact bottleneck DP over legal downsets D of the identical post-reduction DAG `pred`.
+                const auto dp_t0 = std::chrono::steady_clock::now();
+                std::map<Bits, int> cur_layer;
+                cur_layer.emplace(empty, eval_L(empty));
+                long total_states = 1;
+                bool ok = true;
+                std::vector<Bits> dp_ker;
+                for (int step = 0; step < K && ok; ++step) {
+                    std::map<Bits, int> nxt_layer;
+                    for (const auto& [D, best_prev] : cur_layer) {
+                        int SD = 0;
+                        if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(D, dp_ker);
+                        for (int j = 0; j < K; ++j) {
+                            if (!available(D, j)) continue;
+                            Bits D2 = D;
+                            flipb(D2, j);
+                            int cur_l = 0;
+                            if (step + 1 < K) {
+                                cur_l = use_gc ? (SD + gc.delta_at(dp_ker, j)) : cf.L(D2);
+                            }
+                            const int val = std::max(best_prev, cur_l);
+                            auto it = nxt_layer.find(D2);
+                            if (it == nxt_layer.end()) {
+                                nxt_layer.emplace(std::move(D2), val);
+                            } else if (val < it->second) {
+                                it->second = val;
+                            }
+                        }
+                        if (static_cast<long>(nxt_layer.size()) + total_states > g_active_dp_limit) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (!ok) break;
+                    total_states += static_cast<long>(nxt_layer.size());
+                    cur_layer = std::move(nxt_layer);
+                }
+                const auto dp_t1 = std::chrono::steady_clock::now();
+                au.dp_ms = std::chrono::duration<double, std::milli>(dp_t1 - dp_t0).count();
+                au.dp_prefixes = total_states;
+                au.dp_solved = ok && cur_layer.size() == 1;
+                if (au.dp_solved) {
+                    au.dp_peak = cur_layer.begin()->second + 1;
+                }
             }
 
             // Candidate 4: layer-packing order (disjoint-support commuting layers)
@@ -2750,7 +2821,39 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     if (st.rot_out != st.rot_in - st.rot_deleted)
         throw std::logic_error("free_group_pass: rotation count mismatch");
     lines = std::move(res);
+    if (g_active_audit) {
+        g_active_audit->t_in = st.magic_in;
+        g_active_audit->magic_out = st.magic_out;
+        g_active_audit->pass_cut_after = st.cut_after;
+        if (g_active_audit->k_events == 0) {
+            if (st.magic_out == 0) {
+                g_active_audit->dp_solved = true;
+                g_active_audit->dp_prefixes = 1;
+                g_active_audit->input_peak = g_active_audit->dp_peak =
+                    g_active_audit->beam_only_peak = g_active_audit->combined_peak = 0;
+            } else if (st.magic_out == 1) {
+                g_active_audit->k_events = 1;
+                g_active_audit->dp_solved = true;
+                g_active_audit->dp_prefixes = 2;
+                g_active_audit->input_peak = g_active_audit->dp_peak =
+                    g_active_audit->beam_only_peak = g_active_audit->combined_peak = 1;
+            }
+        }
+    }
     st.n_aux = n_aux;
     st.ran = 1;
     return st;
+}
+
+ReorderAudit audit_reorder_post_reduction(const std::vector<std::string>& lines_in,
+                                          int q_count,
+                                          int complete_mode,
+                                          long dp_prefix_limit) {
+    ReorderAudit au;
+    au.n_qubits = q_count;
+    std::vector<std::string> copy = lines_in;
+    set_active_reorder_audit(&au, dp_prefix_limit);
+    (void)free_group_pass(copy, q_count, 4, complete_mode);
+    set_active_reorder_audit(nullptr);
+    return au;
 }
