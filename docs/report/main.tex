@@ -557,14 +557,33 @@ $G(12,\tfrac{1}{2})$ ($s{=}7039$)$^*$ & \code{off} & 12 & 4,096 & 3.85 & 6 & 4 &
 
 \paragraph{CPU kernel performance and multi-core scaling.}
 \tool{} uses auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or GCC/Clang C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries under default \code{newest} single-qubit blocks), and dynamic chunked shot scheduling via a shared atomic counter.
-Reporting medians across $5$ repeats ($3$ repeats for the multi-second $1\mathrm{k}$/$10\mathrm{k}$-shot runs; \code{results/bench\_release\_suite.json}, AC power, seed~7), with both shot-loop and total (compile + sampling) wall times shown side by side:
-\begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{IBM Eagle full $d=5$ ($127$q, $W=23$, $1$ shot):} runs in \textbf{$1.65\;\mathrm{s}$ total} ($1.21\;\mathrm{s}$ shot loop, $0.43\;\mathrm{s}$ compile) on $1$ thread, reaching \textbf{$1.40\;\mathrm{s}$ total} ($0.88\;\mathrm{s}$ shots) on $4$ threads and \textbf{$1.33\;\mathrm{s}$ total} ($0.82\;\mathrm{s}$ shots) on $8$ threads.
-  \item \textbf{Harvard--QuEra-inspired hIQP ($48$q, in-block $\CX$, $44\;\CCZ$, $M=132\to 132$, $W=20$, $1{,}000$ shots):} runs in \textbf{$12.65\;\mathrm{s}$ total} ($12.61\;\mathrm{s}$ shots) on $1$ thread and \textbf{$8.80\;\mathrm{s}$ total} ($8.74\;\mathrm{s}$ shots) on $4$ threads ($100$ shots, $5$ repeats: $1.31 / 0.91 / 0.86\;\mathrm{s}$ total at $1/4/8$T). Note that single-run $4$T wall time on this laptop ranges from $6.5\;\mathrm{s}$ (Table~\ref{tab:large}) to $8.8\;\mathrm{s}$ due to Apple~M4 P/E-core scheduling variance, which is why multi-repeat medians are quoted here.
-  \item \textbf{Sycamore-inspired $K=18, N_D=40$ (seed~2021, $160\to 76$ magic, \code{joint}, $W=11$, $1{,}000$ shots):} shot wall time scales \textbf{$4.88\times$} from $281.8\;\mathrm{ms}$ ($1$T) $\to 80.8\;\mathrm{ms}$ ($4$T) $\to 57.8\;\mathrm{ms}$ ($8$T) ($557.3 / 359.2 / 334.5\;\mathrm{ms}$ total).
-  \item \textbf{Ising-1D $100$q $3$-step ($W=4$):} $1{,}000$-shot sampling scales \textbf{$4.72\times$} ($431.7 \to 125.3 \to 91.4\;\mathrm{ms}$ at $1/4/8$T; $795.5 / 493.1 / 456.4\;\mathrm{ms}$ total), and $10{,}000$-shot sampling scales \textbf{$3.21\times$} ($4.30 \to 1.59 \to 1.34\;\mathrm{s}$ shots; $4.66 / 1.98 / 1.82\;\mathrm{s}$ total).
-\end{itemize}
-Because dedicated compute nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) gives linear shot throughput at scale.
+Table~\ref{tab:cpu-scaling} summarizes median shot-loop and total (compile + sampling) wall times across $1$, $4$, and $8$ threads on Apple~M4 (\code{results/bench\_release\_suite.json}, AC power, seed~7).
+Cache-resident workloads ($W_{\mathrm{peak}}\le 11$) achieve up to $4.7\times$--$4.9\times$ shot-loop scaling on $8$ threads, whereas memory-bandwidth-bound wide registers ($W_{\mathrm{peak}}=20\text{--}23$) see modest multi-thread gains ($1.4\times$--$1.6\times$).
+Because dedicated HPC compute nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) delivers linear shot throughput at scale.
+
+\begin{table}[htb]
+\centering
+\caption{\textbf{CPU kernel performance and multi-core scaling on Apple~M4 (AC power, seed~7; \code{results/bench\_release\_suite.json}).} Values are medians of $5$ repeats ($3$ repeats for the multi-second $1\mathrm{k}$-shot hIQP and $10\mathrm{k}$-shot Ising runs). \textbf{Total} includes single-threaded offline compilation plus sampling; \textbf{Scaling} is the shot-loop speedup from $1$ thread to the highest tested thread count.}\label{tab:cpu-scaling}
+\smallskip
+\scriptsize\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}l r r rrr rrr r@{}}
+\toprule
+ & & & \multicolumn{3}{c}{\textbf{Shot-loop time}} & \multicolumn{3}{c}{\textbf{Total wall time}} & \textbf{Shot}\\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+\textbf{Workload} & \textbf{Shots} & $W_{\mathrm{pk}}$ & \textbf{1T} & \textbf{4T} & \textbf{8T} & \textbf{1T} & \textbf{4T} & \textbf{8T} & \textbf{scaling}\\
+\midrule
+Eagle full $d{=}5$ ($127$q) & 1 & 23 & 1.21\,s & 0.88\,s & 0.82\,s & 1.65\,s & 1.40\,s & 1.33\,s & 1.49$\times$\\
+Harvard hIQP ($48$q, in-blk $\CX$) & 100 & 20 & 1.27\,s & 0.85\,s & 0.77\,s & 1.31\,s & 0.91\,s & 0.86\,s & 1.64$\times$\\
+Harvard hIQP ($48$q, in-blk $\CX$)$^\dagger$ & 1,000 & 20 & 12.61\,s & 8.74\,s & --- & 12.65\,s & 8.80\,s & --- & 1.44$\times$\\
+Sycamore $K{=}18, N_D{=}40$ ($53$q) & 1,000 & 11 & 281.8\,ms & 80.8\,ms & 57.8\,ms & 557.3\,ms & 359.2\,ms & 334.5\,ms & \textbf{4.88$\times$}\\
+Ising-1D $3$-step ($100$q) & 1,000 & 4 & 431.7\,ms & 125.3\,ms & 91.4\,ms & 795.5\,ms & 493.1\,ms & 456.4\,ms & \textbf{4.72$\times$}\\
+Ising-1D $3$-step ($100$q) & 10,000 & 4 & 4.30\,s & 1.59\,s & 1.34\,s & 4.66\,s & 1.98\,s & 1.82\,s & \textbf{3.21$\times$}\\
+\bottomrule
+\end{tabular}
+\begin{flushleft}
+{\scriptsize $^\dagger$Single-run $4$T wall time on Apple~M4 ranges from $6.5\;\mathrm{s}$ (Table~\ref{tab:large}) to $8.8\;\mathrm{s}$ due to performance/efficiency-core scheduling variance; multi-repeat medians are therefore reported here.}
+\end{flushleft}
+\end{table}
 
 \FloatBarrier
 \subsection{Task~2 hybrid estimation benchmarks}\label{sec:task2-bench}
