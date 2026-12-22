@@ -161,10 +161,23 @@ def host_meta() -> Dict[str, Any]:
     }
 
 
+_TEMP_PATH_RE = re.compile(r"/(?:var/folders/[^\s\"']+/T|tmp)/[^\s\"'/]+/")
+
+
+def _sanitize_temp_paths(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _sanitize_temp_paths(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_temp_paths(x) for x in obj]
+    if isinstance(obj, str):
+        return _TEMP_PATH_RE.sub("", obj)
+    return obj
+
+
 def save_json(path: Path, data: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.write_text(json.dumps(_sanitize_temp_paths(data), indent=2) + "\n")
     tmp.replace(path)
     print(f"  [saved] {path}", flush=True)
 

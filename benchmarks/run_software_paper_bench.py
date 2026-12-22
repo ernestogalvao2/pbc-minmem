@@ -705,9 +705,16 @@ def main():
             if "peak_live" not in row[pol]:
                 raise SystemExit(f"Exp D latency failed on {row['circuit']} [{pol}]: {row[pol]}")
 
+    def _sanitize_temp_paths(obj):
+        if isinstance(obj, dict):
+            return {k: (os.path.basename(v) if k == "circuit" and isinstance(v, str) and (v.startswith("/var/folders/") or v.startswith("/tmp/")) else _sanitize_temp_paths(v)) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_sanitize_temp_paths(x) for x in obj]
+        return obj
+
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w") as f:
-        json.dump(out, f, indent=2)
+        json.dump(_sanitize_temp_paths(out), f, indent=2)
     print(f"\nSaved complete benchmark results to {args.out}", flush=True)
 
 

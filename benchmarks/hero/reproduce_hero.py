@@ -48,16 +48,22 @@ def run_smoke_hero() -> None:
             10,
         ),
         (
-            "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, 100 exact shots)",
+            "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, joint, 100 exact shots)",
+            generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0],
+            ["--reorder", "--complete-readouts", "joint"],
+            7,
+        ),
+        (
+            "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, xyz, 100 exact shots)",
             generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0],
             ["--reorder", "--complete-readouts", "xyz"],
             13,
         ),
         (
-            "Google Sycamore 53q OTOC (K=18, N_D=50, seed=2021, 20 exact shots)",
+            "Google Sycamore 53q OTOC (K=18, N_D=50, seed=2021, joint, 20 exact shots)",
             generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=50, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0],
-            ["--reorder", "--complete-readouts", "xyz"],
-            17,
+            ["--reorder", "--complete-readouts", "joint"],
+            13,
         ),
     ]
     print("\n==> Headline published-circuit exact sampling checks", flush=True)

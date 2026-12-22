@@ -72,9 +72,9 @@ out=$(errmsg --task1 "$W/" aux --shots -5); echo "$out" | grep -q "shots must be
 for mode in "--vq 1" "--vq 1 --mbqc" "--cap 1000"; do
   out=$(errmsg --task2 "$W/" ro2 $mode --precision 1e-7 --seed 7); echo "$out" | grep -q "Hoeffding bound asks for"
   check "--task2 $mode --precision 1e-7: clear error, no allocation" $? "$out"
-  out=$(errmsg --task2 "$W/" ro2 $mode --confidence 1.5 --seed 7); echo "$out" | grep -qE "confidence must (lie strictly between|be in)"
+  out=$(errmsg --task2 "$W/" ro2 $mode --confidence 1.5 --seed 7); echo "$out" | grep -qE "confidence must (lie strictly between|lie in|be in)"
   check "--task2 $mode --confidence 1.5 refused" $? "$out"
-  out=$(errmsg --task2 "$W/" ro2 $mode --precision 0 --seed 7); echo "$out" | grep -qE "precision must (be positive|be in)"
+  out=$(errmsg --task2 "$W/" ro2 $mode --precision 0 --seed 7); echo "$out" | grep -qE "precision must (be positive|lie in|be in)"
   check "--task2 $mode --precision 0 refused" $? "$out"
 done
 
