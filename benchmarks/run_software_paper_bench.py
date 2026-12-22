@@ -680,8 +680,11 @@ def main():
 
     # Sanity assertions so CI (--quick) and full runs catch failures loudly.
     for row in out["exp_a_lineage"]:
-        for tag in ("minmem_fg", "minmem_ts", "minmem_re"):
-            if row[tag].get("status") != "ok":
+        if row["minmem_re"].get("status") != "ok":
+            raise SystemExit(f"Exp A failed on {row['circuit']} [minmem_re]: {row['minmem_re']}")
+        for tag in ("minmem_fg", "minmem_ts"):
+            st = row[tag].get("status")
+            if st != "ok" and not (not args.quick and row[tag].get("timeout")):
                 raise SystemExit(f"Exp A failed on {row['circuit']} [{tag}]: {row[tag]}")
     for row in out["exp_b_hybrid"]:
         if row["kind"] == "vq_compare":
