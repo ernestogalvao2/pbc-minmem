@@ -2,21 +2,23 @@
 
 By **Ernesto F. Galvão**
 
-**Adaptive Pauli-based computation and hybrid estimation with a limited quantum register**
+**Adaptive Pauli-based computation, hybrid estimation, and controller-latency profiling**
 
-PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classically controlled Pauli measurements. Use it for **Task 1** (exact sampling from the circuit's output distribution with qubit reuse), **Task 2** (hybrid estimation of an output probability or QWC-grouped multi-observable Hamiltonian under a live magic-qubit cap), or **controller latency, topology routing, qubit-lifetime, and MCMR blast-radius profiling** for HPC–QPU integration. The compiler, SIMD deferred-top compressed CPU simulator, C/Python API (`libpbc`), reference adapter, declarative hardware profiles, and profiling tools have zero external dependencies beyond a C++17 compiler and Make.
+Repository: <https://github.com/ernestogalvao2/pbc-minmem> (Version `2.0.0`)
+
+PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classically controlled Pauli measurements. Use it for **Task 1** (exact sampling from the circuit's output distribution with qubit reuse), **Task 2** (hybrid estimation of an output probability or QWC-grouped multi-observable Hamiltonian under a live magic-qubit cap), or **controller latency, topology routing, qubit-lifetime, and MCMR blast-radius profiling** for HPC–QPU integration. The compiler, SIMD deferred-top compressed CPU simulator, C/Python API (`libpbc`), reference adapter, declarative hardware profiles, and profiling tools have zero external dependencies beyond a GCC/Clang C++17 compiler and Make.
 
 ## Self-contained documentation bundle
 
-- **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 2.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage (with `--allow-rus-failure` and synthetic-vs-physical provenance), fair `28/28` post-reduction DP vs. beam-only ordering audit (`make bench-dp-fair`), v2 SIMD/deferred-top CPU speedups, lifetime–CNOT Pareto pivoting and causal feedback depth, metric-closure Steiner-tree routing accounting across four preset architectures, hardware-inspired circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy trajectory & blast-radius findings, HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins, and an archived v1.0 external-tool comparison appendix (`CompHybPBC`, `PACTS`, Qiskit Aer, `Clifft 0.15.0`, and PennyLane/Catalyst). Editable source: [docs/report/main.tex](docs/report/main.tex).
-- **Companion theory paper** (*Reducing quantum memory in Pauli-based computation*, forthcoming on arXiv) — Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound ($t>0$; single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion (Theorem 3.2), native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and published hardware-circuit benchmarks.
+- **[Software paper & practical guide (`docs/PBC-MinMem.pdf`)](docs/PBC-MinMem.pdf)** — Version 2.0.0: PBC primer, public PBC software ecosystem, scratch-free Task 1 & Task 2 usage (with `--allow-rus-failure` and synthetic-vs-physical provenance), post-reduction block-aware exact DP vs. `--reorder` benchmark (`32/32` standard curated + `197/200` $G(n,\tfrac{1}{2})$ random graph-state stress instances via `make bench-dp-fair`), v2 SIMD/deferred-top CPU speedups (5-repeat medians), lifetime–CNOT Pareto pivoting and explicit feedback depth, metric-closure Steiner-tree (KMB 2-approx) routing accounting across four preset architectures, hardware-inspired circuit benchmarks ([`benchmarks/hero/`](benchmarks/hero/)), closed-loop Eagle noisy trajectory & blast-radius findings, HPC–QPU integration with opt-in `backends/{mpi,gpu,mps}` plug-ins, and an external-tool comparison appendix (live v2.0.0 Qiskit Aer~0.18.4 plus audited v1.0 baselines for `CompHybPBC`, `PACTS`, `Clifft 0.15.0`, and PennyLane/Catalyst). Editable source: [docs/report/main.tex](docs/report/main.tex).
+- **Companion theory paper** (*Reducing quantum memory in Pauli-based computation*, forthcoming on arXiv) — Derivations of the $\min(n+1, \lfloor t/2\rfloor+1, \lfloor(t+m)/3\rfloor+1)$ peak bound ($t>0$; single-readout $t/3$ slope), fixed-order optimality, optimal joint readout completion, symmetric native CS/CCZ decompositions and block-packing tradeoffs, adaptive hybrid estimation guarantees, single-readout $m=1$ boundaries, and hardware-inspired circuit benchmarks.
 
-The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126). Version 2.0 adds:
+The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126). Version 2.0.0 adds:
 
-- Free-group reductions, early output-parity readouts, heuristic gate reordering (with `--target-width` / `--opt` slack control and direct $L_*$-scored partial-readout search), and native `--complete-readouts joint` completion (Paper 1 Thm. 3.2; default in Task 2 `--cap`).
-- Native CS and CCZ resources, continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic atomic work-stealing.
-- Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and 60-gate beam/DP scaling.
-- 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware`), causal feedback depth, `--hw-report` scorecards, four preset profiles (`profiles/`) with metric-closure Steiner-tree routing accounting (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
+- Free-group reductions, early output-parity readouts, block-aware heuristic gate reordering (with `--target-width` / `--opt` slack control and $L_*$-scored partial-readout search for $K\le 160, n\le 128$), and native `--complete-readouts joint` optimal completion (default in Task 2 `--cap`).
+- Native CS and CCZ resources (with the companion paper's symmetric diagonal-Clifford channel decompositions), continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / GCC-Clang scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic chunked shot scheduling.
+- Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`, shipped example `examples/observables_tfim6.txt`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and `--max-v` up to `48` (`60` internally).
+- 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware`), explicit feedback depth, unified single-clock `--hw-report` scorecards, four preset profiles (`profiles/`) with KMB 2-approx Steiner-tree routing accounting (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
 - Thin mutex-serialized C ABI + zero-dependency Python wrapper (`libpbc`, [`python/pbc_minmem.py`](python/pbc_minmem.py)) and separate opt-in simulation plug-ins under [`backends/mpi/`](backends/mpi/), [`backends/gpu/`](backends/gpu/), and [`backends/mps/`](backends/mps/).
 
 ## Try it in three minutes
@@ -31,7 +33,7 @@ make -j4 pbc libpbc
 python3 python/pbc_minmem.py   # optional C/Python ctypes wrapper self-test
 ```
 
-The first command returns a two-bit histogram. The second estimates a single probability near 0.3923 (15 distinct compiled circuits, 3,826 samples, at most two live magic qubits). Remove `--reference-backend` for the fast SIMD compressed CPU simulator.
+The first command returns a two-bit histogram (keys listed left-to-right in `measure`-statement order). The second estimates a single probability `0.4008` (exact `0.3923`, 15 distinct compiled circuits, 3,826 samples, at most two live magic qubits). Remove `--reference-backend` for the fast SIMD compressed CPU simulator.
 
 ## Profile controller latency, lifetimes, routing, and large-scale structure
 
@@ -39,14 +41,14 @@ The first command returns a two-bit histogram. The second estimates a single pro
 # 1. Pure in-shot classical latency, qubit dwell times, and 5-platform scorecard (<=63 live qubits)
 ./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --shots 10 --seed 7 \
   --null-backend --profile-latency --hw-report --pivot-policy weighted --age-weight 2.0 \
-  --trace-shot /tmp/shot0.jsonl --json /tmp/summary.json
+  --trace-shot build/shot0.jsonl --json build/summary.json
 
-# 2. Exact Steiner-tree routing overhead against a preset architecture profile
+# 2. Steiner-tree (KMB 2-approx) routing accounting with exact 4-pass parity fan-in
 ./build/pbc --task1 examples/large/tfim2d_8x8_2.qasm --mbqc --reorder --shots 10 --seed 7 \
-  --target-arch sc-heavyhex --null-backend --profile-latency --json /tmp/routed.json
+  --target-arch sc-heavyhex --null-backend --profile-latency --json build/routed.json
 
 # 3. Structural scaling probe on arbitrarily wide circuits (dummy-outcome simulation)
-./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --dummy --shots 10 --seed 7 --json /tmp/dummy.json
+./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --dummy --shots 10 --seed 7 --json build/dummy.json
 
 # 4. Run the minimal LiveBackend hardware-budget example
 make demo-adapter
@@ -57,16 +59,15 @@ make demo-adapter
 
 The core `pbc` binary stays strictly exact and zero-dependency. Three optional `LiveBackend` plug-ins live under `backends/`:
 
-- **`backends/mpi/` (exact distributed CPU):** `make pbc-mpi && make test_mpi_backend` (requires OpenMPI/MPICH).
-- **`backends/gpu/` (exact CUDA GPU):** `make check-gpu-headers` (build on CUDA nodes via `make -C backends/gpu`).
+- **`backends/mpi/` (exact distributed CPU):** `make pbc-mpi && make test_mpi_backend` (requires OpenMPI/MPICH; verified exact on 2 and 4 ranks).
+- **`backends/gpu/` (untested CUDA GPU source sketch):** header syntax verified via `make check-gpu-headers` (build on CUDA nodes via `make -C backends/gpu`; not yet validated on physical GPU hardware in this CPU-only release).
 - **`backends/mps/` (experimental online compressed-window MPS prototype):** `make pbc-mps && make test_mps_backend`.
 
 ## Verify everything
 
 ```sh
-make -j4 test                 # 34 core C++ and CLI regression suites
-make bench-dp-fair            # fair post-reduction exact DP vs. beam-only audit
-make test_mps_backend         # experimental online MPS self-test
+make -j4 test                 # 35 core C++, CLI, and MPS regression suites
+make bench-dp-fair            # build post-reduction block-aware exact DP vs. reorder binary
 make test_mpi_backend         # optional: distributed MPI exactness test (np=2, 4)
 python3 python/pbc_minmem.py  # C ABI + Python ctypes wrapper self-test
 make paper-check              # 9 sampling schedules and 4 capped estimates (Python 3.10+)

@@ -1,21 +1,26 @@
 # PBC-MinMem option reference
 
-Generated from the current build with `./build/pbc --help`. The [usage guide](usage.md) explains which combinations to use, estimator assumptions and limitations.
+Generated verbatim from the current build with `./build/pbc --help`. The [usage guide](usage.md) explains which combinations to use, `--observables` syntax, Python API defaults, estimator assumptions, and limitations.
 
 ```text
-PBC-MinMem — Pauli-Based Computation compiler and simulator
-  (C++ port of Peres & Galvao, Quantum 7, 1126 (2023))
+PBC-MinMem 2.0.0 — Pauli-Based Computation compiler and simulator
+  (builds on CompHybPBC: Peres & Galvao, Quantum 7, 1126 (2023))
 
 Usage:
   ./build/pbc --task1 <dir> <circuit> [options]
   ./build/pbc --task1 <circuit.qasm> [options]    (auto scratch dir)
   ./build/pbc --task2 <dir> <circuit> [options]
   ./build/pbc --task2 <circuit.qasm> [options]    (auto scratch dir)
+  ./build/pbc --help | -h | --version
 
 Arguments:
   <dir>           Directory containing the input .qasm file
   <circuit>       Name of the .qasm file (without extension)
   <circuit.qasm>  Path to a .qasm file (runs in a temp dir cleaned up on exit)
+
+Conventions:
+  Histogram keys list measurement outcomes left-to-right in measure-statement
+  order (bit 0 = first measure line; reverse of Qiskit display order).
 
 Task 1 options (PBC compilation + simulation):
   --shots N          Number of shots (default: 1024)
@@ -24,22 +29,17 @@ Task 1 options (PBC compilation + simulation):
   --greedy-order N   Greedy optimizer order (default: -1 = off)
   --seed N           RNG seed (default: 0 = random)
   --threads N        Number of threads (default: 1)
-  --h-gadget         Gadgetize internal H gates for larger phase poly regions
   --mbqc             Use MBQC tableau pipeline (incremental CliffordTableau)
   --o1               Use O1-order tableau pipeline + Theorem 1 weight recording
-  --lc [N]           LC pre-optimisation (implies --o1). N = max LC iterations (default: 1000)
-  --precompile ORDER 1WQC pre-compilation (ORDER: o1, o2, o3)
   --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a
-                     non-dyadic angle (default 20; string and --mbqc pipelines)
+                     non-dyadic angle (1..52, default 20; string and --mbqc pipelines)
   --allow-rus-failure
                      Exit 0 instead of 2 on physical runs when bounded RUS ladders
-                     incur failures or eps_sys >= precision
-  --free-gadgets     Delete free T/T† gadgets before compiling (normal-form
-                     theory of arXiv:2610.30315; output law unchanged); Task 1 also
-                     reduces CS/CCZ blocks with a free qubit to Clifford + Z
-                     measurement.  No rotations (use --free-groups).  Any Task 1
-                     pipeline; Task 2: T/T†
-                     only, before the virtual gadgets are chosen
+                     incur failures (Task 1) or eps_sys >= precision (Task 2)
+  --free-gadgets     Delete free T/T† gadgets before compiling (output law unchanged);
+                     Task 1 also reduces CS/CCZ blocks with a free qubit to Clifford +
+                     Z measurement. No rotations (use --free-groups). Any Task 1
+                     pipeline; Task 2: T/T† only, before virtual gadgets are chosen
   --merge-commuting  Merge T/T† gates whose rotation-frame axes are equal up to
                      sign, after moving each back past commuting gates (unitary;
                      Task 1, any pipeline)
@@ -47,65 +47,60 @@ Task 1 options (PBC compilation + simulation):
                      and every CS/CCZ block by its free subgroup: free parts measured
                      with auxiliary qubits, the rest restricted to the outcome
                      (classically controlled Clifford), all-free gates deleted;
-                     iterated.  Rotations rz/p/u1 (generic angle): deleted if
-                     free, else kept.  Output law unchanged.  Task 1 only;
-                     supersedes --free-gadgets
+                     iterated. Rotations rz/p/u1 (generic angle): deleted if free, else
+                     kept. Output law unchanged. Task 1 only; supersedes --free-gadgets
   --two-sided        --free-groups, then measure early every product of readouts
                      that commutes with all magic gates still to come (auxiliary
-                     qubits).  The live magic register is then bounded by the gates
-                     done and by the gates to come (about half as large when there
-                     are fewer T gates than twice the qubits).  Output law
-                     unchanged.  Task 1 only
+                     qubits). Output law unchanged. Task 1 only
   --reorder          --two-sided, after putting the magic gates in a new order
                      (only gates whose Paulis commute are exchanged) chosen to
-                     lower the live magic register; kept only if the predicted
-                     register drops.  Output law unchanged.  Task 1 only
+                     lower the live magic register; does not raise predicted peak
+                     without --target-width. Output law unchanged. Task 1 only
   --complete-readouts [off|z|xyz|joint]
                      Complete partial readouts (m < n) with a commuting stabilizer
                      basis on unread qubits AFTER free-group closure, for early
                      readouts and --reorder (bare flag = xyz; Task 1 default: off).
-                     'joint' runs Paper 1 Thm 3.2 optimal joint completion, achieving
+                     'joint' runs optimal joint completion (Theorem 3.2), achieving
                      floor((t+m)/3)+1 (and floor((g+m)/3)+b_max for blocks). Default
-                     for Task 2 --cap (use 'z' for legacy Z completion).
+                     for Task 2 --cap ('joint' or 'z' supported under --cap).
   --group-rank-cap K Largest rank of a group of commuting T gates for the four
-                     flags above (default 12, 1..63).  A larger value lets a whole
-                     layer of commuting rotations on more qubits form one group
+                     flags above (default 12, 1..63)
   --nf-tree          Write the normal-form PBC tree (reference branch, types,
                      branchers, adaptive layers) to <dir>/output/NF_tree.txt
   --sv-mode M        Statevector representation of the magic register (default and
                      --mbqc pipelines): auto (= compressed, exponential in peak live width)
-                     eager (inherited, 2^t), lazy, compressed
+                     eager (2^t, <=26 total), lazy, compressed
   --msi-name NAME    MSI output file name (default: MSI)
   --output-name NAME Output file name (default: Compilation_data)
   --resources-name N Resources file name (default: Resources_data)
 
 Task 2 options (hybrid PBC):
   --vq N             Number of virtual gadgets, first in circuit order
-                     (= virtual qubits for Clifford+T input)
+                     (= virtual qubits for Clifford+T input; no rz/p/u1)
   --max-magic M      Instead: virtualize the gadgets that leave <= M physical
-                     magic qubits with the fewest samples (exact minimum)
+                     magic qubits with the fewest samples (exact minimum; no rz/p/u1)
   --cap C            [cap] Instead: virtualize T/T†, rz(theta), CS/CS†, CCZ/CCX gadgets
                      until EVERY sample's live magic register is <= C (gate-level
                      sampling; every sample is compiled in the order the selection assumed)
   --adaptive         [cap] Use adaptive decision-tree virtualization
-                     (Bernstein sample count; falls back to static if no fewer samples)
+                     (Bernstein/Bennett or binomial with --opt-sampling; falls back to static if no fewer samples)
   --bennett          [cap --adaptive] Tighten Bernstein to Bennett inequality
   --opt-sampling     [cap] Optimal subtree-l1 importance sampling (Lambda^2 <= E[W^2]) + Zubkov-Serov Binomial bound
-  --hw-virt          [cap] Enable hardware-aware virtualization cost J(V) (links --hw-profile/--target-arch)
-  --w-cx F           [cap] Routing/CX cost weight in J(V)
-  --w-age F          [cap] Age/T2 risk weight in J(V)
-  --w-fb F           [cap] Feedback DAG depth weight in J(V)
+  --hw-virt          [cap] Enable hardware-aware virtualization cost J(V) (default weights: w-cx=0.15, w-age=0.10, w-fb=0.25, w-var=1.0)
+  --w-cx F           [cap] Routing/CX cost weight in J(V) (default with --hw-virt: 0.15)
+  --w-age F          [cap] Age/T2 risk weight in J(V) (default with --hw-virt: 0.10)
+  --w-fb F           [cap] Feedback DAG depth weight in J(V) (default with --hw-virt: 0.25)
   --w-var F          [cap] Variance log(l1^2) weight in J(V) (default: 1.0)
   --over-cap K       [cap] Allow up to K noise-driven virtualizations when reg_base <= cap
-  --over-cap-l1 F    [cap] Max L1 multiplier for --over-cap (default: 2.5)
+  --over-cap-l1 F    [cap] Max L1 multiplier for --over-cap (>= 1.0, default: 2.5)
   --max-v N          [cap] Max virtualized gates / tree depth (1..48, default: 16)
   --max-leaves N     [cap] Max adaptive tree leaves (1..262144, default: 4096)
-  --observables FILE [cap] Batch multi-observable Task 2 (QWC grouping + shared shot pool)
+  --observables FILE [cap] Batch multi-observable Task 2 (QWC grouping + per-group shared shots)
   --no-lower-blocks  [cap] Keep unvirtualized CS/CCZ blocks monolithic instead of
                      lowering them to diagonal 3-T/7-T when that lowers live register
   --no-partial-reduce [cap] Disable partial free-subgroup reduction of CS/CCZ blocks
-  --precision F      Maximum additive error (Hoeffding epsilon; default: 0.01)
-  --confidence F     Confidence level (default: 0.99)
+  --precision F      Maximum additive probability error (epsilon in (0,1); default: 0.01)
+  --confidence F     Confidence level in (0,1) (default: 0.99)
   --greedy-order N   Greedy optimizer order (default: -1 = off)
   --seed N           RNG seed (default: 0 = random)
   --threads N        Number of threads (default: 1)
@@ -124,8 +119,8 @@ Controller, lifetime, and profiling options (Task 1 --mbqc or Task 2 --cap):
   --t1-us F                Override idle T1 relaxation time in us (0 = infinite)
   --t2-us F                Override idle T2 coherence time in us (0 = infinite)
   --idle-scale F           Multiply idle step duration (for ZNE scaling, default: 1.0)
-  --blast-radius           Profile per-read feedback blast radius (feedback vs frame-only)
-  --mitigate M             PBC-native mitigation: none|rem|protect-k|zne|pec
+  --blast-radius           Profile per-read feedback blast radius (Task 1 --mbqc only)
+  --mitigate M             PBC-native mitigation: none|rem|protect-k|zne|pec (Task 1 --mbqc only)
   --protect-k K            Top-K feedback reads for --mitigate protect-k (default: 3)
   --profile-latency        Measure offline compile, inter-step classical latency, and qubit lifetimes
   --hw-report              Print/emit 5-platform timing & MaxAge/T2 scorecard (single pass)
@@ -140,16 +135,17 @@ Controller, lifetime, and profiling options (Task 1 --mbqc or Task 2 --cap):
   --opt OBJ                With --task1 --reorder: width|area|max-age|cx|feedback-depth
   --min-area               With --reorder, accept equal-peak orders with smaller qubit-step area
   --trace-shot FILE        Write shot-0 prepare/measure_release stream as JSONL
-  --json FILE              Write structured JSON summary to FILE ('-' for stdout)
+  --json FILE              Write structured JSON summary to FILE ('-' for stdout; logs go to stderr)
   --scratch                Copy input into an auto-cleaned temporary working directory
   --work-dir DIR           Copy input into DIR and write intermediate files there
 
 Examples:
-  ./build/pbc --task1 circuits/ToyExample1/ Toy1-input --shots 2048
-  ./build/pbc --task2 circuits/ToyExample2/ Toy2-input-hybrid --vq 1
+  ./build/pbc --task1 examples/five_t.qasm --mbqc --reorder --shots 2048
+  ./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling
 ```
 
-## Additional v2.0 CLI flags and provenance fields
+## Notes on v2.0.0 CLI semantics and provenance fields
 
-- `--allow-rus-failure`: allows a physical CLI run (Task 1 `--mbqc` or Task 2 `--cap`) to exit `0` even when bounded repeat-until-success (RUS) ladders incur failures or the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$. Without this flag, physical runs return exit code `2` in those cases.
-- Provenance JSON fields: every JSON summary includes `"synthetic"` (`true`/`false`) and `"result_kind"` (`"physical"`, `"synthetic_profile"`, or `"synthetic_dummy"`). Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.
+- **Removed legacy flags:** `--lc`, `--h-gadget`, and `--precompile` were removed from the public CLI in Version `2.0.0` (passing them exits with status `1` and an explanatory message).
+- **`--allow-rus-failure`:** allows physical CLI runs to exit `0` instead of `2` when bounded repeat-until-success (RUS) ladders incur observed failures (Task 1) or when the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$ (Task 2, where $L_{\max}$ counts only unvirtualized `rz` ladders per branch).
+- **Provenance JSON fields:** every JSON summary (including `--vq` and `--observables`) emits `"version"`, `"synthetic"` (`true`/`false`), `"result_kind"` (`"physical"`, `"synthetic_profile"`, or `"synthetic_dummy"`), and the effective non-zero `"seed"`. Passing `--json -` writes pure JSON to `stdout` and redirects human logs to `stderr`. Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.

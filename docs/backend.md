@@ -13,15 +13,15 @@ A session covers one executed tableau shot. One borrowed object serves one worke
 
 Optionally override `choose_pivot(live_sup, slot_ages, width)` to supply calibration- or topology-aware pivots for `--pivot-policy hw-aware` (returning `-1` falls back to default scoring).
 
-The compiler handles signs and tracks known Z outcomes after release. Ignore `uniform` and `reverse_draw` on an actual device. They synchronize CPU trajectories. `read.gates_feedback` indicates whether this measurement outcome gates a downstream conditional Clifford correction (true real-time feed-forward) or only updates the classical Pauli frame / output bitstring, and `read.causal_depth` records its structural adaptive feedback depth (0 for frame-only). The state must remain coherent between callbacks within a shot. Returning a sampled bit from a new circuit that started with a fresh register would generally be wrong.
+The compiler handles signs and tracks known Z outcomes after release. Ignore `uniform` and `reverse_draw` on an actual device. They synchronize CPU trajectories. `read.gates_feedback` indicates whether this measurement outcome gates an **explicit conditional Clifford** in the compiled pattern (`read.causal_depth` records the longest chain of such explicit conditional-Clifford dependencies, 0 for frame-only). Note that reads marked `gates_feedback = false` can still steer downstream adaptive Pauli bases via Pauli-frame updates after compilation; accordingly, built-in hardware timing models (`HwReportBackend`, `RoutedLiveBackend`, and `demo_adapter`) charge controller and link latency on **every** adaptive read. The state must remain coherent between callbacks within a shot. Returning a sampled bit from a new circuit that started with a fresh register would generally be wrong.
 
 Override `max_live_qubits()` (default 26) if your backend supports up to **63** simultaneous magic wires without dense statevector storage. Built-in adapters and decorators include:
-- [profiling_backend.h](../src/profiling_backend.h): `NullBackend` (`<=63` live) and composable `ProfilingBackend` latency/lifetime/causal-depth decorator.
-- [routed_backend.h](../src/routed_backend.h) & [hw_profile.h](../src/hw_profile.h): `RoutedLiveBackend` (zero-SWAP classical slot recycling, exact 4-pass Steiner-tree parity fan-in, 4 preset JSON profiles in `profiles/`).
+- [profiling_backend.h](../src/profiling_backend.h): `NullBackend` (`<=63` live) and composable `ProfilingBackend` latency/lifetime/feedback-depth decorator.
+- [routed_backend.h](../src/routed_backend.h) & [hw_profile.h](../src/hw_profile.h): `RoutedLiveBackend` (zero-SWAP classical slot recycling, KMB 2-approx Steiner-tree routing accounting with exact 4-pass parity fan-in, hardened JSON loader, 4 preset JSON profiles in `profiles/`).
 - [noisy_backend.h](../src/noisy_backend.h): modular opt-in Pauli/Kraus trajectory simulator (`--noisy-backend`) and MCMR blast-radius diagnostics.
-- [pbc_c_api.h](../src/pbc_c_api.h) & [pbc_minmem.py](../python/pbc_minmem.py): zero-dependency shared C library (`make libpbc`) and Python `ctypes` wrapper.
-- Opt-in simulation plug-ins under `backends/`: exact distributed MPI ([`backends/mpi/`](../backends/mpi/)), exact CUDA GPU ([`backends/gpu/`](../backends/gpu/)), and the experimental online compressed-window MPS prototype ([`backends/mps/`](../backends/mps/)).
-- [custom_backend_demo.cpp](../examples/custom_backend_demo.cpp) (`make demo-adapter`): standalone hardware-budget adapter example.
+- [pbc_c_api.h](../src/pbc_c_api.h) & [pbc_minmem.py](../python/pbc_minmem.py): zero-dependency mutex-serialized shared C library (`make libpbc`, exposing `pbc_version()`) and Python `ctypes` wrapper.
+- Opt-in simulation plug-ins under `backends/`: exact distributed MPI ([`backends/mpi/`](../backends/mpi/)), untested CUDA GPU source sketch ([`backends/gpu/`](../backends/gpu/), header-only syntax checked on CPU), and the experimental online compressed-window MPS prototype ([`backends/mps/`](../backends/mps/)).
+- [custom_backend_demo.cpp](../examples/custom_backend_demo.cpp) (`make demo-adapter`): standalone 5-platform hardware-budget adapter example.
 
 ## Connecting the two tasks
 

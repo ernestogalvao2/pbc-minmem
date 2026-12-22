@@ -33,7 +33,7 @@ The [mixed circuit](../examples/paper/mixed.qasm) starts with three plus states,
   --precision 0.05 --confidence 0.99 --threads 1 --seed 7 --reference-backend
 ```
 
-Direct evolution gives p = 0.58838835 and hence a sign expectation 1 − 2p = −0.17677670. With default optimal `joint` completion, the cap-three native run uses 4,247 samples and estimates p = 0.5886, or −0.1772 for the sign. A tolerance of 0.05 on the probability becomes 0.10 on the expectation. The printed probability is rounded. This example uses one observable.
+Direct evolution gives p = 0.58838835 and hence a sign expectation 1 − 2p = −0.17677670. With default optimal `joint` completion and the companion paper's symmetric CS channel expansion, the cap-three native run uses 4,247 samples and estimates p = 0.6239, or −0.2478 for the sign (within the requested tolerance of 0.05 on the probability / 0.10 on the expectation). The printed probability is rounded. This example uses one observable.
 
 ## Reading the checks
 
@@ -41,4 +41,4 @@ The driver compares final amplitudes for equivalent circuits and calculates the 
 
 For Task 2 the JSON records the requested target check and a separate regression threshold. Even a correct 99% interval can miss. To avoid rejecting a valid implementation for an ordinary fluctuation, the regression threshold uses the constant-weight Hoeffding expression at failure probability 1e−8 with the printed weight norm. Neither a single observation nor this regression test establishes coverage.
 
-Each row stores its input digest and command arguments. Append the top-level backend flags in turn. The source digest covers the Makefile, C++ sources and headers, and both Python drivers, using the paths and hashes in the order shown in the script. This snapshot has no Git history. [Benchmark instructions](../benchmarks/README.md) cover the larger runs. [Device notes](backend.md) distinguish measurement requests from dependent feedback rounds.
+Each row stores its input digest and command arguments. Append the top-level backend flags in turn. The source digest covers the Makefile, C++ sources and headers, and both Python drivers, using the paths and hashes in the order shown in the script. [Benchmark instructions](../benchmarks/README.md) cover the larger runs. [Device notes](backend.md) distinguish measurement requests from dependent feedback rounds.

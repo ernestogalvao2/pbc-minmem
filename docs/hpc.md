@@ -32,9 +32,9 @@ The shell logic has been exercised locally. A site scheduler, resource allocatio
 
 When exact single-shot simulation exceeds a single workstation's RAM (`W_peak > 26`), use the optional `LiveBackend` plug-ins outside the core zero-dependency `pbc` build:
 
-- **Distributed MPI CPU statevector ([`backends/mpi/`](../backends/mpi/)):** `make pbc-mpi && make test_mpi_backend` distributes the $2^W$-amplitude register across $P = 2^r$ MPI ranks with non-blocking slice exchanges and single-scalar `MPI_Allreduce` readouts (exact match verified on 2 and 4 ranks).
-- **CUDA GPU statevector ([`backends/gpu/`](../backends/gpu/)):** single-GPU `CudaLiveBackend`; build on NVIDIA GPU nodes with `make -C backends/gpu GPU_ARCH=sm_90` (syntax verified locally via `make check-gpu-headers`).
-- **Multi-core single-node runs:** v2.0 uses dynamic atomic work-stealing across `--threads`, plus ARM64 NEON / x86-64 AVX2+FMA SIMD kernels and deferred-top fusion. On HPC clusters, launching independent single- or few-thread processes via Slurm arrays still gives optimal linear shot throughput on small-`W` workloads.
+- **Distributed MPI CPU statevector ([`backends/mpi/`](../backends/mpi/)):** `make pbc-mpi && make test_mpi_backend` distributes the $2^W$-amplitude register across $P = 2^r$ MPI ranks with non-blocking slice exchanges and single-scalar `MPI_Allreduce` readouts (exact match verified on 2 and 4 ranks; `--seed 0` safely broadcasts rank-0 entropy to all ranks).
+- **CUDA GPU statevector sketch ([`backends/gpu/`](../backends/gpu/)):** untested single-GPU `CudaLiveBackend` source sketch (header syntax checked locally via `make check-gpu-headers`; build and validate against `ReferenceBackend` on NVIDIA GPU nodes with `make -C backends/gpu GPU_ARCH=sm_90`).
+- **Multi-core single-node runs:** v2.0.0 uses dynamic chunked scheduling via a shared atomic counter across `--threads`, plus ARM64 NEON / x86-64 AVX2+FMA SIMD kernels and deferred-top fusion (halving peak RAM on default `newest` single-qubit blocks). On HPC clusters, launching independent single- or few-thread processes via Slurm arrays still gives optimal linear shot throughput on small-`W` workloads.
 
 ## Where to place the classical controller
 

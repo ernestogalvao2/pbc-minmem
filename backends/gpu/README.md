@@ -1,6 +1,6 @@
-# CUDA GPU `LiveBackend` (`PBC-MinMem`)
+# CUDA GPU `LiveBackend` (`PBC-MinMem` — Untested Source Sketch)
 
-Opt-in CUDA backend implementing the exact same 4-callback `LiveBackend` interface (`begin_shot`, `prepare`, `measure_release`, `end_shot`). The core `make pbc` build remains 100% zero-dependency.
+**Status:** Untested CUDA source sketch implementing the 4-callback `LiveBackend` interface (`begin_shot`, `prepare`, `measure_release`, `end_shot`). The core `make pbc` build remains 100% zero-dependency. Header syntax is checked on CPU via `make check-gpu-headers`, but `cuda_live_backend.cu` has not yet been compiled with `nvcc` or validated against `ReferenceBackend` on physical NVIDIA GPU hardware in this CPU-only release.
 
 ## Build (CUDA Workstation or HPC GPU Node)
 
@@ -30,4 +30,4 @@ module load cuda gcc
 make -C backends/gpu GPU_ARCH=sm_90
 ```
 
-For multi-GPU runs (`W = 33..36`), combine with `cuStateVec` or pair `MpiStatevectorBackend` (`backends/mpi/`) across GPU nodes with NCCL/CUDA-aware MPI.
+For multi-GPU runs (`W = 33–34` on 4–8 GPUs, or wider across nodes), combine with `cuStateVec` or pair `MpiStatevectorBackend` (`backends/mpi/`) across GPU nodes with NCCL/CUDA-aware MPI.
