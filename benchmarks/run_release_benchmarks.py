@@ -816,7 +816,7 @@ def run_section_hero(out_dir: Path, quick: bool = False) -> None:
                 if is_pi4:
                     qasm, _ = generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name=obs_name, theta="pi4", lightcone_prune=True)
                 else:
-                    qasm, _ = generate_ibm_continuous_qasm(chip="eagle127", steps=5, observable_name=obs_name, theta_h=aval, synth_k=None, lightcone_prune=True)
+                    qasm, _ = generate_ibm_continuous_qasm(chip="eagle127", steps=5, obs=obs_name, theta_rad=aval, synth_k=None, lightcone_prune=True)
                 flags = ["--mbqc", "--reorder", "--complete-readouts", "joint", "--rus-cap", "25", "--shots", str(nshots), "--threads", "8", "--seed", "7"]
                 d = run_pbc_json(qasm, "--task1", flags)
                 h = d["histogram"]
