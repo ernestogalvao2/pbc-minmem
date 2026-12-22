@@ -106,7 +106,7 @@ $^{2}$International Iberian Nanotechnology Laboratory (INL), Av.~Mestre Jos\'e V
 It supports two core workflows---\textbf{Task~1}, exact output sampling with qubit reuse and optimal \code{joint} readout completion under the live-register bound $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ ($t>0$, $m$ commuting readouts), and \textbf{Task~2}, live-memory-capped hybrid estimation via signed Clifford mixtures---plus structural probing beyond dense simulation width.
 On an Apple~M4 workstation, the SIMD compressed CPU simulator executes $127$-qubit IBM Eagle~$d=5$ circuits ($W_{\mathrm{peak}}=23$) in $1.65\;\mathrm{s}$ on one thread ($1.33\;\mathrm{s}$ on $8$ threads), \flag{reorder} matches exact dynamic programming on $32/32$ curated instances and $197/200$ random graph-state tests, and hardware-inspired benchmarks (Sycamore-inspired $53$-qubit OTOC, IBM Eagle/Heron kicked-Ising, and Harvard--QuEra-inspired $48$-logical-qubit hIQP) quantify the width, gate-count, and latency tradeoffs of adaptive PBC.
 For HPC--QPU co-design, \tool{} offers a \code{LiveBackend} interface, controller-latency and qubit-lifetime profiling (cutting worst-case dwell time up to $50\times$), topology-aware routing and noise diagnostics, a C/Python API, and optional MPI/MPS/CUDA plug-ins.
-Live comparisons against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer, \code{Clifft}, and PennyLane/Catalyst appear in Appendix~\ref{app:ext-bench}.
+Live comparisons against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer, and \code{Clifft} appear in Appendix~\ref{app:ext-bench}.
 This manual accompanies \href{https://github.com/ernestogalvao2/pbc-minmem}{\code{github.com/ernestogalvao2/pbc-minmem}} (v1.0.0) and the companion theory paper~\cite{paper}.
 \end{abstract}
 
@@ -517,7 +517,7 @@ Inspect shot-0 dynamic gate stream & Add \code{--trace-shot shot0.jsonl} (with \
 %% ============================================================================
 
 All benchmarks in Sections~\ref{sec:bench} and~\ref{sec:latency} were executed on an Apple~M4 workstation ($10$~cores, $32\;\mathrm{GB}$ RAM, macOS~26.6.2, Apple Clang~17.0.0 with \code{-O2 -std=c++17}, Python~3.13.7) on AC mains power with fixed seeds.
-Main-text tables report self-contained Version~1.0.0 results generated from a single clean checkout via \code{benchmarks/run\_release\_benchmarks.py} and \code{benchmarks/run\_software\_paper\_bench.py} and archived under \code{results/bench\_*.json} and \code{results/software-paper-bench.json}; live external-tool comparisons against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer~0.18.4, \code{Clifft~0.15.0}, and PennyLane~0.45.1 / Catalyst~0.15.0 are presented in Appendix~\ref{app:ext-bench}.
+Main-text tables report self-contained Version~1.0.0 results generated from a single clean checkout via \code{benchmarks/run\_release\_benchmarks.py} and \code{benchmarks/run\_software\_paper\_bench.py} and archived under \code{results/bench\_*.json} and \code{results/software-paper-bench.json}; live external-tool comparisons against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer~0.18.4, and \code{Clifft~0.15.0} are presented in Appendix~\ref{app:ext-bench}.
 
 \subsection{Post-reduction ordering benchmark and CPU kernel scaling}\label{sec:cpu-bench}
 
@@ -1029,7 +1029,7 @@ python3 benchmarks/hero/reproduce_hero.py --quick # hardware-inspired checks
 ./build/demo_adapter examples/large/ tfim1d_100_3 --pivot-policy oldest
 \end{Cmd}
 Both \code{run\_software\_paper\_bench.py} and \code{run\_release\_benchmarks.py} default to writing outputs under \code{build/} so checksummed archives in \code{results/} are never overwritten unintentionally (pass \flag{out-dir results} only when refreshing the tracked release datasets).
-All drivers run cleanly in an isolated checkout (including Linux hosts without \code{sysctl}/\code{pmset}) and skip optional external baselines (\code{CompHybPBC}, \code{PACTS}, Qiskit Aer, \code{Clifft}, PennyLane/Catalyst) when absent.
+All drivers run cleanly in an isolated checkout (including Linux hosts without \code{sysctl}/\code{pmset}) and skip optional external baselines (\code{CompHybPBC}, \code{PACTS}, Qiskit Aer, \code{Clifft}) when absent.
 \emph{Seeding and cross-platform reproducibility:} Task~1 derives each shot's RNG seed via SplitMix64 hashing of \code{(seed, shot)} so adjacent user seeds produce independent shot streams; when \flag{seed 0} draws a random seed, the effective non-zero seed is printed in both the stdout banner and JSON output. Because \code{std::uniform\_int\_distribution} and \code{std::discrete\_distribution} differ across C++ standard libraries, exact seed-specific digits reproduce bit-for-bit on the same standard library (\code{libc++} on macOS vs.\ \code{libstdc++} on Linux), while cross-library runs yield statistically equivalent independent draws.
 
 \paragraph{Limitations.}
@@ -1043,8 +1043,9 @@ Finally, \tool{}'s \flag{reorder} and \flag{cap} planners are bounded-budget heu
 \section{Live External-Tool Comparisons}\label{app:ext-bench}
 %% ============================================================================
 
-This appendix compares \tool{}~v1.0.0 head-to-head against five public external simulators and PBC compilers on the same Apple~M4 workstation ($10$~cores, $32\;\mathrm{GB}$ RAM, AC power, $1$ thread, Python~3.13.7): Python PBC predecessors \code{CompHybPBC}~\cite{comphyb} and \code{PACTS}~\cite{pacts} (Section~\ref{sec:lineage}), Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer}, \code{Clifft~0.15.0}~\cite{clifft}, and PennyLane~0.45.1 / Catalyst~0.15.0~\cite{pennylane_pbc} (Section~\ref{sec:ext-bench}).
-All runs were executed live against the same release commit and recorded in \code{results/software-paper-bench.json} and \code{results/bench\_external\_audit.json} with explicit status categories distinguishing \emph{measured allocation failures} (\code{measured\_oom}), \emph{predicted infeasibility / skipped jobs} (\code{predicted\_infeasible}), \emph{warm 1k-shot execution}, \emph{compile-only outputs}, \emph{API/target errors}, and \emph{timeouts}.
+This appendix compares \tool{}~v1.0.0 head-to-head against four public external PBC and near-Clifford simulators on the same Apple~M4 workstation ($10$~cores, $32\;\mathrm{GB}$ RAM, AC power, $1$ thread, Python~3.13.7): Python PBC predecessors \code{CompHybPBC}~\cite{comphyb} and \code{PACTS}~\cite{pacts} (Section~\ref{sec:lineage}), Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer}, and \code{Clifft~0.15.0}~\cite{clifft} (Section~\ref{sec:ext-bench}).
+All runs were executed live against the same release commit and recorded in \code{results/software-paper-bench.json} and \code{results/bench\_external\_audit.json} with explicit status categories distinguishing \emph{measured allocation failures} (\code{measured\_oom}), \emph{predicted infeasibility / skipped jobs} (\code{predicted\_infeasible}), \emph{API/target errors}, and \emph{timeouts}.
+Logical-architecture compiler frameworks from Table~\ref{tab:ecosystem} (such as PennyLane/Catalyst~\cite{pennylane_pbc}, \code{lapbc}~\cite{lapbc}, \code{bicycle-architecture-compiler}~\cite{tourdegross}, and QLDPC compilers~\cite{qldpc_pbc}) target fault-tolerant lattice/code-surgery IR rather than live-memory-compressed sampling and are therefore excluded from simulator benchmarking.
 
 \subsection{Comparison against Python PBC predecessors (\code{CompHybPBC} and \code{PACTS})}\label{sec:lineage}
 
@@ -1118,13 +1119,12 @@ Ising-1D ($24, 94$) & Pred.\ OOM ($2^{94}$) & Skipped ($t_{\mathrm{eff}}{=}71$)$
 \caption{\textbf{Live comparison against Python PBC predecessors and internal memory-reduction ablation (log scale, $1{,}000$ exact shots; \code{results/software-paper-bench.json}).} On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ confidence, \tool{}~v1.0.0 runs in $21.2\;\mathrm{ms}$ vs.\ $462.4\;\mathrm{ms}$ (\code{CompHybPBC}) on \code{Toy2-hybrid} and $138.8\;\mathrm{ms}$ vs.\ $7{,}623\;\mathrm{ms}$ ($55\times$ faster) on \code{Toffoli0-hybrid}.}\label{fig:lineage}
 \end{figure}
 
-\subsection{Live comparisons against Qiskit Aer, \code{Clifft}, and PennyLane/Catalyst}\label{sec:ext-bench}
+\subsection{Live comparisons against Qiskit Aer and \code{Clifft}}\label{sec:ext-bench}
 
-Tables~\ref{tab:aer}--\ref{tab:pennylane} report live single-thread comparisons of \tool{}~v1.0.0 against Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer}, \code{Clifft~0.15.0}~\cite{clifft}, and PennyLane~0.45.1 / Catalyst~0.15.0~\cite{pennylane_pbc} (\code{results/bench\_external\_audit.json}).
+Tables~\ref{tab:aer} and~\ref{tab:clifft} report live single-thread comparisons of \tool{}~v1.0.0 against Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer} and \code{Clifft~0.15.0}~\cite{clifft} (\code{results/bench\_external\_audit.json}).
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{Qiskit Aer~0.18.4 (Table~\ref{tab:aer}):} \tool{} completes all $14$ circuits in $2.4$--$800.0\;\mathrm{ms}$ (including beating Aer's exact MPS on $24$-qubit Ising-1D at $38.4\;\mathrm{ms}$ vs.\ $40.2\;\mathrm{ms}$ run / $56.5\;\mathrm{ms}$ total and beating Aer's statevector on $19$-qubit Eagle~$Z_{62}$ at $45.4\;\mathrm{ms}$ vs.\ $61.1\;\mathrm{ms}$ run / $87.6\;\mathrm{ms}$ total), whereas Aer's \code{extended\_stabilizer}~\cite{bbcgh} hits measured memory-limit errors on $n\ge 24$ instances and exact MPS times out on all $2$D/non-local hardware-inspired circuits.
   \item \textbf{\code{Clifft~0.15.0} (Table~\ref{tab:clifft}):} \code{Clifft}'s SIMD active-width engine is faster than \tool{} on equal-width full-readout circuits (e.g., $100$-qubit Ising-1D and full $127$-qubit Eagle, where \code{Clifft} runs in $354.0\;\mathrm{ms}$ vs.\ $1{,}628\;\mathrm{ms}$ for \tool{}), while \tool{}'s optimal \code{joint} partial-readout completion and reordering shrink active width sharply on lightcone/OTOC benchmarks---cutting Eagle~$Z_{62}$ from $r_{\max}=14$ to $W_{\mathrm{pk}}=5$ ($3.4\times$ faster) and Sycamore~$K{=}20,N_D{=}24$ from $r_{\max}=18$ to $W_{\mathrm{pk}}=7$ ($7.7\times$ faster)---while finishing all five circuits where \code{Clifft} times out at $60\;\mathrm{s}$ or throws \code{std::bad\_alloc}.
-  \item \textbf{PennyLane~0.45.1 / Catalyst~0.15.0 (Table~\ref{tab:pennylane}):} Catalyst's \code{ppm\_compilation} pass completes warm $1{,}000$-shot \code{lightning.qubit} execution on all five small circuits ($n\le 12$, $10.0$--$11.9\;\mathrm{ms}$ warm, after $47$--$175\;\mathrm{ms}$ MLIR compilation), returns MLIR compile-only timings without execution on the four $n\ge 24$ circuits (emitting $854$--$8{,}358$ PPMs across $n+1$ wires), and times out at $90\;\mathrm{s}$ on Sycamore. \tool{} completes full end-to-end compilation and $1{,}000$-shot exact sampling on every circuit in $2.3$--$827.0\;\mathrm{ms}$.
 \end{itemize}
 
 \begin{table}[htb]
@@ -1183,31 +1183,6 @@ Sycamore-insp.\ $K{=}18, N_D{=}50$ & \code{null} & timeout & 60\,s & \textbf{13}
 Harvard hIQP ($48$, in-blk $\CX$) & \code{null} & timeout & 60\,s & \textbf{20} & \textbf{12.95\,s} & \code{timeout} (native $\CCZ$)\\
 \bottomrule
 \end{tabularx}
-\end{table}
-
-\begin{table}[htb]
-\centering
-\caption{\textbf{Live comparison: PennyLane~0.45.1 / Catalyst~0.15.0 (\code{ppm\_compilation}) vs.\ \tool{}~v1.0.0 (1 thread, Apple~M4 AC, $90\;\mathrm{s}$ timeout; \code{results/bench\_external\_audit.json}).} Showing $7$ of $10$ live circuits: Catalyst completes warm $1{,}000$-shot \code{lightning.qubit} execution on all $5/10$ circuits with $n\le 12$, returns MLIR compile-only timings on \code{null.qubit} for $4/10$ circuits with $n\ge 24$, and times out on Sycamore. Catalyst MLIR time sums tracing and \code{mlir\_opt} (excluding LLVM codegen); \code{CZ} gates are lowered to $H\,\CX\,H$ for Catalyst's \code{ppm\_compilation} gate set.}\label{tab:pennylane}
-\smallskip
-\scriptsize\setlength{\tabcolsep}{2.9pt}
-\begin{tabular}{@{}l rrrr rrrr@{}}
-\toprule
- & \multicolumn{4}{c}{\textbf{PennyLane / Catalyst (\code{ppm\_compilation})}} & \multicolumn{4}{c}{\textbf{\tool{} v1.0.0}}\\
-\cmidrule(lr){2-5}\cmidrule(l){6-9}
-\textbf{Circuit ($n, t_{\mathrm{in}}$)} & \textbf{Wires} & \textbf{PPMs} & \textbf{MLIR (ms)} & \textbf{1k sim / status} & $W_{\mathrm{pk}}$ & \textbf{Meas.} & \textbf{Comp (ms)} & \textbf{1k tot (ms)}\\
-\midrule
-Chain4 ($4, 7$) & 5 & 122 & 59.5 & 10.1\,ms (warm)$^\dagger$ & \textbf{3} & \textbf{7} & \textbf{0.4} & \textbf{4.1}\\
-Heis-1D ($12, 33$) & 13 & 1,114 & 175.1 & \textbf{11.4\,ms} (warm)$^\dagger$ & \textbf{3} & \textbf{27} & \textbf{1.3} & 14.7\\
-Ising-1D ($24, 94$) & 25 & 1,316 & 217.4 & compile-only & \textbf{3} & \textbf{71} & \textbf{11.9} & \textbf{37.9}\\
-RQC $5\times 5$ ($25, 16$) & 26 & 854 & 155.9 & compile-only & \textbf{2} & \textbf{3} & \textbf{2.3} & \textbf{11.2}\\
-Sycamore-insp.\ $K{=}20, N_D{=}24$ & --- & --- & $>90{,}000$ & timeout & \textbf{7} & \textbf{47} & \textbf{115.1} & \textbf{310.4}\\
-Eagle $O_{17}$ ($59, 200$) & 60 & 7,056 & 1,682 & compile-only & \textbf{10} & \textbf{114} & \textbf{631.2} & \textbf{765.4}\\
-Ising-1D ($100, 597$) & 101 & 8,358 & 1,696 & compile-only & \textbf{4} & \textbf{498} & \textbf{366.4} & \textbf{827.0}\\
-\bottomrule
-\end{tabular}
-\begin{flushleft}
-{\scriptsize $^\dagger$The other $3$ live small circuits also completed warm $1{,}000$-shot Catalyst execution (\code{Toy2}: $11.1\;\mathrm{ms}$ warm / $47.2\;\mathrm{ms}$ MLIR vs.\ $2.3\;\mathrm{ms}$ total for \tool{}; \code{Toffoli0}: $10.0\;\mathrm{ms}$ warm / $55.8\;\mathrm{ms}$ MLIR vs.\ $2.3\;\mathrm{ms}$ total; \code{Grover}: $10.1\;\mathrm{ms}$ warm / $107.6\;\mathrm{ms}$ MLIR vs.\ $14.3\;\mathrm{ms}$ total).}
-\end{flushleft}
 \end{table}
 
 \FloatBarrier

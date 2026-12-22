@@ -24,7 +24,7 @@ By default, every benchmark script writes under `build/` so archived datasets in
 - `bench_hardware_inspired.json`: Hardware-inspired benchmark profiles (IBM Eagle/Heron kicked Ising, Harvard–QuEra 48-logical-qubit hIQP, Google Sycamore 53q OTOC), including Task 1 `xyz` vs. `joint` widths, Task 2 live-cap estimates, exact laptop simulations across 8 continuous $\theta_h$ angles, and arbitrary-width Regime-B profiles via `wide_profiler.py`.
 - `bench_sycamore_transition.json`: 10-seed Sycamore-inspired 53q OTOC transition ($N_D = 20 \dots 40$) with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.
 - `bench_release_suite.json`: Reproducible multi-thread CPU scaling (5-repeat medians), $\ge 50$-shot pivot-policy Pareto tables with standard errors, 4-architecture routing overhead, `demo_adapter` 5-platform scorecards, 15-term TFIM-6 QWC batch estimation (`examples/tfim6.qasm`), hardware-aware virtualization (`--hw-virt`), and 50k-shot noisy Helios trajectory / blast-radius / REM checks against the exact 19-qubit statevector value.
-- `bench_external_audit.json`: Live external-tool comparisons (`Qiskit Aer`, `Clifft`, and `PennyLane / Catalyst` `ppm_compilation` when installed, with explicit status categories).
+- `bench_external_audit.json`: Live external-tool comparisons (`Qiskit Aer` and `Clifft` when installed, with explicit status categories).
 
 ## Published hardware-circuit generators (`benchmarks/hero/`)
 
@@ -43,5 +43,4 @@ Archived JSON files from the initial multi-circuit sweeps (`probe_816d8a5_unific
 - **CompHybPBC (Peres & Galvão, *Quantum* 7, 1126, 2023):** `https://github.com/fcrperes/CompHybPBC`
 - **PACTS (Peres et al., 2026):** `https://github.com/fcrperes/PACTS`
 - **Qiskit Aer (`statevector`, `extended_stabilizer`, `matrix_product_state`):** `https://github.com/Qiskit/qiskit-aer` (v0.18.4)
-- **PennyLane / Catalyst (`ppm_compilation`):** `https://docs.pennylane.ai/` (v0.45.1 / v0.15.0)
 - **Clifft:** `https://github.com/unitaryfoundation/clifft` (v0.15.0)

@@ -30,7 +30,7 @@ python3 benchmarks/run_release_benchmarks.py --section all
 - `results/bench_hardware_inspired.json`: Hardware-inspired Task 1 `xyz` vs. `joint` widths, Task 2 `--cap` estimates, exact laptop simulations, and `wide_profiler.py` Regime-B profiles.
 - `results/bench_sycamore_transition.json`: 10-seed Sycamore-inspired $N_D = 20 \dots 40$ transition with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.
 - `results/bench_release_suite.json`: Multi-thread CPU scaling, $\ge 50$-shot pivot-policy Pareto tables, 4-architecture routing, `demo_adapter` 5-platform scorecards, TFIM-6 QWC batching, `--hw-virt`, and 50k-shot noisy Helios validation.
-- `results/bench_external_audit.json`: Live external-tool comparison audit (`Qiskit Aer`, `Clifft`, and `PennyLane / Catalyst` `ppm_compilation`).
+- `results/bench_external_audit.json`: Live external-tool comparison audit (`Qiskit Aer` and `Clifft`).
 
 ## Archived historical snapshots (`benchmarks/hero/results/`)
 

@@ -26,9 +26,8 @@ Sections:
      15-term TFIM-6 QWC batch estimation, --hw-virt, and 50k-shot noisy Helios
      trajectories / blast-radius / REM normalized to exact 19q <Z_62>.
   6. external  -> bench_external_audit.json
-     Live external-tool comparisons against Qiskit Aer, Clifft, and
-     PennyLane/Catalyst (when installed) alongside PBC-MinMem v1.0.0 runs on the
-     identical circuits.
+     Live external-tool comparisons against Qiskit Aer and Clifft (when
+     installed) alongside PBC-MinMem v1.0.0 runs on the identical circuits.
 
 Usage (from repository root after `make -j4 pbc libpbc bench-dp-fair demo-adapter`):
   python3 benchmarks/run_release_benchmarks.py --section all
@@ -1340,7 +1339,7 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Section 6: Live External-Tool Comparisons (Qiskit Aer, Clifft, PennyLane)
+# Section 6: Live External-Tool Comparisons (Qiskit Aer and Clifft)
 # ---------------------------------------------------------------------------
 
 def detect_python_with(module_expr: str, explicit: Optional[str] = None, env_var: Optional[str] = None) -> Optional[str]:
@@ -1437,97 +1436,6 @@ def run_clifft_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 60.
         return d
 
 
-def run_pennylane_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 90.0) -> Dict[str, Any]:
-    code = (
-        "import json, re, sys, time\n"
-        "import pennylane as qml\n"
-        "import catalyst\n"
-        "qasm = open(sys.argv[1]).read()\n"
-        "shots = int(sys.argv[2])\n"
-        "n = int(re.search(r'qreg\\s+\\w+\\[(\\d+)\\]', qasm).group(1))\n"
-        "ops, meas = [], []\n"
-        "for raw in qasm.splitlines():\n"
-        "    raw = raw.split('//')[0].strip()\n"
-        "    if not raw: continue\n"
-        "    for stmt in raw.split(';'):\n"
-        "        stmt = stmt.strip()\n"
-        "        if not stmt or stmt.startswith(('OPENQASM','include','qreg','creg','barrier')): continue\n"
-        "        m = re.match(r'^measure\\s+\\w+\\[(\\d+)\\]', stmt)\n"
-        "        if m: meas.append(int(m.group(1))); continue\n"
-        "        m = re.match(r'^([a-zA-Z0-9_]+)\\s+\\w+\\[(\\d+)\\](?:\\s*,\\s*\\w+\\[(\\d+)\\])?$', stmt)\n"
-        "        if m: ops.append((m.group(1).lower(), int(m.group(2)), int(m.group(3)) if m.group(3) else None))\n"
-        "def body():\n"
-        "    for g, q0, q1 in ops:\n"
-        "        if g == 'h': qml.Hadamard(q0)\n"
-        "        elif g == 's': qml.S(q0)\n"
-        "        elif g == 'sdg': qml.adjoint(qml.S)(q0)\n"
-        "        elif g == 'x': qml.PauliX(q0)\n"
-        "        elif g == 'y': qml.PauliY(q0)\n"
-        "        elif g == 'z': qml.PauliZ(q0)\n"
-        "        elif g == 't': qml.T(q0)\n"
-        "        elif g == 'tdg': qml.adjoint(qml.T)(q0)\n"
-        "        elif g == 'cx': qml.CNOT([q0, q1])\n"
-        "        elif g == 'cz': qml.Hadamard(q1); qml.CNOT([q0, q1]); qml.Hadamard(q1)\n"
-        "    return [qml.sample(wires=q) for q in meas]\n"
-        "dev_name = 'lightning.qubit' if n <= 12 else 'null.qubit'\n"
-        "dev = qml.device(dev_name, wires=n)\n"
-        "@qml.qjit(target='mlir')\n"
-        "@catalyst.passes.ppm_compilation\n"
-        "@qml.qnode(dev, shots=shots)\n"
-        "def qnode_mlir():\n"
-        "    return body()\n"
-        "t0 = time.perf_counter()\n"
-        "_ = qnode_mlir.mlir\n"
-        "t1 = time.perf_counter()\n"
-        "_ = qnode_mlir.mlir_opt\n"
-        "t2 = time.perf_counter()\n"
-        "sp = qml.specs(qnode_mlir)()\n"
-        "t3 = time.perf_counter()\n"
-        "gt = dict(sp.resources.gate_types)\n"
-        "ppm = sum(v for k, v in gt.items() if 'PauliMeasure' in k)\n"
-        "ppr = sum(v for k, v in gt.items() if 'PauliRot' in k)\n"
-        "out = {\n"
-        "    'status': 'compile_only_no_warm_exec',\n"
-        "    'n_qubits': n,\n"
-        "    'n_input_gates': len(ops),\n"
-        "    'mlir_trace_ms': round((t1 - t0) * 1000.0, 2),\n"
-        "    'mlir_opt_ms': round((t2 - t1) * 1000.0, 2),\n"
-        "    'mlir_compile_ms': round((t2 - t0) * 1000.0, 2),\n"
-        "    'specs_ms': round((t3 - t2) * 1000.0, 2),\n"
-        "    'wire_allocs': int(sp.resources.num_allocs),\n"
-        "    'ppm_count': int(ppm),\n"
-        "    'ppr_count': int(ppr),\n"
-        "    'compiled_depth': int(sp.resources.depth),\n"
-        "}\n"
-        "if n <= 12:\n"
-        "    @qml.qjit\n"
-        "    @qml.qnode(qml.device('lightning.qubit', wires=n), shots=shots)\n"
-        "    def qnode_run():\n"
-        "        return body()\n"
-        "    tf0 = time.perf_counter(); _ = qnode_run(); tf1 = time.perf_counter()\n"
-        "    _ = qnode_run(); tf2 = time.perf_counter()\n"
-        "    out['lightning_first_ms'] = round((tf1 - tf0) * 1000.0, 2)\n"
-        "    out['lightning_warm_1k_ms'] = round((tf2 - tf1) * 1000.0, 2)\n"
-        "    out['status'] = 'ok_with_warm_exec'\n"
-        "print(json.dumps(out))\n"
-    )
-    with tempfile.TemporaryDirectory(prefix="pbc-pl-") as td:
-        qf = Path(td) / "circ.qasm"
-        qf.write_text(qasm)
-        t0 = time.perf_counter()
-        try:
-            p = subprocess.run([ext_py, "-B", "-c", code, str(qf), str(shots)], capture_output=True, text=True, timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            return {"status": "timeout", "timeout_s": timeout_s, "wall_ms": round(timeout_s * 1000.0, 1)}
-        wall_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        if p.returncode != 0:
-            err = (p.stderr or p.stdout).strip()[-300:]
-            return {"status": "error", "error": err, "wall_ms": wall_ms}
-        d = json.loads(p.stdout.strip().splitlines()[-1])
-        d["proc_wall_ms"] = wall_ms
-        return d
-
-
 def run_aer_method(aer_py: str, qasm: str, method: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
     n = count_qasm_original_qubits(qasm)
     if method == "statevector" and n >= 30:
@@ -1575,13 +1483,11 @@ def run_section_external(
     ext_python: Optional[str] = None,
     quick: bool = False,
 ) -> None:
-    print("\n=== Section 6: Live External-Tool Comparisons (Aer, Clifft, PennyLane) ===", flush=True)
+    print("\n=== Section 6: Live External-Tool Comparisons (Aer and Clifft) ===", flush=True)
     aer_py = detect_aer_python(aer_python)
     aer_ver = cmd_out([aer_py, "-c", "import qiskit, qiskit_aer; print(qiskit.__version__, qiskit_aer.__version__)"]) if aer_py else "not_installed"
     clifft_py = detect_python_with("import clifft", explicit=ext_python, env_var="PBC_EXT_PYTHON")
     clifft_ver = cmd_out([clifft_py, "-c", "import clifft; print(clifft.version())"]) if clifft_py else "not_installed"
-    pl_py = detect_python_with("import pennylane, catalyst", explicit=ext_python, env_var="PBC_EXT_PYTHON")
-    pl_ver = cmd_out([pl_py, "-c", "import pennylane, catalyst; print(pennylane.__version__, catalyst.__version__)"]) if pl_py else "not_installed"
 
     # Shared circuit corpus
     q_toy2 = (REPO / "circuits/ToyExample2/Toy2-input.qasm").read_text()
@@ -1700,51 +1606,14 @@ def run_section_external(
                 flush=True,
             )
 
-    # 3. Live PennyLane / Catalyst comparison
-    pl_rows = []
-    if pl_py:
-        print(f"  Running live PennyLane/Catalyst comparison ({pl_ver})...", flush=True)
-        pl_circuits = [
-            ("Toy2 (2q, 2T)", q_toy2, "off"),
-            ("Chain4 (4q, 7T)", q_chain4, "off"),
-            ("Toffoli0 (3q, 7T)", q_toff0, "off"),
-            ("Grover (3q, 7T)", q_grover, "off"),
-            ("Heis-1D (12q, 33T)", q_heis12, "off"),
-            ("Ising-1D (24q, 94T)", q_ising24, "off"),
-            ("RQC 5x5 (25q, 16T)", q_rqc16, "off"),
-            ("Ising-1D (100q, 597T)", q_ising100, "off"),
-            ("IBM Eagle O17 d=5 (59q LC, 200T)", q_eagle_o17, "joint"),
-            ("Sycamore 53q OTOC (K20, nd24)", q_syc_k20_24, "joint"),
-        ]
-        if quick:
-            pl_circuits = pl_circuits[:3]
-        shots = 100 if quick else 1000
-        for label, qasm, cm in pl_circuits:
-            pbc_s = pbc_summary(qasm, cm, shots, timeout_s=60.0)
-            pl_d = run_pennylane_method(pl_py, qasm, shots, timeout_s=90.0)
-            pl_rows.append({
-                "circuit": label,
-                "n_qubits": count_qasm_original_qubits(qasm),
-                "shots": shots,
-                "pbc_minmem": pbc_s,
-                "pennylane_catalyst": pl_d,
-            })
-            print(
-                f"  [6-PL] {label:34s} | PBC={pbc_s.get('total_ms') or 0:6.1f}ms (W={pbc_s.get('w_peak')}, M={pbc_s.get('num_measured')}) | "
-                f"PL={pl_d.get('status')} mlir={pl_d.get('mlir_compile_ms')}ms warm={pl_d.get('lightning_warm_1k_ms')}ms ppm={pl_d.get('ppm_count')}",
-                flush=True,
-            )
-
     save_json(out_dir / "bench_external_audit.json", {
         "meta": host_meta(),
         "versions": {
             "qiskit_aer": aer_ver,
             "clifft": clifft_ver,
-            "pennylane_catalyst": pl_ver,
         },
         "aer_live": aer_rows,
         "clifft_live": clifft_rows,
-        "pennylane_live": pl_rows,
     })
 
 
@@ -1762,7 +1631,7 @@ def main() -> None:
         help="Destination directory for JSON files (default: build/benchmarks; pass results only to refresh release archive).",
     )
     ap.add_argument("--aer-python", default=None, help="Optional Python interpreter with qiskit_aer installed.")
-    ap.add_argument("--ext-python", default=None, help="Optional Python interpreter with clifft and pennylane/catalyst installed.")
+    ap.add_argument("--ext-python", default=None, help="Optional Python interpreter with clifft installed.")
     ap.add_argument("--quick", action="store_true", help="Fast smoke subset for testing.")
     args = ap.parse_args()
 
