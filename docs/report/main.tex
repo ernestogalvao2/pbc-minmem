@@ -881,19 +881,19 @@ On a one-shot \code{five\_t.qasm} trace (\flag{two-sided}, seed~7, tested in \co
 Eq.~\eqref{eq:little} immediately exposes two orthogonal engineering levers in \tool{}:
 \begin{itemize}[leftmargin=*]
   \item \textbf{Schedule-level lever (mean dwell time $\bar{\tau}$):} Gate reordering (\flag{reorder}, optionally with \flag{min-area} to accept equal-peak orders with strictly smaller area) reduces $\sum_s W_s$ and thus lowers the \emph{average} qubit lifetime $\bar{\tau} = \frac{1}{M}\sum_s W_s$. For example, on the $100$-spin $3$-step Ising chain, \flag{reorder} slashes the predicted retained area from $39{,}800$ to $1{,}384$ ($28.8\times$).
-  \item \textbf{Pivot-level lever (worst-case dwell time $\max_q \tau_q$):} To measure a Pauli product supported on live qubits $S_{\mathrm{live}}$, the compiler can choose \emph{any} qubit $k \in S_{\mathrm{live}}$ as the pivot of the parity $\CX$ fan-in and release~$k$. Because slots are appended chronologically and compacted in order, compact index $0$ is always the \emph{oldest} surviving qubit and index $W_s - 1$ is always the \emph{youngest}. The default (\flag{pivot-policy newest}, LIFO) picks the highest bit in $S_{\mathrm{live}}$, repeatedly measuring freshly prepared qubits while leaving early qubits stranded in memory. Switching to \textbf{\flag{pivot-policy oldest}} (FIFO, picking the lowest bit in $S_{\mathrm{live}}$) retires the longest-lived qubit in the support first. By construction, the output distribution, peak width $W_{\mathrm{peak}}$, and mean dwell time $\bar{\tau}$ remain \emph{mathematically identical}, while worst-case single-qubit dwell time $\max_q \tau_q$ drops dramatically.
+  \item \textbf{Pivot-level lever (worst-case dwell time $\max_q \tau_q$):} To measure a Pauli product supported on live qubits $S_{\mathrm{live}}$, the compiler can choose \emph{any} qubit $k \in S_{\mathrm{live}}$ as the pivot of the parity $\CX$ fan-in and release~$k$. Because slots are appended chronologically and compacted in order, compact index $0$ is always the \emph{oldest} surviving qubit and index $W_s - 1$ is always the \emph{youngest}. The default \textbf{LIFO} policy (\flag{pivot-policy lifo}, alias \code{newest}) picks the highest bit in $S_{\mathrm{live}}$, repeatedly measuring freshly prepared qubits while leaving early qubits stranded in memory. Switching to \textbf{FIFO} (\flag{pivot-policy fifo}, alias \code{oldest}, picking the lowest bit in $S_{\mathrm{live}}$) retires the longest-lived qubit in the support first. By construction, the output distribution, peak width $W_{\mathrm{peak}}$, and mean dwell time $\bar{\tau}$ remain \emph{mathematically identical}, while worst-case single-qubit dwell time $\max_q \tau_q$ drops dramatically.
 \end{itemize}
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Measured classical controller latency and qubit dwell time across circuits (Apple~M4 AC, 1 thread; \code{results/software-paper-bench.json}).} Task~1 rows use \flag{null-backend} \flag{profile-latency} ($50$--$200$ shots; $20$ shots on $8\times 8$ 4-step); Task~2 uses \flag{reference-backend} across all $3{,}826$ adaptive shots. \textbf{FB/Frm} splits reads per shot into explicit conditional-Clifford vs.\ frame-only reads. \textbf{Inter-step} reports median and 95th-percentile pure classical controller compute time ($\mu\mathrm{s}$) under \code{oldest}.}\label{tab:latency}
+\caption{\textbf{Measured classical controller latency and qubit dwell time across circuits (Apple~M4 AC, 1 thread; \code{results/software-paper-bench.json}).} Task~1 rows use \flag{null-backend} \flag{profile-latency} ($50$--$200$ shots; $20$ shots on $8\times 8$ 4-step); Task~2 uses \flag{reference-backend} across all $3{,}826$ adaptive shots. \textbf{FB/Frm} splits reads per shot into explicit conditional-Clifford vs.\ frame-only reads. \textbf{LIFO} (\flag{pivot-policy lifo}/\code{newest}, default) is compared against \textbf{FIFO} (\flag{pivot-policy fifo}/\code{oldest}, oldest-first retirement); \textbf{Inter-step} reports median and 95th-percentile pure classical controller compute time ($\mu\mathrm{s}$) under FIFO.}\label{tab:latency}
 \smallskip
-\scriptsize\setlength{\tabcolsep}{3.8pt}
+\scriptsize\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{@{}l r r r r rrr rr@{}}
 \toprule
  &  & \textbf{FB /} & \multicolumn{2}{c}{\textbf{Inter-step ($\mu$s)}} & \multicolumn{3}{c}{\textbf{Qubit lifetime (steps)}} & \multicolumn{2}{c}{\textbf{Parity $\CX$/sh}}\\
 \cmidrule(lr){4-5}\cmidrule(lr){6-8}\cmidrule(l){9-10}
-\textbf{Circuit} & $W_{\mathrm{pk}}$ & \textbf{Frm} & p50 & p95 & Mean & \texttt{new} max & \texttt{old} max & \texttt{new} & \texttt{old}\\
+\textbf{Circuit} & $W_{\mathrm{pk}}$ & \textbf{Frm} & p50 & p95 & Mean & \textbf{LIFO} max & \textbf{FIFO} max & \textbf{LIFO} & \textbf{FIFO}\\
 \midrule
 Chain 4q (sweep) & 3 & 4 / 3 & 0.17 & 0.29 & 2.14 & 7 & \textbf{3} ($2.3\times$) & 7.0 & 6.0\\
 Ising 24q, 2 steps & 3 & 47 / 24 & 0.33 & 0.58 & 2.63 & 18 & \textbf{3} ($6.0\times$) & 87.0 & 93.0\\
@@ -916,9 +916,9 @@ Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.37 & 0.63 & 1.53 & 7 & \textbf{3} (
 \begin{tikzpicture}[font=\sffamily\footnotesize]
   \def\xs{3.2}
   \fill[qamber!80] (0.2,5.35) rectangle (0.6,5.53);
-  \node[anchor=west,font=\sffamily\scriptsize] at (0.68,5.44) {\texttt{newest} (LIFO default)};
+  \node[anchor=west,font=\sffamily\scriptsize] at (0.68,5.44) {LIFO (default; \texttt{newest})};
   \fill[qteal] (4.3,5.35) rectangle (4.7,5.53);
-  \node[anchor=west,font=\sffamily\scriptsize] at (4.78,5.44) {\texttt{oldest} (FIFO retirement)};
+  \node[anchor=west,font=\sffamily\scriptsize] at (4.78,5.44) {FIFO (oldest-first; \texttt{oldest})};
 
   \draw[qborder] (0,0) -- (0,5.05);
   \foreach \lv/\lbl in {0.477/3, 1.0/10, 1.699/50, 2.301/200, 2.778/600}{
@@ -943,40 +943,40 @@ Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.37 & 0.63 & 1.53 & 7 & \textbf{3} (
     \node[anchor=west,font=\sffamily\scriptsize\bfseries,color=qteal] at ({\lold*\xs+0.08},\y-0.04) {\oval};
   }
 \end{tikzpicture}
-\caption{\textbf{Impact of oldest-first pivot retirement (\flag{pivot-policy oldest}) on worst-case single-qubit dwell time.} At identical peak live width, mean lifetime, and output distribution, FIFO retirement prevents qubits from being stranded in memory—cutting max dwell time from $200\to 4$ steps ($50\times$) on the $100$-qubit QAOA ring and $183\to 5$ steps ($37\times$) on the $64$-qubit native $\CS+\CCZ$ chain.}\label{fig:lifetime}
+\caption{\textbf{Impact of FIFO oldest-first pivot retirement (\flag{pivot-policy fifo} / \code{oldest}) on worst-case single-qubit dwell time.} At identical peak live width, mean lifetime, and output distribution, FIFO retirement prevents qubits from being stranded in memory—cutting max dwell time from $200\to 4$ steps ($50\times$) on the $100$-qubit QAOA ring and $183\to 5$ steps ($37\times$) on the $64$-qubit native $\CS+\CCZ$ chain.}\label{fig:lifetime}
 \end{figure}
 
 Table~\ref{tab:latency} and Figure~\ref{fig:lifetime} reveal three practical lessons:
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Microsecond-scale classical controller compute:} Across the workloads in Tables~\ref{tab:latency} and~\ref{tab:pareto}---up to a $100$-qubit $498$-$T$ Ising chain, a $26$-live-qubit $4$-step 2D grid, and full $127$-qubit Eagle~$d=5$---median in-shot classical step latency ranges from $0.17\;\mu\mathrm{s}$ to $2.92\;\mu\mathrm{s}$ ($p95 \le 7.3\;\mu\mathrm{s}$; growing further at larger circuit lengths~$t$ in the shipped $n+t_{\mathrm{local}}$ tableau, Table~\ref{tab:lat-vs-t}). On a modern CPU core, the PBC Pauli-frame update itself is rarely the latency bottleneck on ion, neutral-atom, or logical platforms---physical readout time and controller--QPU communication round-trip dominate.
-  \item \textbf{Large worst-case dwell-time reductions via \flag{pivot-policy oldest}:} Under \code{newest} (LIFO), a single qubit in \code{qaoa\_ring\_100\_1} stays live for all $200$ measurement steps; FIFO retirement collapses $\max\tau_q$ to $4$ steps (matching $W_{\mathrm{peak}}=4$). On the $64$-qubit native $\CS+\CCZ$ chain, \code{oldest} simultaneously cuts $\max\tau_q$ by $37\times$ ($183\to 5$) \emph{and} reduces parity $\CX$ gates by $15.5\%$ ($367.3\to 310.3$/shot). In Task~2 (\code{e2e\_ising6x3}, cap~$2$), \code{oldest} cuts $\max\tau_q$ from $7\to 3$ with zero extra $\CX$ gates.
+  \item \textbf{Large worst-case dwell-time reductions via FIFO retirement:} Under LIFO (\code{newest}), a single qubit in \code{qaoa\_ring\_100\_1} stays live for all $200$ measurement steps; FIFO retirement (\code{oldest}) collapses $\max\tau_q$ to $4$ steps (matching $W_{\mathrm{peak}}=4$). On the $64$-qubit native $\CS+\CCZ$ chain, FIFO simultaneously cuts $\max\tau_q$ by $37\times$ ($183\to 5$) \emph{and} reduces parity $\CX$ gates by $15.5\%$ ($367.3\to 310.3$/shot). In Task~2 (\code{e2e\_ising6x3}, cap~$2$), FIFO cuts $\max\tau_q$ from $7\to 3$ with zero extra $\CX$ gates.
   \item \textbf{Honest parity-$\CX$ trade-off on 2D grids:} Choosing a different pivot changes the Clifford frame conjugation of subsequent Paulis. While 1D chains pay $7\%$--$27\%$ extra $\CX$ gates (or save $14\%$--$16\%$ on \code{Chain 4q} [$14.3\%$] and native $\CS+\CCZ$ [$15.5\%$]), 2D grids pay $+52\%$--$58\%$ parity $\CX$ gates ($394.9\to 600.2$ on $8\times 8$ 2-step) in exchange for cutting max dwell time by $2.3\times$--$3.6\times$ and $p95$ dwell time nearly in half. Both policies should therefore be evaluated against a device's specific two-qubit gate error vs.\ $T_2$ idle-error balance.
 \end{enumerate}
 
 \paragraph{Lifetime--$\CX$ Pareto frontier and explicit feedback depth.}
-Because \code{oldest} can incur a $+52\%$ parity-$\CX$ penalty on 2D lattices (Table~\ref{tab:latency}), \tool{} generalizes pivot retirement into tunable Pareto policies---\code{weighted} (scoring candidate pivots by $w_{\CX} + \lambda \cdot \mathrm{age}$) and \code{deadline} (retiring only qubits exceeding \flag{max-age})---paired with \emph{explicit conditional-Clifford feedback depth} (\code{CFB}), which counts the longest sequential chain of explicit conditional-Clifford dependencies in the compiled pattern.
+Because FIFO can incur a $+52\%$ parity-$\CX$ penalty on 2D lattices (Table~\ref{tab:latency}), \tool{} generalizes pivot retirement into tunable Pareto policies---\code{weighted} (scoring candidate pivots by $w_{\CX} + \lambda \cdot \mathrm{age}$) and \code{deadline} (retiring only qubits exceeding \flag{max-age})---paired with \emph{explicit conditional-Clifford feedback depth} (\code{CFB}), which counts the longest sequential chain of explicit conditional-Clifford dependencies in the compiled pattern.
 Table~\ref{tab:pareto} summarizes $50$-shot runs (grouped into $5$ independent $10$-shot blocks to report standard errors; \code{results/bench\_release\_suite.json}).
-Notably, on full $127$-qubit IBM Eagle~$d=5$ ($635$ total reads, $55$ explicit conditional-Clifford layers), \flag{pivot-policy weighted --age-weight 2.0} \emph{strictly dominates both extremes}: it matches \code{oldest}'s $5.3\times$ worst-case dwell-time cut ($609.0\to 114.8$ steps) while simultaneously slashing parity $\CX$ by \textbf{$22.2\%$} vs.\ \code{newest} and \textbf{$46.4\%$} vs.\ \code{oldest} ($3{,}186.0 \to 1{,}707.3$/shot).
-On the $8\times 8$ $2$-step Ising grid, granting two qubits of peak slack via \flag{target-width 12 --opt max-age} still executes at $W_{\mathrm{peak}}=10$ while nearly halving worst-case dwell time below \code{oldest} ($84.0\to 45.0$ steps) and cutting explicit feedback depth by $34\%$ ($44\to 29$ layers).
+Notably, on full $127$-qubit IBM Eagle~$d=5$ ($635$ total reads, $55$ explicit conditional-Clifford layers), \flag{pivot-policy weighted --age-weight 2.0} \emph{strictly dominates both extremes}: it matches FIFO's $5.3\times$ worst-case dwell-time cut ($609.0\to 114.8$ steps) while simultaneously slashing parity $\CX$ by \textbf{$22.2\%$} vs.\ LIFO and \textbf{$46.4\%$} vs.\ FIFO ($3{,}186.0 \to 1{,}707.3$/shot).
+On the $8\times 8$ $2$-step Ising grid, granting two qubits of peak slack via \flag{target-width 12 --opt max-age} still executes at $W_{\mathrm{peak}}=10$ while nearly halving worst-case dwell time below FIFO ($84.0\to 45.0$ steps) and cutting explicit feedback depth by $34\%$ ($44\to 29$ layers).
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Lifetime--$\CX$ Pareto policies and explicit feedback depth (CFB) (\flag{null-backend} \flag{profile-latency}, 50 shots across 5 blocks $\pm$ SE, Apple~M4 AC; \code{results/bench\_release\_suite.json}).} All policies preserve the exact output distribution; \code{tw=12, opt=max-age} denotes \flag{target-width 12} \flag{opt max-age}. On \code{Eagle full d=5}, \code{weighted} ($\lambda=2.0$) dominates both \code{newest} and \code{oldest}.}\label{tab:pareto}
+\caption{\textbf{Lifetime--$\CX$ Pareto policies and explicit feedback depth (CFB) (\flag{null-backend} \flag{profile-latency}, 50 shots across 5 blocks $\pm$ SE, Apple~M4 AC; \code{results/bench\_release\_suite.json}).} All policies preserve the exact output distribution; \code{tw=12, opt=max-age} denotes \flag{target-width 12} \flag{opt max-age}. On \code{Eagle full d=5}, \code{weighted} ($\lambda=2.0$) dominates both LIFO (\code{newest}) and FIFO (\code{oldest}).}\label{tab:pareto}
 \smallskip
 \scriptsize\setlength{\tabcolsep}{3.1pt}
 \begin{tabular}{@{}l l r r r r r r@{}}
 \toprule
 \textbf{Workload} & \textbf{Policy / option} & $W_{\mathrm{pk}}$ & \textbf{Mean} & \textbf{Max $\pm$ SE} & \textbf{Parity $\CX$ $\pm$ SE} & \textbf{CFB} & \textbf{p50 ($\mu$s)}\\
 \midrule
-Ising $8\times 8$, 2s ($50$ sh) & \code{newest} (LIFO) & 10 & 7.83 & $179.0 \pm 7.7$ & $\mathbf{394.8 \pm 2.0}$ & 44.0 & 0.71\\
+Ising $8\times 8$, 2s ($50$ sh) & LIFO (\code{newest}) & 10 & 7.83 & $179.0 \pm 7.7$ & $\mathbf{394.8 \pm 2.0}$ & 44.0 & 0.71\\
  & \code{deadline} ($K=40$) & 10 & 7.83 & $110.2 \pm 1.4$ & $406.3 \pm 1.1$ & 44.0 & 0.79\\
  & \code{weighted} ($\lambda=2.0$) & 10 & 7.83 & $85.6 \pm 0.4$ & $518.3 \pm 1.1$ & 44.0 & 1.21\\
- & \code{oldest} (FIFO) & 10 & 7.83 & $84.0 \pm 0.0$ & $599.9 \pm 2.4$ & 44.0 & 1.08\\
+ & FIFO (\code{oldest}) & 10 & 7.83 & $84.0 \pm 0.0$ & $599.9 \pm 2.4$ & 44.0 & 1.08\\
  & \code{tw=12, opt=max-age} & 10 & 8.94 & $\mathbf{45.0 \pm 0.0}$ & $655.3 \pm 1.2$ & \textbf{29.0} & 1.00\\
 \midrule
-Eagle full $d{=}5$ ($50$ sh) & \code{newest} (LIFO) & 23 & 19.84 & $609.0 \pm 23.3$ & $2{,}193.4 \pm 26.5$ & 55.0 & 2.08\\
+Eagle full $d{=}5$ ($50$ sh) & LIFO (\code{newest}) & 23 & 19.84 & $609.0 \pm 23.3$ & $2{,}193.4 \pm 26.5$ & 55.0 & 2.08\\
  & \code{deadline} ($K=100$) & 23 & 19.84 & $161.0 \pm 2.3$ & $2{,}259.5 \pm 18.8$ & 55.0 & 1.96\\
- & \code{oldest} (FIFO) & 23 & 19.84 & $\mathbf{113.8 \pm 0.8}$ & $3{,}186.0 \pm 49.3$ & 55.0 & 3.17\\
+ & FIFO (\code{oldest}) & 23 & 19.84 & $\mathbf{113.8 \pm 0.8}$ & $3{,}186.0 \pm 49.3$ & 55.0 & 3.17\\
  & \code{weighted} ($\lambda=2.0$) & 23 & 19.84 & $114.8 \pm 0.2$ & $\mathbf{1{,}707.3 \pm 7.0}$ & 55.0 & 2.21\\
 \bottomrule
 \end{tabular}
@@ -993,16 +993,16 @@ To translate step counts and microsecond latencies into a platform decision, \fl
   \item \textbf{Fault-tolerant logical qubits ($d=17$ surface code):} $t_{\mathrm{prep}}=17\,\mu\mathrm{s}$, $t_{1\mathrm{q}}=17\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=34\,\mu\mathrm{s}$, $t_{\mathrm{meas+rst}}=17\,\mu\mathrm{s}$, $t_{\mathrm{link}}=5.0\,\mu\mathrm{s}$, logical lifetime $T_L = 10\;\mathrm{s}$.
 \end{itemize}
 All five profiles share a single per-shot physical clock that charges $t_{\mathrm{link}}$ plus the host's measured median inter-step classical latency (\code{ctrl p50}) on every adaptive read and ages any residual live qubits through shot end.
-Table~\ref{tab:platforms} (\code{results/bench\_release\_suite.json}, $50$ shots, seed~7) shows the resulting mean shot duration and worst-case qubit coherence utilization ($\mathrm{MaxAge}/T_2$) under \code{newest} vs.\ \code{oldest}.
+Table~\ref{tab:platforms} (\code{results/bench\_release\_suite.json}, $50$ shots, seed~7) shows the resulting mean shot duration and worst-case qubit coherence utilization ($\mathrm{MaxAge}/T_2$) under LIFO (\code{newest}) vs.\ FIFO (\code{oldest}).
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Unified five-platform feasibility budgets from \code{make demo-adapter} (\code{newest} vs.\ \code{oldest}, 50 shots, seed~7; \code{results/bench\_release\_suite.json}).} Every platform uses a single per-shot physical clock adding $t_{\mathrm{link}}$ plus the host's measured \code{ctrl p50} on every adaptive read. \textbf{Shot} is the mean shot duration across $50$ shots; \textbf{Max} is the worst-case single-qubit dwell time across all $50$ shots. Ratios $\mathrm{Max}/T_2 \ll 1$ indicate dwell times well inside coherence.}\label{tab:platforms}
+\caption{\textbf{Unified five-platform feasibility budgets from \code{make demo-adapter} (LIFO vs.\ FIFO, 50 shots, seed~7; \code{results/bench\_release\_suite.json}).} Every platform uses a single per-shot physical clock adding $t_{\mathrm{link}}$ plus the host's measured \code{ctrl p50} on every adaptive read. \textbf{Shot} is the mean shot duration across $50$ shots; \textbf{Max} is the worst-case single-qubit dwell time across all $50$ shots. Ratios $\mathrm{Max}/T_2 \ll 1$ indicate dwell times well inside coherence.}\label{tab:platforms}
 \smallskip
 \scriptsize\setlength{\tabcolsep}{2.7pt}
 \begin{tabular}{@{}l rrrr rrrr@{}}
 \toprule
- & \multicolumn{4}{c}{\textbf{\texttt{newest} (LIFO)}} & \multicolumn{4}{c}{\textbf{\texttt{oldest} (FIFO)}}\\
+ & \multicolumn{4}{c}{\textbf{LIFO (\texttt{newest})}} & \multicolumn{4}{c}{\textbf{FIFO (\texttt{oldest})}}\\
 \cmidrule(lr){2-5}\cmidrule(l){6-9}
 \textbf{Workload / Platform} & \textbf{Shot\,(ms)} & \textbf{Mean\,($\mu$s)} & \textbf{Max\,($\mu$s)} & \textbf{Max/$T_2$} & \textbf{Shot\,(ms)} & \textbf{Mean\,($\mu$s)} & \textbf{Max\,($\mu$s)} & \textbf{Max/$T_2$}\\
 \midrule
@@ -1027,8 +1027,8 @@ The platform message is concrete and actionable, with mid-circuit measurement an
 \begin{itemize}[leftmargin=*]
   \item \textbf{Trapped ions} ($t_{\mathrm{meas+rst}}=300\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=200\,\mu\mathrm{s}$, $T_2=1\;\mathrm{s}$) are immediately well matched to HPC-hosted adaptive PBC: measurement-plus-reset ($35\%$--$43\%$ of shot time) and two-qubit parity gates ($47\%$--$58\%$) share the latency budget, while the $10\,\mu\mathrm{s}$ link and our measured $0.2$--$2.9\,\mu\mathrm{s}$ classical step latency together contribute $<2\%$. FIFO retirement keeps $\mathrm{MaxAge}/T_2 < 0.08$ even on the $64$-qubit 2D grid.
   \item \textbf{Neutral atoms} ($t_{\mathrm{meas+rst}}=1{,}000\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=1\,\mu\mathrm{s}$, $T_2=100\;\mathrm{ms}$) also easily absorb classical controller latency ($<1\%$ with the $10\,\mu\mathrm{s}$ link), but slow mid-circuit measurement and reset alone consume $\sim 90\%$ of total shot time (with preparation at $9\%$ and gates $<0.3\%$). Because every sequential readout ages all surviving atoms by $1\;\mathrm{ms}$, FIFO retirement is essential ($\mathrm{MaxAge}/T_2$ drops from $2.20$ to $0.94$ on the $8\times 8$ 2D grid, and from $0.56$ to $0.055$ on the $100$-qubit 1D chain).
-  \item \textbf{Superconducting NISQ chips} ($t_{\mathrm{meas+rst}}=1.0\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=0.1\,\mu\mathrm{s}$, $T_2=150\,\mu\mathrm{s}$) face a tight coherence window where readout, reset, and control dominate over gates: at a $5\,\mu\mathrm{s}$ controller link, the link round-trip alone accounts for $67\%$--$72\%$ of shot time; once a near-QPU $0.2\,\mu\mathrm{s}$ FPGA link~\cite{fpga} removes that overhead, mid-circuit measurement-plus-reset ($1.0\,\mu\mathrm{s}$, $37\%$--$46\%$ of shot time) and host classical compute ($0.7$--$1.1\,\mu\mathrm{s}$, $31\%$--$42\%$) become co-dominant bottlenecks (vs.\ $<10\%$ for $2\mathrm{q}$ gates). Consequently, 2D grids still exceed $T_2$ even with an FPGA link ($\mathrm{MaxAge}/T_2 = 1.53$ under \code{oldest}), whereas shallow 1D chains drop from $\mathrm{MaxAge}/T_2 = 2.33$ down to $0.086$ (and $0.25$ even at a $5\,\mu\mathrm{s}$ link).
-  \item \textbf{Fault-tolerant logical QPUs} ($d=17$ surface code, $t_{\mathrm{meas+rst}}=17\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=34\,\mu\mathrm{s}$, $T_L=10\;\mathrm{s}$) are the natural long-term home for adaptive PBC: logical measurement-plus-reset ($12\%$--$16\%$ of shot time) and lattice-surgery $2\mathrm{q}$ cycles ($49\%$--$61\%$) comfortably amortize microsecond classical Pauli-frame updates and link round-trips ($\sim 5\%$ combined), while $\mathrm{MaxAge}/T_L \le 1.3\times 10^{-3}$ under \code{oldest} across all workloads.
+  \item \textbf{Superconducting NISQ chips} ($t_{\mathrm{meas+rst}}=1.0\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=0.1\,\mu\mathrm{s}$, $T_2=150\,\mu\mathrm{s}$) face a tight coherence window where readout, reset, and control dominate over gates: at a $5\,\mu\mathrm{s}$ controller link, the link round-trip alone accounts for $67\%$--$72\%$ of shot time; once a near-QPU $0.2\,\mu\mathrm{s}$ FPGA link~\cite{fpga} removes that overhead, mid-circuit measurement-plus-reset ($1.0\,\mu\mathrm{s}$, $37\%$--$46\%$ of shot time) and host classical compute ($0.7$--$1.1\,\mu\mathrm{s}$, $31\%$--$42\%$) become co-dominant bottlenecks (vs.\ $<10\%$ for $2\mathrm{q}$ gates). Consequently, 2D grids still exceed $T_2$ even with an FPGA link ($\mathrm{MaxAge}/T_2 = 1.53$ under FIFO), whereas shallow 1D chains drop from $\mathrm{MaxAge}/T_2 = 2.33$ down to $0.086$ (and $0.25$ even at a $5\,\mu\mathrm{s}$ link).
+  \item \textbf{Fault-tolerant logical QPUs} ($d=17$ surface code, $t_{\mathrm{meas+rst}}=17\,\mu\mathrm{s}$, $t_{2\mathrm{q}}=34\,\mu\mathrm{s}$, $T_L=10\;\mathrm{s}$) are the natural long-term home for adaptive PBC: logical measurement-plus-reset ($12\%$--$16\%$ of shot time) and lattice-surgery $2\mathrm{q}$ cycles ($49\%$--$61\%$) comfortably amortize microsecond classical Pauli-frame updates and link round-trips ($\sim 5\%$ combined), while $\mathrm{MaxAge}/T_L \le 1.3\times 10^{-3}$ under FIFO across all workloads.
 \end{itemize}
 
 \paragraph{Declarative hardware profiles and metric-closure Steiner-tree routing accounting.}
