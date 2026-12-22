@@ -751,25 +751,25 @@ For hardware-inspired Task~2 live-cap sweeps under default \code{joint} completi
 
 \begin{table}[htb]
 \centering
-\caption{\textbf{Task~2 cap-aware hybrid estimation ablation with default optimal \code{joint} completion and symmetric $\CS$/$\CCZ$ expansions ($\varepsilon=0.05$, $99\%$ confidence, seed~7, 1 thread, Apple~M4 AC; \code{results/software-paper-bench.json}).} Every run recorded zero measured cap violations across all executed shots.$^\dagger$}\label{tab:hybrid}
+\caption{\textbf{Task~2 cap-aware hybrid estimation ablation with default optimal \code{joint} completion and symmetric $\CS$/$\CCZ$ expansions ($\varepsilon=0.05$, $99\%$ confidence, seed~7, 1 thread, Apple~M4 AC; \code{results/software-paper-bench.json}).} Column $W_{\mathrm{pk}}{\to}C$ compares each circuit's uncapped peak live magic width $W_{\mathrm{peak}}$ against the enforced cap~$C$; entries $N\;(D)$ report total Monte Carlo shots~$N$ and, in parentheses, the number~$D$ of distinct compiled and cached sub-circuits ($D=1$ when $W_{\mathrm{peak}}\le C$ requires zero virtualized gates). Every run recorded zero measured cap violations across all executed shots.$^\dagger$}\label{tab:hybrid}
 \smallskip
-\scriptsize\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}l r rrr rrr r@{}}
+\scriptsize\setlength{\tabcolsep}{3.7pt}
+\begin{tabular}{@{}l c rrr rrr r@{}}
 \toprule
- &  & \multicolumn{3}{c}{\textbf{Samples $N$ (distinct circuits)}} & \multicolumn{3}{c}{\textbf{Wall time (ms)}} & \textbf{Est.}\\
+ &  & \multicolumn{3}{c}{\textbf{Samples $N$ (distinct circuits $D$)}} & \multicolumn{3}{c}{\textbf{Wall time (ms)}} & \textbf{Est.}\\
 \cmidrule(lr){3-5}\cmidrule(lr){6-8}
-\textbf{Circuit} & \textbf{Cap} & Static H & Static Opt. & Adaptive Opt. & Stat.\ H & Stat.\ O & Adap.\ O & $\hat{p}_{\mathrm{adap}}$\\
+\textbf{Circuit} & $W_{\mathrm{pk}}{\to}C$ & Static H & Static Opt. & Adaptive Opt. & Stat.\ H & Stat.\ O & Adap.\ O & $\hat{p}_{\mathrm{adap}}$\\
 \midrule
-Ising 6 spins & 3 & 1,060 (1) & 703 (1) & 703 (1) & 12.3 & 9.0 & 8.6 & 0.3912\\
-Ising 6 spins & 2 & 33,910 (243) & 21,458 (243) & \textbf{3,826 (15)} & 214.8 & 150.7 & \textbf{27.6} & 0.4008\\
-Ising 6 spins & 1 & --- & --- & 117,047 (2,743) & --- & --- & 889.9 & 0.3685\\
-Ising 8 spins & 1 & 8,478 (27) & 5,421 (27) & \textbf{2,508 (7)} & 37.0 & 26.0 & \textbf{13.5} & 0.3435\\
-Heisenberg 8 spins & 4 & 8,478 (27) & 5,421 (27) & \textbf{3,964 (21)} & 150.0 & 106.8 & \textbf{88.1} & 0.3423\\
-Ising $3\times 3$ & 1 & 33,910 (243) & 21,458 (243) & \textbf{4,664 (31)} & 190.9 & 134.1 & \textbf{30.5} & 0.1094\\
-Mixed $\CS+\CCZ$ (native) & 3 & 6,623 (7) & 4,247 (7) & 4,247 (7) & 24.3 & 17.0 & 16.8 & 0.6239\\
-Mixed $\CS+\CCZ$ ($T$-synth) & 3 & 2,120 (3) & 1,383 (3) & 1,383 (3) & 14.2 & 11.2 & 11.3 & 0.5936\\
-Mixed $\CS+\CCZ$ (native) & 2 & 8,014 (15) & 5,128 (15) & 5,128 (15) & 27.0 & 18.9 & 18.7 & 0.5772\\
-Mixed $\CS+\CCZ$ ($T$-synth) & 2 & 33,910 (243) & 21,458 (243) & \textbf{7,871 (57)} & 178.7 & 114.8 & \textbf{45.0} & 0.5701\\
+Ising 6 spins & $3{\to}3$ & 1,060 (1) & 703 (1) & 703 (1) & 12.3 & 9.0 & 8.6 & 0.3912\\
+Ising 6 spins & $3{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{3,826 (15)} & 214.8 & 150.7 & \textbf{27.6} & 0.4008\\
+Ising 6 spins & $3{\to}1$ & --- & --- & 117,047 (2,743) & --- & --- & 889.9 & 0.3685\\
+Ising 8 spins & $2{\to}1$ & 8,478 (27) & 5,421 (27) & \textbf{2,508 (7)} & 37.0 & 26.0 & \textbf{13.5} & 0.3435\\
+Heisenberg 8 spins & $5{\to}4$ & 8,478 (27) & 5,421 (27) & \textbf{3,964 (21)} & 150.0 & 106.8 & \textbf{88.1} & 0.3423\\
+Ising $3\times 3$ & $2{\to}1$ & 33,910 (243) & 21,458 (243) & \textbf{4,664 (31)} & 190.9 & 134.1 & \textbf{30.5} & 0.1094\\
+Mixed $\CS+\CCZ$ (native) & $4{\to}3$ & 6,623 (7) & 4,247 (7) & 4,247 (7) & 24.3 & 17.0 & 16.8 & 0.6239\\
+Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}3$ & 2,120 (3) & 1,383 (3) & 1,383 (3) & 14.2 & 11.2 & 11.3 & 0.5936\\
+Mixed $\CS+\CCZ$ (native) & $4{\to}2$ & 8,014 (15) & 5,128 (15) & 5,128 (15) & 27.0 & 18.9 & 18.7 & 0.5772\\
+Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{7,871 (57)} & 178.7 & 114.8 & \textbf{45.0} & 0.5701\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
