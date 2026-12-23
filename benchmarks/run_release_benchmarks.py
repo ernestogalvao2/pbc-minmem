@@ -33,6 +33,9 @@ Sections:
   7. external  -> bench_external_audit.json
      Live external-tool comparisons against Qiskit Aer and Clifft (when
      installed) alongside PBC-MinMem v1.0.0 runs on the identical circuits.
+  8. readout_only_m1 -> bench_readout_only_m1.json
+     Opt-in single-readout (m=1) Clifford+T readout-only compiler and sampler
+     head-to-head vs. standard Task 1 (joint) and Task 2 --cap.
 
 Usage (from repository root after `make -j4 pbc libpbc bench-dp-fair demo-adapter`):
   python3 benchmarks/run_release_benchmarks.py --section all
@@ -1778,11 +1781,234 @@ def run_section_boundaries(out_dir: Path, quick: bool = False) -> None:
     })
 
 
+def _single_meas_qasm(qasm_text: str, qubit_idx: int) -> str:
+    """Replace all `measure` statements with a single readout on `q[qubit_idx]`."""
+    out = [ln for ln in qasm_text.splitlines() if not ln.strip().startswith("measure ")]
+    out.append(f"measure q[{qubit_idx}] -> c[0];")
+    return "\n".join(out) + "\n"
+
+
+def _exp_o_from_hist(d: Dict[str, Any]) -> Optional[float]:
+    hist = d.get("histogram")
+    if not isinstance(hist, dict):
+        return None
+    n0 = int(hist.get("0", 0))
+    n1 = int(hist.get("1", 0))
+    tot = n0 + n1
+    if tot <= 0:
+        return None
+    return (n0 - n1) / tot
+
+
+def _two_sample_z(p1: Optional[float], n1: int, p2: Optional[float], n2: int) -> Optional[float]:
+    if p1 is None or p2 is None or n1 <= 0 or n2 <= 0:
+        return None
+    p_pool = max(0.0, min(1.0, (p1 * n1 + p2 * n2) / (n1 + n2)))
+    se = math.sqrt(p_pool * (1.0 - p_pool) * (1.0 / n1 + 1.0 / n2))
+    if se <= 0.0:
+        return 0.0 if abs(p1 - p2) < 1e-12 else None
+    return round((p1 - p2) / se, 3)
+
+
+def _two_sample_z_t2(
+    p1: Optional[float], l1_1: Optional[float], n1: int,
+    p2: Optional[float], l1_2: Optional[float], n2: int,
+) -> Optional[float]:
+    """Conservative two-sample z-score for signed quasiprobability estimates:
+    Var(p_hat) <= L1^2 / (4 N) for each arm."""
+    if p1 is None or p2 is None or l1_1 is None or l1_2 is None or n1 <= 0 or n2 <= 0:
+        return None
+    se = math.hypot(l1_1 / (2.0 * math.sqrt(n1)), l1_2 / (2.0 * math.sqrt(n2)))
+    if se <= 0.0:
+        return 0.0 if abs(p1 - p2) < 1e-12 else None
+    return round((p1 - p2) / se, 3)
+
+
+def run_section_readout_only_m1(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 8: Opt-in --readout-only-m1 (Task 1 & Task 2 --cap) ===", flush=True)
+    t0_sec = time.perf_counter()
+    shots = 2000 if quick else 20000
+    heis_raw = (REPO / "examples/large/heis1d_80_1.qasm").read_text()
+
+    circuits: Dict[str, str] = {
+        "five_t": (REPO / "examples/five_t.qasm").read_text(),
+        "mixed_synth": (REPO / "examples/paper/mixed_synth.qasm").read_text(),
+        "e2e_ising8": (REPO / "tests/cap/e2e_ising8.qasm").read_text(),
+        "e2e_ising6x3": (REPO / "tests/cap/e2e_ising6x3.qasm").read_text(),
+        "heis1d_80_1[q0]": _single_meas_qasm(heis_raw, 0),
+        "heis1d_80_1[q40]": _single_meas_qasm(heis_raw, 40),
+        "ibm_eagle_d3_Z62": generate_ibm_ising_qasm(
+            chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True
+        )[0],
+        "ibm_eagle_d3_O10": generate_ibm_ising_qasm(
+            chip="eagle127", steps=3, observable_name="O10", theta="pi4", lightcone_prune=True
+        )[0],
+        "syc_k20_nd24_s2025": generate_sycamore_otoc_qasm(
+            cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2025
+        )[0],
+        "syc_k20_nd24_s2027": generate_sycamore_otoc_qasm(
+            cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2027
+        )[0],
+        "syc_k20_nd40_s2026": generate_sycamore_otoc_qasm(
+            cycles=20, n_nonclifford_u=40, q_b_coord=(5, 7), lightcone_filter=True, seed=2026
+        )[0],
+    }
+
+    t1_names = [
+        "five_t",
+        "mixed_synth",
+        "heis1d_80_1[q0]",
+        "heis1d_80_1[q40]",
+        "ibm_eagle_d3_Z62",
+        "ibm_eagle_d3_O10",
+        "syc_k20_nd24_s2025",
+        "syc_k20_nd24_s2027",
+        "syc_k20_nd40_s2026",
+    ]
+    t1_rows: List[Dict[str, Any]] = []
+    for name in t1_names:
+        qasm = circuits[name]
+        base = run_pbc_json(
+            qasm, "--task1",
+            ["--mbqc", "--reorder", "--complete-readouts", "joint",
+             "--shots", str(shots), "--seed", "7", "--threads", "1"],
+            timeout_s=15.0,
+        )
+        ro = run_pbc_json(
+            qasm, "--task1",
+            ["--mbqc", "--reorder", "--complete-readouts", "joint", "--readout-only-m1",
+             "--shots", str(shots), "--seed", "7", "--threads", "1"],
+            timeout_s=60.0,
+        )
+        rb = ro.get("readout_only_m1", {})
+        eo_b = _exp_o_from_hist(base)
+        eo_r = _exp_o_from_hist(ro)
+        p1_b = None if eo_b is None else 0.5 * (1.0 - eo_b)
+        p1_r = None if eo_r is None else 0.5 * (1.0 - eo_r)
+        z = _two_sample_z(p1_r, shots, p1_b, shots) if base["status"] == "ok" and ro["status"] == "ok" else None
+        row = {
+            "circuit": name,
+            "n_qubits": ro.get("n_qubits_original"),
+            "input_sha256": ro.get("input_sha256"),
+            "shots": shots,
+            "base_status": base["status"],
+            "base_live": base.get("live_probe"),
+            "base_compile_ms": base.get("offline_compile_ms"),
+            "base_shots_s": base.get("shots_wall_s"),
+            "base_wall_ms": base.get("subproc_wall_ms"),
+            "base_exp_o": None if eo_b is None else round(eo_b, 6),
+            "ro_status": ro["status"],
+            "ro_method": rb.get("method"),
+            "d_x": rb.get("d_x"),
+            "magic_in": rb.get("magic_in"),
+            "magic_out": rb.get("magic_out"),
+            "n_aux": rb.get("n_aux"),
+            "w_joint": rb.get("w_joint"),
+            "w_sim": rb.get("w_sim"),
+            "w_ret": rb.get("w_ret"),
+            "ro_compile_ms": ro.get("offline_compile_ms"),
+            "ro_shots_s": ro.get("shots_wall_s"),
+            "ro_wall_ms": ro.get("subproc_wall_ms"),
+            "ro_exp_o": None if eo_r is None else round(eo_r, 6),
+            "z_score": z,
+        }
+        t1_rows.append(row)
+        print(
+            f"  [RO-T1] {name:20s} d_X={row['d_x']} W={row['w_joint']}->{row['w_sim']} "
+            f"(ret={row['w_ret']}) method={row['ro_method']} "
+            f"base={row['base_status']}({row['base_exp_o']}) ro={row['ro_exp_o']} z={z}",
+            flush=True,
+        )
+
+    t2_specs: List[Tuple[str, int]] = [
+        ("five_t", 1),
+        ("e2e_ising8", 1),
+        ("mixed_synth", 2),
+        ("ibm_eagle_d3_Z62", 1),
+        ("ibm_eagle_d3_Z62", 2),
+        ("heis1d_80_1[q40]", 1),
+        ("heis1d_80_1[q40]", 2),
+        ("e2e_ising6x3", 2),
+        ("e2e_ising6x3", 3),
+        ("syc_k20_nd24_s2025", 1),
+        ("syc_k20_nd24_s2025", 2),
+        ("syc_k20_nd24_s2027", 1),
+        ("syc_k20_nd24_s2027", 2),
+        ("syc_k20_nd40_s2026", 2),
+    ]
+    t2_rows: List[Dict[str, Any]] = []
+    for name, cap_val in t2_specs:
+        qasm = circuits[name]
+        base = run_pbc_json(
+            qasm, "--task2",
+            ["--cap", str(cap_val), "--adaptive", "--opt-sampling",
+             "--precision", "0.05", "--confidence", "0.99", "--seed", "42", "--threads", "1"],
+            timeout_s=15.0,
+        )
+        ro = run_pbc_json(
+            qasm, "--task2",
+            ["--cap", str(cap_val), "--adaptive", "--opt-sampling", "--readout-only-m1",
+             "--precision", "0.05", "--confidence", "0.99", "--seed", "42", "--threads", "1"],
+            timeout_s=60.0,
+        )
+        rb = ro.get("readout_only_m1", {})
+        nb = int(base.get("samples", 0) or 0) if base["status"] == "ok" else 0
+        nr = int(ro.get("samples", 0) or 0) if ro["status"] == "ok" else 0
+        pb = base.get("probability") if base["status"] == "ok" else None
+        pr = ro.get("probability") if ro["status"] == "ok" else None
+        lb = base.get("l1_norm") if base["status"] == "ok" else None
+        lr = ro.get("l1_norm") if ro["status"] == "ok" else None
+        z = _two_sample_z_t2(pr, lr, nr, pb, lb, nb)
+        row = {
+            "circuit": name,
+            "cap": cap_val,
+            "input_sha256": ro.get("input_sha256"),
+            "base_status": base["status"],
+            "base_l1": base.get("l1_norm"),
+            "base_samples": base.get("samples"),
+            "base_n_compiled": base.get("n_compiled"),
+            "base_wall_ms": base.get("subproc_wall_ms"),
+            "base_prob": pb,
+            "ro_status": ro["status"],
+            "ro_method": rb.get("method"),
+            "ro_l1": ro.get("l1_norm"),
+            "ro_samples": ro.get("samples"),
+            "ro_n_compiled": ro.get("n_compiled"),
+            "ro_live_max": ro.get("live_max"),
+            "ro_n_over_cap": ro.get("n_over_cap"),
+            "ro_fair_dropped": rb.get("fair_dropped"),
+            "ro_baseline_fallback": rb.get("baseline_fallback"),
+            "ro_wall_ms": ro.get("subproc_wall_ms"),
+            "ro_prob": pr,
+            "z_score": z,
+        }
+        t2_rows.append(row)
+        print(
+            f"  [RO-T2] {name:20s} cap={cap_val} base={row['base_status']} L1={row['base_l1']} "
+            f"({row['base_samples']}) -> ro={row['ro_method']} L1={row['ro_l1']} "
+            f"({row['ro_samples']}) live={row['ro_live_max']}/{cap_val} "
+            f"over={row['ro_n_over_cap']} fair_drop={row['ro_fair_dropped']} "
+            f"fb={row['ro_baseline_fallback']} z={z}",
+            flush=True,
+        )
+
+    elapsed_s = round(time.perf_counter() - t0_sec, 3)
+    save_json(out_dir / "bench_readout_only_m1.json", {
+        "meta": host_meta(),
+        "description": "Opt-in --readout-only-m1 benchmarks across Task 1 (joint) and Task 2 --cap (adaptive opt-sampling, eps=0.05, conf=0.99)",
+        "elapsed_s": elapsed_s,
+        "task1_shots": shots,
+        "task1_ro_m1": t1_rows,
+        "task2_ro_m1": t2_rows,
+    })
+    print(f"  [RO] saved bench_readout_only_m1.json in {elapsed_s:.2f}s", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--section",
-        choices=["latency", "dp", "hero", "wide", "sycamore", "suite", "boundaries", "external", "all"],
+        choices=["latency", "dp", "hero", "wide", "sycamore", "suite", "boundaries", "external", "readout_only_m1", "all"],
         default="all",
     )
     ap.add_argument(
@@ -1820,6 +2046,8 @@ def main() -> None:
         run_section_release_suite(out_dir, quick=args.quick)
     if sec in ("boundaries", "all"):
         run_section_boundaries(out_dir, quick=args.quick)
+    if sec in ("readout_only_m1", "all"):
+        run_section_readout_only_m1(out_dir, quick=args.quick)
     if sec in ("external", "all"):
         run_section_external(out_dir, aer_python=args.aer_python, ext_python=args.ext_python, quick=args.quick)
     print("\nALL REQUESTED BENCHMARK SECTIONS COMPLETE.", flush=True)

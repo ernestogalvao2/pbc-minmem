@@ -25,6 +25,7 @@ By default, every benchmark script writes under `build/` so archived datasets in
 - `bench_sycamore_transition.json`: 10-seed Sycamore-inspired 53q OTOC transition ($N_D = 20 \dots 40$) with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.
 - `bench_release_suite.json`: Reproducible multi-thread CPU scaling (5-repeat medians), $\ge 50$-shot pivot-policy Pareto tables with standard errors, 4-architecture routing overhead, `demo_adapter` 5-platform scorecards, 15-term TFIM-6 QWC batch estimation (`examples/tfim6.qasm`), hardware-aware virtualization (`--hw-virt`), and 50k-shot noisy Helios trajectory / blast-radius / REM checks against the exact 19-qubit statevector value.
 - `bench_external_audit.json`: Live external-tool comparisons (`Qiskit Aer` and `Clifft` when installed, with explicit status categories).
+- `bench_readout_only_m1.json`: Opt-in single-readout (`m=1`) Clifford+$T$ `--readout-only-m1` benchmarks head-to-head against standard Task 1 (`--reorder --complete-readouts joint`) and Task 2 `--cap` (`--adaptive --opt-sampling`, $\varepsilon=0.05$, $99\%$ confidence), recording $d_X$, width reductions, $\Lambda$, sample counts, `live_max`, `fair_dropped`, fallback status, wall times, and two-sample `z_score` checks (`--section readout_only_m1`).
 
 ## Published hardware-circuit generators (`benchmarks/hero/`)
 
