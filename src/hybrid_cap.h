@@ -294,6 +294,10 @@ struct CapOptions {
     // change (default: the tableau pipeline on a pattern built once per sample circuit; same
     // samples).  Kept for the comparison in test_hybrid_cap.
     bool string_shots = false;
+    // Opt-in readout-only m=1 B1 (L1c/L2_fast discard + pair-contraction) + B2 (adaptive-tree
+    // leaf stopping with FAIR_DROP) inside Task 2 --cap. Clifford+T, m=1 only.
+    bool readout_only_m1 = false;
+    int ro_max_states = 200000;
     // test hooks (controls; never set by main)
     bool ctrl_flip_z_sign = false;   // wrong quasi-probability weight
     bool ctrl_identity_select = false;   // non-robust selection
@@ -338,6 +342,15 @@ struct CapResult {
     double rus_sys_error_bound = 0.0;
     double rus_stat_precision = 0.0;
     bool rus_guarantee_valid = true;
+    // Readout-only m=1 telemetry (populated when CapOptions::readout_only_m1 is true).
+    bool ro_used = false;
+    bool ro_eligible = false;
+    std::string ro_method;
+    std::string ro_skip_reason;
+    int ro_fair_dropped = 0;
+    int ro_w_sim_max = -1;
+    int ro_leaves_total = 0;
+    bool ro_baseline_fallback = false;
     std::vector<double> xi;      // per-sample values (sign * weight * (-1)^bit)
 };
 

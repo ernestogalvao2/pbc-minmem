@@ -21,7 +21,7 @@ typedef struct PbcTask1Options {
     int32_t group_mode;          /* 0=none, 1=merge, 2=free-groups, 3=two-sided, 4=reorder */
     int32_t complete_readouts;   /* 0=off, 1=z, 2=xyz, 3=joint */
     int32_t min_area;            /* 0/1: with group_mode==4, break peak ties by area */
-    int32_t pivot_policy;        /* 0=newest (LIFO), 1=oldest (FIFO) */
+    int32_t pivot_policy;        /* 0=newest (LIFO), 1=oldest (FIFO), 2=deadline, 3=weighted, 4=lookahead, 5=hw-aware */
     uint32_t seed;               /* default: 0 (random) */
     int32_t threads;             /* default: 1 */
     int32_t rus_cap;             /* default: 20 (1..52) */
@@ -40,7 +40,7 @@ typedef struct PbcTask2CapOptions {
     int32_t opt_sampling;          /* 0/1 */
     int32_t lower_physical_blocks; /* 0/1 (default: 1) */
     int32_t partial_reduce_blocks; /* 0/1 (default: 1) */
-    int32_t pivot_policy;          /* 0=newest (LIFO), 1=oldest (FIFO) */
+    int32_t pivot_policy;          /* 0=newest (LIFO), 1=oldest (FIFO), 2=deadline, 3=weighted, 4=lookahead, 5=hw-aware */
     double precision;              /* default: 0.05 */
     double confidence;             /* default: 0.99 */
     uint32_t seed;                 /* default: 0 (random) */

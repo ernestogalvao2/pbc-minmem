@@ -1818,6 +1818,12 @@ static std::vector<std::string> cancelling_pair(int a, int b, bool dagger_second
 
 static void group13() {
     printf("Group 13: [review, bug 10] merged classes that cancel exactly record no event\n");
+    // Isolate bug 10's event-recording control comparison on the legacy single pass.
+    struct IterGuard {
+        int saved;
+        IterGuard() : saved(iter_free_merge_mode()) { iter_free_merge_mode() = 0; }
+        ~IterGuard() { iter_free_merge_mode() = saved; }
+    } iter_guard;
     char b[300];
     // the example: T(X0), T(Z0), then the pair on X0.  The pair's axis anticommutes with the
     // readout of q0, so as an event it holds that readout back until the end.
@@ -2049,17 +2055,25 @@ static void group14() {
             const PassOut p12 = pass_of(v, mode);
             group_rank_cap() = 63;
             const PassOut p63 = pass_of(v, mode);
-            group_rank_cap() = 12;
-            same_default += d.lines == p12.lines;
+            group_rank_cap() = 63;
+            same_default += d.lines == p63.lines;
             if (mode == 2) {
+                const int saved_iter = iter_free_merge_mode();
+                iter_free_merge_mode() = 0;
+                group_rank_cap() = 12;
+                const PassOut s12 = pass_of(v, mode);
+                group_rank_cap() = 63;
+                const PassOut s63 = pass_of(v, mode);
+                iter_free_merge_mode() = saved_iter;
                 // the cap matters exactly when some group reaches a rank above 12 without it
-                rank_ok = rank_ok && p12.st.max_rank <= 12 && p63.st.max_rank >= p12.st.max_rank;
-                if (p63.st.max_rank > 12) {
+                rank_ok = rank_ok && p12.st.max_rank <= 12 && p63.st.max_rank >= p12.st.max_rank &&
+                          s12.st.max_rank <= 12 && s63.st.max_rank >= s12.st.max_rank;
+                if (s63.st.max_rank > 12) {
                     ++big;
-                    fewer_groups += p63.st.groups < p12.st.groups;
-                    changed += p63.lines != p12.lines;
+                    fewer_groups += s63.st.groups < s12.st.groups;
+                    changed += s63.lines != s12.lines;
                 } else {
-                    same_small += p63.lines == p12.lines;
+                    same_small += s63.lines == s12.lines;
                 }
                 m12 += p12.st.magic_out;
                 m63 += p63.st.magic_out;
@@ -2084,7 +2098,7 @@ static void group14() {
     TEST(b);
     if (laws >= 60 && law_bad12 == 0 && law_bad63 == 0) PASS();
     else { snprintf(b, sizeof b, "%d wrong with cap 12, %d with cap 63", law_bad12, law_bad63); FAIL(b); }
-    TEST("  default cap = explicit 12, line for line");
+    TEST("  default cap = explicit 63, line for line");
     if (same_default == 3 * circuits) PASS(); else FAIL("differs");
     printf("    (magic qubits after --free-groups, sum: cap 12 %d, cap 63 %d)\n", m12, m63);
 
@@ -2104,7 +2118,7 @@ static void group14() {
             QuCirc::group_mode_default() = 0;
             runs += 2;
         }
-        group_rank_cap() = 12;
+        group_rank_cap() = 63;
     }
     snprintf(b, sizeof b, "  string and MBQC pipelines with cap 63, statevector mode: %d runs against the exact law", runs);
     TEST(b);
@@ -2141,10 +2155,13 @@ static void group14() {
         Law ex;
         for (const auto& [k1, p1] : l1) for (const auto& [k2, p2] : l2) ex[k1 + k2] += p1 * p2;
         const VerifyResult v40 = QuCirc(DIR, "wide40").verify_input_circuit();
+        const int saved_iter40 = iter_free_merge_mode();
+        iter_free_merge_mode() = 0;
         group_rank_cap() = 63;
         const PassOut p63 = pass_of(v40, 2), p63b = pass_of(v40, 3);
         group_rank_cap() = 12;
         const PassOut p12 = pass_of(v40, 2);
+        iter_free_merge_mode() = saved_iter40;
         int runs40 = 0, bad40 = 0;
         const int sh = 4000;
         for (int cap : {12, 63}) {
@@ -2159,7 +2176,7 @@ static void group14() {
                 ++runs40;
             }
         }
-        group_rank_cap() = 12;
+        group_rank_cap() = 63;
         snprintf(b, sizeof b, "  40 qubits, one layer of rank %d (cap 63; %d with cap 12): %d runs against the exact product law",
                  p63.st.max_rank, p12.st.max_rank, runs40);
         TEST(b);

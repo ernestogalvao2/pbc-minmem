@@ -103,8 +103,8 @@ for k in 0 64 -3; do
   out=$(errmsg --task1 "$W/" trot --dummy --shots 1 --free-groups --group-rank-cap $k); echo "$out" | grep -q "group-rank-cap must be between 1 and 63"
   check "--group-rank-cap $k refused" $? "$out"
 done
-[ "$(body --free-groups --group-rank-cap 12)" = "$(body --free-groups)" ]; check "--group-rank-cap 12 = the default" $? "outputs differ"
-[ "$(body --reorder --group-rank-cap 63)" = "$(body --reorder)" ]; check "--group-rank-cap 63 changes nothing on a 4-qubit circuit" $? "outputs differ"
+[ "$(body --free-groups --group-rank-cap 63)" = "$(body --free-groups)" ]; check "--group-rank-cap 63 = the default" $? "outputs differ"
+[ "$(body --reorder --group-rank-cap 12)" = "$(body --reorder)" ]; check "--group-rank-cap 12 changes nothing on a 4-qubit circuit" $? "outputs differ"
 out=$(errmsg --task2 "$W/" ro2 --vq 1 --precision 0.1 --seed 7 --group-rank-cap 20); echo "$out" | grep -q "group-rank-cap is a Task 1 option"
 check "--group-rank-cap in Task 2 refused" $? "$out"
 # a 14-qubit layer of commuting rotations of rank 14: one group only with a cap above 12
@@ -114,9 +114,9 @@ check "--group-rank-cap in Task 2 refused" $? "$out"
   for q in $(seq 0 12); do printf 'cx q[%s],q[%s];\nt q[%s];\ncx q[%s],q[%s];\n' $q $((q+1)) $((q+1)) $q $((q+1)); done
   for q in 0 3 6 9 12; do printf 'h q[%s];\n' $q; done
   printf 'measure q[0] -> c[0];\nmeasure q[13] -> c[1];\n'; } > "$W/wide.qasm"
-g12=$("$BIN" --task1 "$W/" wide --dummy --shots 1 --seed 1 --free-groups 2>&1 | grep -oE "[0-9]+ T-group\(s\)" | grep -oE "^[0-9]+")
-g63=$("$BIN" --task1 "$W/" wide --dummy --shots 1 --seed 1 --free-groups --group-rank-cap 63 2>&1 | grep -oE "[0-9]+ T-group\(s\)" | grep -oE "^[0-9]+")
-{ [ -n "$g12" ] && [ -n "$g63" ] && [ "$g63" -lt "$g12" ]; }; check "14-qubit layer: $g12 T-groups by default, $g63 with --group-rank-cap 63" $? "g12=$g12 g63=$g63"
+g12=$("$BIN" --task1 "$W/" wide --dummy --shots 1 --seed 1 --merge-commuting --group-rank-cap 12 2>&1 | grep -oE "[0-9]+ T-group\(s\)" | grep -oE "^[0-9]+")
+g63=$("$BIN" --task1 "$W/" wide --dummy --shots 1 --seed 1 --merge-commuting 2>&1 | grep -oE "[0-9]+ T-group\(s\)" | grep -oE "^[0-9]+")
+{ [ -n "$g12" ] && [ -n "$g63" ] && [ "$g63" -lt "$g12" ]; }; check "14-qubit layer: $g12 T-groups with --group-rank-cap 12, $g63 by default" $? "g12=$g12 g63=$g63"
 rm -f "$W/MSI.qasm"; out=$("$BIN" --task1 "$W/" trot --dummy --shots 1 --seed 1 --reorder --nf-tree 2>&1); rc=$?
 { [ $rc -eq 0 ] && [ -s "$W/MSI.qasm" ] && [ "$(echo "$out" | grep -c "^Reordered two-sided")" = "1" ]; }
 check "group flag + --nf-tree: summary printed once, MSI file written" $? "rc=$rc"
@@ -128,6 +128,32 @@ if [ "${PBC_CLI_HEAVY:-0}" = "1" ]; then
   { [ $rc -eq 1 ] && echo "$out" | grep -q "Error: statevector mode: more than"; }
   check "--sv-mode lazy --threads 2 beyond the limit: exit 1 with the message (was SIGABRT, 134)" $? "rc=$rc"
 fi
+
+echo "Readout-only m=1 (--readout-only-m1) flags and outputs"
+out=$("$BIN" --task1 "$W/" aux --readout-only-m1 --shots 400 --seed 11 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"pipeline":"readout_only_m1"' && echo "$out" | grep -q '"readout_only_m1":{'; }
+check "--readout-only-m1 on aux.qasm (m=1) emits JSON" $? "rc=$rc: $out"
+out=$("$BIN" --task1 "$W/" trot --readout-only-m1 --shots 20 --seed 11 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"method":"skipped"' && echo "$out" | grep -q '"histogram":{'; }
+check "--readout-only-m1 on trot.qasm (m=4) skips & falls back cleanly" $? "rc=$rc: $out"
+out=$(errmsg --task1 "$W/" aux --ro-max-states 5000); echo "$out" | grep -q "requires --readout-only-m1"
+check "--ro-max-states without --readout-only-m1 refused" $? "$out"
+out=$(errmsg --task2 "$W/" ro2 --vq 1 --precision 0.2 --readout-only-m1); echo "$out" | grep -q "requires --cap"
+check "--readout-only-m1 rejected with Task 2 --vq" $? "$out"
+out=$(errmsg --task2 "$W/" ro2 --max-magic 1 --precision 0.2 --readout-only-m1); echo "$out" | grep -q "requires --cap"
+check "--readout-only-m1 rejected with Task 2 --max-magic" $? "$out"
+out=$(errmsg --task2 "$W/" aux --cap 1 --precision 0.2 --readout-only-m1 --hw-virt); echo "$out" | grep -q "cannot be combined"
+check "--readout-only-m1 rejected with --hw-virt" $? "$out"
+out=$(errmsg --task2 "$W/" aux --cap 1 --precision 0.2 --readout-only-m1 --over-cap 1); echo "$out" | grep -q "cannot be combined"
+check "--readout-only-m1 rejected with --over-cap" $? "$out"
+out=$(errmsg --task2 "$W/" aux --cap 1 --precision 0.2 --readout-only-m1 --observables "$W/aux.qasm"); echo "$out" | grep -q "cannot be combined"
+check "--readout-only-m1 rejected with --observables" $? "$out"
+out=$("$BIN" --task2 "$W/" aux --cap 1 --precision 0.05 --opt-sampling --readout-only-m1 --seed 11 --threads 1 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"task":"task2_cap"' && echo "$out" | grep -q '"readout_only_m1":{"used":true'; }
+check "--task2 --cap --readout-only-m1 on aux.qasm emits JSON block" $? "rc=$rc: $out"
+out=$("$BIN" --task2 examples/paper/mixed_synth.qasm --cap 2 --precision 0.05 --opt-sampling --readout-only-m1 --seed 42 --threads 1 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"method":"adapt_block2"' && echo "$out" | grep -q '"l1_norm":1.000000'; }
+check "--task2 --cap 2 --readout-only-m1 on mixed_synth.qasm achieves L1=1.000 (adapt_block2)" $? "rc=$rc: $out"
 
 echo
 echo "$ok/$run tests passed"

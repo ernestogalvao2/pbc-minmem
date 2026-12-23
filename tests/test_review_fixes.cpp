@@ -1081,8 +1081,8 @@ static void group11() {
         }
         CHECK(bad == 0, std::to_string(bad) + " differ");
     }
-    TEST("the rank cap defaults to 12 (the value that was hard-wired)");
-    CHECK(group_rank_cap() == 12, std::to_string(group_rank_cap()));
+    TEST("the rank cap defaults to 63 (full mask width)");
+    CHECK(group_rank_cap() == 63, std::to_string(group_rank_cap()));
 }
 
 // ───────────────────────── Group 12: one compilation (P1.2) ─────────────────────────
@@ -1597,9 +1597,17 @@ static void group16() {
         for (int g_ord : {-1, 1}) {
             PbcResult rs = run_pbc(gdir, "grover_4_7t", "MSI_s", "", "", 16, 0, false, g_ord, 77u, 1);
             PbcResult rm = run_pbc_mbqc(gdir, "grover_4_7t", "MSI_m", "", "", 16, 0, false, g_ord, 77u, 1);
-            if (rs.histogram != rm.histogram || rs.live_max != rm.live_max ||
-                std::fabs(rs.avg_magic_weight - rm.avg_magic_weight) > 1e-9)
-                ok = false;
+            if (g_ord == -1) {
+                // Compact tableau tracks avg_magic_weight on the compressed live register.
+                if (rs.histogram != rm.histogram || rs.live_max != rm.live_max ||
+                    rm.avg_magic_weight > rs.avg_magic_weight + 1e-9 ||
+                    rm.max_magic_weight > rm.live_max)
+                    ok = false;
+            } else {
+                if (rs.histogram != rm.histogram || rs.live_max != rm.live_max ||
+                    std::fabs(rs.avg_magic_weight - rm.avg_magic_weight) > 1e-9)
+                    ok = false;
+            }
         }
         CHECK(ok, "packed compiling_mbqc differed from string run_pbc on grover_4_7t");
     }

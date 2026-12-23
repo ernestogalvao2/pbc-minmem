@@ -6,9 +6,11 @@
 
 #include "nf_tree.h"
 #include "qasm_parser.h"
+#include "readout_only_m1.h"
 #include "t_opt.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -18,12 +20,14 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 
 namespace cap {
 
@@ -3815,7 +3819,602 @@ static RusBudget compute_rus_budget(int max_ladders, int rus_cap,
 
 }  // namespace
 
+static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string& circuit,
+                                 const CapOptions& opt, bool plan_only_no_shots);
+
+namespace {
+
+inline uint64_t ro_splitmix64(uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+inline void copy_ro_telemetry(CapResult& dst, const CapResult& src) {
+    dst.ro_used = src.ro_used;
+    dst.ro_eligible = src.ro_eligible;
+    dst.ro_method = src.ro_method;
+    dst.ro_skip_reason = src.ro_skip_reason;
+    dst.ro_fair_dropped = src.ro_fair_dropped;
+    dst.ro_w_sim_max = src.ro_w_sim_max;
+    dst.ro_leaves_total = src.ro_leaves_total;
+    dst.ro_baseline_fallback = src.ro_baseline_fallback;
+}
+
+int64_t ro_sample_count(double z_eff, const CapOptions& opt) {
+    const double z_bound = std::max(1.0, z_eff);
+    return opt.opt_sampling
+        ? binomial_zs_samples(z_bound, opt.precision, opt.confidence)
+        : hoeffding_samples(z_bound * z_bound, opt.precision, opt.confidence);
+}
+
+struct RoMemoNode {
+    double lam = std::numeric_limits<double>::infinity();
+    bool is_leaf = false;
+    bool is_fair = false;
+    int gate = -1;
+    int leaves = 0;
+    int fair_leaves = 0;
+    int w_sim_max = 0;
+    int max_depth = 0;
+    std::shared_ptr<ReadoutOnlyM1Result> ro_res;
+    std::array<std::shared_ptr<RoMemoNode>, 3> children;
+};
+
+struct RoFlatNode {
+    bool is_leaf = false;
+    bool is_fair = false;
+    int gate = -1;
+    double sub_l1 = 0.0;
+    double p0 = 0.0;
+    double p01 = 0.0;
+    int leaf_id = -1;
+    std::array<int, 3> children = {-1, -1, -1};
+};
+
+CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string& circuit,
+                                  const CapOptions& opt,
+                                  std::chrono::steady_clock::time_point wall0) {
+    CapOptions base_opt = opt;
+    base_opt.readout_only_m1 = false;
+
+    CapResult ro_meta;
+    QuCirc qc_ro(file_loc, circuit);
+    const PostGFProgram prog = extract_post_gf_program(qc_ro, /*skip_t_opt=*/false);
+    if (!prog.eligible) {
+        ro_meta.ro_eligible = false;
+        ro_meta.ro_method = "skipped";
+        ro_meta.ro_skip_reason = prog.skip_reason;
+        CapResult out = hybrid_cap_impl(file_loc, circuit, base_opt, false);
+        copy_ro_telemetry(out, ro_meta);
+        return out;
+    }
+
+    ro_meta.ro_eligible = true;
+    const uint64_t base_seed = opt.seed == 0
+        ? static_cast<uint64_t>(std::random_device{}())
+        : static_cast<uint64_t>(opt.seed);
+    const unsigned eval_seed = static_cast<unsigned>(base_seed ? base_seed : 7ULL);
+
+    // Layer 1: Root B1+B2 fast path with full opt.ro_max_states.
+    ReadoutOnlyM1Options root_opts;
+    root_opts.max_states_l2 = opt.ro_max_states;
+    root_opts.max_states_fourier = opt.ro_max_states;
+    root_opts.branch_samples = 8;
+    root_opts.eval_seed = eval_seed;
+    auto ro_root = std::make_shared<ReadoutOnlyM1Result>(compile_readout_only_m1_prog(prog, root_opts));
+
+    auto make_fair_result = [&](int fair_cnt, int leaves_cnt, int w_joint_root,
+                                int t_after_gf) {
+        CapResult res;
+        res.ro_used = true;
+        res.ro_eligible = true;
+        res.ro_method = "fair";
+        res.ro_fair_dropped = fair_cnt;
+        res.ro_w_sim_max = 0;
+        res.ro_leaves_total = leaves_cnt;
+        res.t_in = prog.magic_in;
+        res.t_opt = prog.magic_in;
+        res.t_red = t_after_gf;
+        res.reg_base = w_joint_root;
+        res.probability = 0.5;
+        res.nr_samples = 0;
+        res.l1_norm = 0.0;
+        res.worst_reg = 0;
+        res.exact = true;
+        res.live_max = 0;
+        res.n_over_cap = 0;
+        res.n_compiled = 0;
+        const double elapsed = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall0).count();
+        res.plan_time_s = elapsed;
+        res.total_time_s = elapsed;
+        return res;
+    };
+
+    if (ro_root->method == "fair") {
+        return make_fair_result(1, 1, ro_root->w_joint, prog.magic_out);
+    }
+
+    // Validate precision/confidence upfront (matching standard hybrid_cap).
+    (void)ro_sample_count(1.0, opt);
+
+    if (ro_root->method == "triv0" ||
+        (ro_root->uses_custom_sampler() && ro_root->w_sim <= opt.cap)) {
+        const int64_t N64 = ro_sample_count(1.0, opt);
+        const int N = static_cast<int>(N64);
+        const auto sampler = prepare_readout_only_m1_sampler(*ro_root);
+
+        CapResult res;
+        res.ro_used = true;
+        res.ro_eligible = true;
+        res.ro_method = ro_root->method;
+        res.ro_fair_dropped = 0;
+        res.ro_w_sim_max = ro_root->w_sim;
+        res.ro_leaves_total = 1;
+        res.t_in = prog.magic_in;
+        res.t_opt = prog.magic_in;
+        res.t_red = prog.magic_out;
+        res.reg_base = ro_root->w_joint;
+        res.worst_reg = ro_root->w_sim;
+        res.exact = (ro_root->method != "jit_pair_contract" || ro_root->t_res_pc == 0);
+        res.l1_norm = 1.0;
+        res.nr_samples = N64;
+        res.n_compiled = (ro_root->method == "triv0" ? 0 : 1);
+        res.plan_time_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall0).count();
+        res.xi.resize(static_cast<size_t>(N), 1.0);
+
+        const int n_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
+        std::vector<int64_t> thr_c1(static_cast<size_t>(n_thr), 0);
+        std::vector<int> thr_max_ws(static_cast<size_t>(n_thr), 0);
+        std::vector<int> thr_over(static_cast<size_t>(n_thr), 0);
+        auto worker = [&](int tid) {
+            const int64_t lo = (static_cast<int64_t>(tid) * N64) / n_thr;
+            const int64_t hi = (static_cast<int64_t>(tid + 1) * N64) / n_thr;
+            int64_t c1 = 0;
+            int mx = 0;
+            int ov = 0;
+            for (int64_t s = lo; s < hi; ++s) {
+                const auto sr = sample_readout_only_m1_shot(
+                    sampler, base_seed + static_cast<uint64_t>(s), root_opts);
+                if (sr.outcome) ++c1;
+                res.xi[static_cast<size_t>(s)] = sr.outcome ? -1.0 : 1.0;
+                if (sr.w_sim > mx) mx = sr.w_sim;
+                if (sr.w_sim > opt.cap) ++ov;
+            }
+            thr_c1[static_cast<size_t>(tid)] = c1;
+            thr_max_ws[static_cast<size_t>(tid)] = mx;
+            thr_over[static_cast<size_t>(tid)] = ov;
+        };
+        if (n_thr == 1) {
+            worker(0);
+        } else {
+            std::vector<std::thread> threads;
+            threads.reserve(static_cast<size_t>(n_thr));
+            for (int tid = 0; tid < n_thr; ++tid) threads.emplace_back(worker, tid);
+            for (auto& th : threads) th.join();
+        }
+        int64_t total_c1 = 0;
+        int live_max = 0;
+        int over_cap = 0;
+        for (int tid = 0; tid < n_thr; ++tid) {
+            total_c1 += thr_c1[static_cast<size_t>(tid)];
+            live_max = std::max(live_max, thr_max_ws[static_cast<size_t>(tid)]);
+            over_cap += thr_over[static_cast<size_t>(tid)];
+        }
+        res.probability = N64 > 0 ? static_cast<double>(total_c1) / static_cast<double>(N64) : 0.5;
+        res.live_max = live_max;
+        res.n_over_cap = over_cap;
+        res.magic_min = live_max;
+        res.magic_max = live_max;
+        res.total_time_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall0).count();
+        return res;
+    }
+
+    // Layer 2: B1 pre-discards + B2 adaptive-tree leaf stopping with FAIR_DROP.
+    const PostGFProgram p_disc = strip_discards_prog(prog, ro_root->discards);
+    const int n_root_disc = prog.magic_out - p_disc.magic_out;
+
+    static constexpr double kTW[3] = {0.5, 0.5 * (1.0 - M_SQRT2), M_SQRT1_2};
+    static constexpr double kTAbsW[3] = {0.5, 0.5 * (M_SQRT2 - 1.0), M_SQRT1_2};
+    constexpr double kTreeTimeBudgetS = 8.0;
+    constexpr int kCandLimit = 6;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::duration<double>(kTreeTimeBudgetS);
+    bool timed_out = false;
+
+    ReadoutOnlyM1Options node_opts;
+    node_opts.max_states_l2 = std::min(opt.ro_max_states, 50000);
+    node_opts.max_states_fourier = std::min(opt.ro_max_states, 50000);
+    node_opts.block_max_candidates = 1500;
+    node_opts.block_max_iters = 120;
+    node_opts.adapt_block_max_depth = 1;
+    node_opts.branch_samples = 4;
+    node_opts.eval_seed = eval_seed;
+
+    std::unordered_map<std::string, std::shared_ptr<ReadoutOnlyM1Result>> ro_cache;
+    std::unordered_map<std::string, int> reg_cache;
+    std::unordered_map<std::string, std::shared_ptr<RoMemoNode>> memo;
+
+    if (p_disc.magic_out == prog.magic_out) {
+        ro_cache.emplace(ro_prog_canonical_key(p_disc), ro_root);
+    }
+
+    auto get_reg = [&](const PostGFProgram& p, int bs) -> int {
+        const std::string k = ro_prog_canonical_key(p);
+        auto it = reg_cache.find(k);
+        if (it != reg_cache.end()) return it->second;
+        const int r = ro_eval_joint_reg(p, bs, eval_seed);
+        reg_cache.emplace(k, r);
+        return r;
+    };
+
+    auto get_ro = [&](const PostGFProgram& p) -> std::shared_ptr<ReadoutOnlyM1Result> {
+        const std::string k = ro_prog_canonical_key(p);
+        auto it = ro_cache.find(k);
+        if (it != ro_cache.end()) return it->second;
+        auto r = std::make_shared<ReadoutOnlyM1Result>(compile_readout_only_m1_prog(p, node_opts));
+        ro_cache.emplace(k, r);
+        return r;
+    };
+
+    auto pick_candidates = [&](const PostGFProgram& p) -> std::vector<int> {
+        const int t = p.magic_out;
+        if (t <= kCandLimit) {
+            std::vector<int> all(static_cast<size_t>(t));
+            std::iota(all.begin(), all.end(), 0);
+            return all;
+        }
+        std::vector<std::pair<int, int>> scored;
+        const int step = (t <= 16) ? 1 : std::max(1, t / 16);
+        for (int u = 0; u < t; u += step) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                timed_out = true;
+                break;
+            }
+            const PostGFProgram b0 = virtualize_magic_event_branch(p, u, 0);
+            const int r0 = get_reg(b0, 1);
+            scored.emplace_back(r0, u);
+        }
+        std::sort(scored.begin(), scored.end());
+        std::vector<int> out;
+        out.reserve(std::min(static_cast<size_t>(kCandLimit), scored.size()));
+        for (size_t i = 0; i < scored.size() && static_cast<int>(i) < kCandLimit; ++i) {
+            out.push_back(scored[i].second);
+        }
+        return out;
+    };
+
+    std::function<std::shared_ptr<RoMemoNode>(const PostGFProgram&, int, int, int)> solve =
+        [&](const PostGFProgram& p, int depth_left, int leaf_budget, int cur_depth)
+        -> std::shared_ptr<RoMemoNode> {
+        if (std::chrono::steady_clock::now() > deadline) {
+            timed_out = true;
+            return std::make_shared<RoMemoNode>();
+        }
+        const int tier = (cur_depth == 0) ? 0 : ((cur_depth == 1) ? 1 : 2);
+        const std::string pkey = ro_prog_canonical_key(p);
+        std::string mkey;
+        mkey.reserve(pkey.size() + 16);
+        mkey.append(pkey);
+        mkey.push_back('#');
+        mkey.append(std::to_string(depth_left));
+        mkey.push_back('#');
+        mkey.push_back(static_cast<char>('0' + tier));
+        if (auto it = memo.find(mkey); it != memo.end()) return it->second;
+
+        auto ro = get_ro(p);
+        if (ro->method == "fair") {
+            auto leaf = std::make_shared<RoMemoNode>();
+            leaf->lam = 0.0;
+            leaf->is_leaf = true;
+            leaf->is_fair = true;
+            leaf->leaves = 1;
+            leaf->fair_leaves = 1;
+            leaf->w_sim_max = 0;
+            leaf->max_depth = 0;
+            leaf->ro_res = ro;
+            memo.emplace(mkey, leaf);
+            return leaf;
+        }
+        if (ro->method == "triv0" || (ro->uses_custom_sampler() && ro->w_sim <= opt.cap)) {
+            auto leaf = std::make_shared<RoMemoNode>();
+            leaf->lam = 1.0;
+            leaf->is_leaf = true;
+            leaf->is_fair = false;
+            leaf->leaves = 1;
+            leaf->fair_leaves = 0;
+            leaf->w_sim_max = ro->w_sim;
+            leaf->max_depth = 0;
+            leaf->ro_res = ro;
+            memo.emplace(mkey, leaf);
+            return leaf;
+        }
+
+        auto best = std::make_shared<RoMemoNode>();
+        if (depth_left <= 0 || leaf_budget < 3 || p.magic_out == 0) {
+            memo.emplace(mkey, best);
+            return best;
+        }
+
+        std::vector<int> cands = pick_candidates(p);
+        if (cur_depth >= 2 && cands.size() > 1) cands.resize(1);
+        else if (cur_depth == 1 && cands.size() > 2) cands.resize(2);
+
+        for (int u : cands) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                timed_out = true;
+                break;
+            }
+            const auto branches = virtualize_magic_event(p, u);
+            std::array<std::shared_ptr<RoMemoNode>, 3> ch;
+            double acc_lb = 0.0;
+            int rem_leaves = leaf_budget;
+            int tot_leaves = 0;
+            int tot_fair = 0;
+            int mx_ws = 0;
+            int mx_d = 0;
+            bool ok = true;
+            for (int ty = 0; ty < 3; ++ty) {
+                ch[ty] = solve(branches[ty], depth_left - 1, rem_leaves, cur_depth + 1);
+                if (!std::isfinite(ch[ty]->lam)) {
+                    ok = false;
+                    break;
+                }
+                acc_lb += kTAbsW[ty] * ch[ty]->lam;
+                rem_leaves -= ch[ty]->leaves;
+                tot_leaves += ch[ty]->leaves;
+                tot_fair += ch[ty]->fair_leaves;
+                if (ch[ty]->lam > 0.0) mx_ws = std::max(mx_ws, ch[ty]->w_sim_max);
+                mx_d = std::max(mx_d, ch[ty]->max_depth + 1);
+                if (rem_leaves < 0 || acc_lb >= best->lam - 1e-12) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok && acc_lb < best->lam - 1e-12) {
+                best = std::make_shared<RoMemoNode>();
+                best->lam = acc_lb;
+                best->is_leaf = false;
+                best->is_fair = false;
+                best->gate = u;
+                best->leaves = tot_leaves;
+                best->fair_leaves = tot_fair;
+                best->w_sim_max = mx_ws;
+                best->max_depth = mx_d;
+                best->children = ch;
+                if (best->lam == 0.0) break;
+            }
+        }
+        memo.emplace(mkey, best);
+        return best;
+    };
+
+    const auto root_node = solve(p_disc, opt.max_v, opt.max_leaves, 0);
+    if (!std::isfinite(root_node->lam)) {
+        ro_meta.ro_baseline_fallback = true;
+        ro_meta.ro_method = timed_out ? "tree_timeout_fallback" : "tree_capped_fallback";
+        ro_meta.ro_skip_reason = timed_out
+            ? "RO adaptive tree hit time budget"
+            : "RO adaptive tree hit max_v/max_leaves budget";
+        CapResult out = hybrid_cap_impl(file_loc, circuit, base_opt, false);
+        copy_ro_telemetry(out, ro_meta);
+        return out;
+    }
+
+    const double z_eff = root_node->lam;
+    if (z_eff == 0.0) {
+        return make_fair_result(root_node->fair_leaves, root_node->leaves,
+                                ro_root->w_joint, p_disc.magic_out);
+    }
+
+    // Strict no-regression guard: compare RO tree L1 against standard hybrid_cap plan.
+    if (z_eff > 1.0 + 1e-12) {
+        bool base_ok = false;
+        double base_l1 = std::numeric_limits<double>::infinity();
+        try {
+            const CapResult base_plan = hybrid_cap_impl(file_loc, circuit, base_opt, true);
+            base_ok = true;
+            base_l1 = base_plan.l1_norm;
+        } catch (const std::exception&) {
+            base_ok = false;
+        }
+        if (base_ok && base_l1 < z_eff - 1e-12) {
+            ro_meta.ro_baseline_fallback = true;
+            ro_meta.ro_method = "baseline_l1_better";
+            ro_meta.ro_fair_dropped = root_node->fair_leaves;
+            ro_meta.ro_w_sim_max = root_node->w_sim_max;
+            ro_meta.ro_leaves_total = root_node->leaves;
+            CapResult out = hybrid_cap_impl(file_loc, circuit, base_opt, false);
+            copy_ro_telemetry(out, ro_meta);
+            return out;
+        }
+    }
+
+    int64_t N64 = 0;
+    try {
+        N64 = ro_sample_count(z_eff, opt);
+    } catch (const std::overflow_error&) {
+        ro_meta.ro_baseline_fallback = true;
+        ro_meta.ro_method = "sample_overflow_fallback";
+        ro_meta.ro_fair_dropped = root_node->fair_leaves;
+        ro_meta.ro_w_sim_max = root_node->w_sim_max;
+        ro_meta.ro_leaves_total = root_node->leaves;
+        CapResult out = hybrid_cap_impl(file_loc, circuit, base_opt, false);
+        copy_ro_telemetry(out, ro_meta);
+        return out;
+    }
+
+    // Flatten the chosen adaptive tree and prepare leaf samplers (deduplicating by canonical key).
+    std::vector<RoFlatNode> flat;
+    std::vector<std::shared_ptr<ReadoutOnlyM1Result>> leaf_results;
+    std::vector<ReadoutOnlyCompiledLeafSampler> leaf_samplers;
+    std::unordered_map<const ReadoutOnlyM1Result*, int> leaf_id_map;
+
+    std::function<int(const std::shared_ptr<RoMemoNode>&)> flatten =
+        [&](const std::shared_ptr<RoMemoNode>& nd) -> int {
+        const int id = static_cast<int>(flat.size());
+        flat.emplace_back();
+        if (nd->is_leaf) {
+            flat[static_cast<size_t>(id)].is_leaf = true;
+            flat[static_cast<size_t>(id)].is_fair = nd->is_fair;
+            flat[static_cast<size_t>(id)].sub_l1 = nd->is_fair ? 0.0 : 1.0;
+            if (!nd->is_fair) {
+                auto it = leaf_id_map.find(nd->ro_res.get());
+                int lid = -1;
+                if (it != leaf_id_map.end()) {
+                    lid = it->second;
+                } else {
+                    lid = static_cast<int>(leaf_results.size());
+                    leaf_id_map.emplace(nd->ro_res.get(), lid);
+                    leaf_results.push_back(nd->ro_res);
+                    leaf_samplers.push_back(prepare_readout_only_m1_sampler(*nd->ro_res));
+                }
+                flat[static_cast<size_t>(id)].leaf_id = lid;
+            }
+            return id;
+        }
+        flat[static_cast<size_t>(id)].gate = nd->gate;
+        flat[static_cast<size_t>(id)].sub_l1 = nd->lam;
+        std::array<int, 3> cids = {-1, -1, -1};
+        for (int ty = 0; ty < 3; ++ty) {
+            cids[ty] = flatten(nd->children[ty]);
+        }
+        flat[static_cast<size_t>(id)].children = cids;
+        const double denom = nd->lam > 0.0 ? nd->lam : 1.0;
+        const double w0 = kTAbsW[0] * flat[static_cast<size_t>(cids[0])].sub_l1 / denom;
+        const double w1 = kTAbsW[1] * flat[static_cast<size_t>(cids[1])].sub_l1 / denom;
+        flat[static_cast<size_t>(id)].p0 = w0;
+        flat[static_cast<size_t>(id)].p01 = w0 + w1;
+        return id;
+    };
+    (void)flatten(root_node);
+
+    const int N = static_cast<int>(N64);
+    CapResult res;
+    res.ro_used = true;
+    res.ro_eligible = true;
+    res.ro_method = "ro_adaptive_tree";
+    res.ro_fair_dropped = root_node->fair_leaves;
+    res.ro_w_sim_max = root_node->w_sim_max;
+    res.ro_leaves_total = root_node->leaves;
+    res.t_in = prog.magic_in;
+    res.t_opt = prog.magic_in;
+    res.n_deleted = n_root_disc;
+    res.t_red = p_disc.magic_out;
+    res.reg_base = ro_root->w_joint;
+    res.used_adaptive = true;
+    res.adaptive_leaves = root_node->leaves;
+    res.adaptive_max_depth = root_node->max_depth;
+    res.adaptive_l1_total = z_eff;
+    res.adaptive_ew2 = z_eff * z_eff;
+    res.adaptive_w_max = std::max(1.0, z_eff);
+    res.l1_norm = z_eff;
+    res.nr_samples = N64;
+    res.worst_reg = root_node->w_sim_max;
+    res.exact = true;
+    res.n_compiled = static_cast<int>(leaf_results.size());
+    res.plan_time_s = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - wall0).count();
+    res.xi.resize(static_cast<size_t>(N), 0.0);
+
+    const int n_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
+    std::vector<long double> thr_sum(static_cast<size_t>(n_thr), 0.0L);
+    std::vector<int> thr_max_ws(static_cast<size_t>(n_thr), 0);
+    std::vector<int> thr_over(static_cast<size_t>(n_thr), 0);
+
+    auto worker = [&](int tid) {
+        const int64_t lo = (static_cast<int64_t>(tid) * N64) / n_thr;
+        const int64_t hi = (static_cast<int64_t>(tid + 1) * N64) / n_thr;
+        long double sum_xi = 0.0L;
+        int mx = 0;
+        int ov = 0;
+        for (int64_t s = lo; s < hi; ++s) {
+            const uint64_t shot_seed = ro_splitmix64(base_seed + static_cast<uint64_t>(s));
+            std::mt19937_64 prng(shot_seed);
+            int node = 0;
+            int sg = 1;
+            while (!flat[static_cast<size_t>(node)].is_leaf) {
+                const auto& fn = flat[static_cast<size_t>(node)];
+                const double u = std::generate_canonical<double, 53>(prng);
+                int ty = 2;
+                if (u < fn.p0 && flat[static_cast<size_t>(fn.children[0])].sub_l1 > 0.0) {
+                    ty = 0;
+                } else if (u < fn.p01 && flat[static_cast<size_t>(fn.children[1])].sub_l1 > 0.0) {
+                    ty = 1;
+                } else if (flat[static_cast<size_t>(fn.children[2])].sub_l1 <= 0.0) {
+                    // Numerical boundary fallback: pick the first non-fair child.
+                    for (int k = 0; k < 3; ++k) {
+                        if (flat[static_cast<size_t>(fn.children[k])].sub_l1 > 0.0) {
+                            ty = k;
+                            break;
+                        }
+                    }
+                }
+                if (kTW[ty] < 0.0) sg = -sg;
+                node = fn.children[ty];
+            }
+            const int lid = flat[static_cast<size_t>(node)].leaf_id;
+            const auto sr = sample_readout_only_m1_shot(
+                leaf_samplers[static_cast<size_t>(lid)],
+                shot_seed ^ 0xa5a5a5a5a5a5a5a5ULL, node_opts);
+            const double xi_val = static_cast<double>(sg) * z_eff * (sr.outcome ? -1.0 : 1.0);
+            res.xi[static_cast<size_t>(s)] = xi_val;
+            sum_xi += static_cast<long double>(xi_val);
+            if (sr.w_sim > mx) mx = sr.w_sim;
+            if (sr.w_sim > opt.cap) ++ov;
+        }
+        thr_sum[static_cast<size_t>(tid)] = sum_xi;
+        thr_max_ws[static_cast<size_t>(tid)] = mx;
+        thr_over[static_cast<size_t>(tid)] = ov;
+    };
+
+    if (n_thr == 1) {
+        worker(0);
+    } else {
+        std::vector<std::thread> threads;
+        threads.reserve(static_cast<size_t>(n_thr));
+        for (int tid = 0; tid < n_thr; ++tid) threads.emplace_back(worker, tid);
+        for (auto& th : threads) th.join();
+    }
+    long double total_sum = 0.0L;
+    int live_max = 0;
+    int over_cap = 0;
+    for (int tid = 0; tid < n_thr; ++tid) {
+        total_sum += thr_sum[static_cast<size_t>(tid)];
+        live_max = std::max(live_max, thr_max_ws[static_cast<size_t>(tid)]);
+        over_cap += thr_over[static_cast<size_t>(tid)];
+    }
+    const double mean_xi = N64 > 0 ? static_cast<double>(total_sum / static_cast<long double>(N64)) : 0.0;
+    res.probability = 0.5 * (1.0 - mean_xi);
+    res.live_max = live_max;
+    res.n_over_cap = over_cap;
+    res.magic_min = live_max;
+    res.magic_max = live_max;
+    res.total_time_s = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - wall0).count();
+    return res;
+}
+
+}  // namespace
+
 CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, const CapOptions& opt) {
+    if (opt.readout_only_m1) {
+        if (opt.backend && (opt.string_shots || opt.num_threads != 1))
+            throw std::invalid_argument("live backend requires one tableau worker");
+        if (opt.cap < 0)
+            throw std::invalid_argument("--cap: cap must be >= 0");
+        const auto wall0 = std::chrono::steady_clock::now();
+        return try_readout_only_m1_cap(file_loc, circuit, opt, wall0);
+    }
+    return hybrid_cap_impl(file_loc, circuit, opt, false);
+}
+
+static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string& circuit,
+                                 const CapOptions& opt, bool plan_only_no_shots) {
     if (opt.backend && (opt.string_shots || opt.num_threads != 1))
         throw std::invalid_argument("live backend requires one tableau worker");
     namespace fs = std::filesystem;
@@ -4020,6 +4619,17 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
             const int N = static_cast<int>(plan_N);
             res.nr_samples = N;
             res.used_adaptive = use_adapt;
+            if (plan_only_no_shots) {
+                res.worst_reg = use_adapt ? chosen_tree.worst_reg : sel.reg;
+                res.l1_norm = use_adapt
+                    ? (opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2))
+                    : std::sqrt(static_l1sq_r(sel.V));
+                res.adaptive_l1_total = use_adapt ? chosen_tree.l1_total : res.l1_norm;
+                res.plan_time_s = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - wall0).count();
+                res.total_time_s = res.plan_time_s;
+                return res;
+            }
 
             std::mt19937 master(opt.seed == 0 ? std::random_device{}() : opt.seed);
             std::vector<std::discrete_distribution<int>> dists;
@@ -4619,6 +5229,17 @@ CapResult hybrid_cap(const std::string& file_loc, const std::string& circuit, co
     const int N = static_cast<int>(plan_N);
     res.nr_samples = N;
     res.used_adaptive = use_adapt;
+    if (plan_only_no_shots) {
+        res.worst_reg = use_adapt ? chosen_tree.worst_reg : sel.reg;
+        res.l1_norm = use_adapt
+            ? (opt.opt_sampling ? chosen_tree.l1_total : std::sqrt(chosen_tree.ew2))
+            : std::sqrt(static_l1sq(sel.V));
+        res.adaptive_l1_total = use_adapt ? chosen_tree.l1_total : res.l1_norm;
+        res.plan_time_s = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall0).count();
+        res.total_time_s = res.plan_time_s;
+        return res;
+    }
 
     std::mt19937 master(opt.seed == 0 ? std::random_device{}() : opt.seed);
     std::vector<std::discrete_distribution<int>> dists;

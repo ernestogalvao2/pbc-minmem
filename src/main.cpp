@@ -18,6 +18,7 @@
 #include "hybrid_cap.h"
 #include "nf_tree.h"
 #include "pbc_compiler.h"
+#include "readout_only_m1.h"
 #include "rot_reduce.h"
 
 #include <atomic>
@@ -154,7 +155,12 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --greedy-order N   Greedy optimizer order (default: -1 = off)\n"
         << "  --seed N           RNG seed (default: 0 = random)\n"
         << "  --threads N        Number of threads (default: 1)\n"
-        << "  --mbqc             Use MBQC tableau pipeline (incremental CliffordTableau)\n"
+        << "  --mbqc             Use MBQC tableau pipeline (default Task 1 runs dispatch to the\n"
+        << "                     t-independent O((q_count+b_max)^2) CompactTableau with dynamic\n"
+        << "                     wide --dummy support beyond 64 live slots, falling back to\n"
+        << "                     newest for weighted/lookahead/hw-aware above 64 live slots;\n"
+        << "                     legacy PbcStateMbqc is kept for --greedy-order >= 0, --paths,\n"
+        << "                     --sv-mode eager/lazy, and Task 2 --cap)\n"
         << "  --o1               Use O1-order tableau pipeline + Theorem 1 weight recording\n"
         << "  --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a\n"
         << "                     non-dyadic angle (1..52, default 20; string and --mbqc pipelines)\n"
@@ -172,8 +178,9 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                     and every CS/CCZ block by its free subgroup: free parts measured\n"
         << "                     with auxiliary qubits, the rest restricted to the outcome\n"
         << "                     (classically controlled Clifford), all-free gates deleted;\n"
-        << "                     iterated. Rotations rz/p/u1 (generic angle): deleted if free, else\n"
-        << "                     kept. Output law unchanged. Task 1 only; supersedes --free-gadgets\n"
+        << "                     iterated. Rotations rz/p/u1: commuting same-axis rotations\n"
+        << "                     merged (snapping pi/4 multiples), deleted if free, else kept.\n"
+        << "                     Output law unchanged. Task 1 only; supersedes --free-gadgets\n"
         << "  --two-sided        --free-groups, then measure early every product of readouts\n"
         << "                     that commutes with all magic gates still to come (auxiliary\n"
         << "                     qubits). Output law unchanged. Task 1 only\n"
@@ -189,7 +196,15 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                     floor((t+m)/3)+1 (and floor((g+m)/3)+b_max for blocks). Default\n"
         << "                     for Task 2 --cap ('joint' or 'z' supported under --cap).\n"
         << "  --group-rank-cap K Largest rank of a group of commuting T gates for the four\n"
-        << "                     flags above (default 12, 1..63)\n"
+        << "                     flags above (default 63, 1..63)\n"
+        << "  --readout-only-m1  Opt-in single-readout (m=1) readout-only compiler and exact\n"
+        << "                     sampler: d_X spectator compression, c_aux-faithful L1c/L2_fast,\n"
+        << "                     peeled sparse adjoint Fourier (dyadic stoch_k0 / mix2 /\n"
+        << "                     SWITCH+TRI block_mix2 / shallow adapt_block2), and JIT\n"
+        << "                     pair-contraction fallback (Task 1 & Task 2 --cap Clifford+T,\n"
+        << "                     m=1 only; falls back cleanly when ineligible or unimproved)\n"
+        << "  --ro-max-states N  State cap for --readout-only-m1 L2/Fourier passes\n"
+        << "                     (default 200000, 1000..10000000)\n"
         << "  --nf-tree          Write the normal-form PBC tree (reference branch, types,\n"
         << "                     branchers, adaptive layers) to <dir>/output/NF_tree.txt\n"
         << "  --sv-mode M        Statevector representation of the magic register (default and\n"
@@ -361,6 +376,9 @@ int main(int argc, char* argv[]) {
     bool cap_partial_reduce = true;
     int rank_cap = -1;
     bool use_o1 = false;
+    bool readout_only_m1 = false;
+    int ro_max_states = 200000;
+    bool ro_max_states_set = false;
 
     // Parse task flag
     if (match(argv[1], "--task1")) {
@@ -510,6 +528,11 @@ int main(int argc, char* argv[]) {
                 rank_cap = parse_int_arg(require_value(i, argc, argv, "--group-rank-cap"), "--group-rank-cap");
                 if (rank_cap < 1 || rank_cap > 63)
                     throw std::invalid_argument("--group-rank-cap must be between 1 and 63");
+            } else if (match(argv[i], "--readout-only-m1")) {
+                readout_only_m1 = true;
+            } else if (match(argv[i], "--ro-max-states")) {
+                ro_max_states = parse_int_arg(require_value(i, argc, argv, "--ro-max-states"), "--ro-max-states");
+                ro_max_states_set = true;
             } else if (match(argv[i], "--mbqc")) {
                 use_mbqc = true;
             } else if (match(argv[i], "--o1")) {
@@ -606,6 +629,16 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("--w-cx, --w-age, --w-fb, and --w-var must be >= 0");
         if (cap_live >= 0 && complete_readouts_set && complete_readouts != 1 && complete_readouts != 3)
             throw std::invalid_argument("--cap supports --complete-readouts joint (default) or z");
+        if (ro_max_states_set && !readout_only_m1)
+            throw std::invalid_argument("--ro-max-states requires --readout-only-m1");
+        if (ro_max_states < 1000 || ro_max_states > 10000000)
+            throw std::invalid_argument("--ro-max-states must be between 1000 and 10000000");
+        if (readout_only_m1 && (vq_given || max_magic >= 0 || (!task1 && cap_live < 0)))
+            throw std::invalid_argument("--readout-only-m1 in Task 2 requires --cap (cannot be combined with --vq or --max-magic)");
+        if (readout_only_m1 && !cap_observables_path.empty())
+            throw std::invalid_argument("--readout-only-m1 cannot be combined with --observables");
+        if (readout_only_m1 && (use_o1 || nf_tree || dummy || cap_hw_virt || cap_over_cap > 0))
+            throw std::invalid_argument("--readout-only-m1 cannot be combined with --o1, --nf-tree, --dummy, --hw-virt, --over-cap, or live/profiling backends");
         if (cap_live >= 0 && (dummy || group_mode || rank_cap != -1 ||
                               use_o1 || nf_tree || sv_mode == SvMode::Eager ||
                               sv_mode == SvMode::Lazy))
@@ -700,6 +733,8 @@ int main(int argc, char* argv[]) {
         }
         const bool want_profiler = profile_latency || hw_report || !trace_shot_path.empty();
         const bool want_backend = reference || null_backend || noisy_backend || want_routed || want_profiler;
+        if (readout_only_m1 && want_backend)
+            throw std::invalid_argument("--readout-only-m1 cannot be combined with live/profiling backends");
         if (want_backend && (num_threads != 1 || dummy || use_o1 ||
                              (sv_mode != SvMode::Auto && sv_mode != SvMode::Compressed) ||
                              (task1 ? (!use_mbqc || cap_live >= 0) : (cap_live < 0 || use_mbqc))))
@@ -820,6 +855,125 @@ int main(int argc, char* argv[]) {
             QuCirc::group_mode_default() = group_mode;
             complete_readouts_mode() = complete_readouts;
             if (rank_cap > 0) group_rank_cap() = rank_cap;
+            ReadoutOnlyM1Result ro_res;
+            bool ro_ran = false;
+            auto append_ro_json = [&](std::ostringstream& js) {
+                if (!ro_ran) return;
+                js << ",\"readout_only_m1\":{\"eligible\":" << (ro_res.eligible ? "true" : "false")
+                   << ",\"method\":\"" << json_escape(ro_res.method) << "\""
+                   << ",\"skip_reason\":\"" << json_escape(ro_res.skip_reason) << "\""
+                   << ",\"magic_in\":" << ro_res.prog.magic_in
+                   << ",\"magic_out\":" << ro_res.prog.magic_out
+                   << ",\"n_aux\":" << ro_res.prog.n_aux
+                   << ",\"d_x\":" << ro_res.d_x
+                   << ",\"w_joint\":" << ro_res.w_joint
+                   << ",\"w_pc\":" << ro_res.w_pc
+                   << ",\"w_pc_phys\":" << ro_res.w_pc_phys
+                   << ",\"w_sim\":" << ro_res.w_sim
+                   << ",\"w_ret\":" << ro_res.w_ret
+                   << ",\"w_phys_held\":" << ro_res.w_phys_held
+                   << ",\"l1c_status\":\"" << json_escape(ro_res.l1c_status) << "\""
+                   << ",\"l2_status\":\"" << json_escape(ro_res.l2_status) << "\""
+                   << ",\"fourier_status\":\"" << json_escape(ro_res.fourier_status) << "\""
+                   << ",\"l2_max_states\":" << ro_res.l2_max_states
+                   << ",\"fourier_peak_entries\":" << ro_res.fourier_peak_entries
+                   << ",\"fourier_support\":" << ro_res.fourier_support
+                   << ",\"n_discards\":" << ro_res.n_discards
+                   << ",\"n_pairs_cand\":" << ro_res.n_pairs_cand
+                   << ",\"n_pairs_chosen\":" << ro_res.n_pairs_chosen
+                   << ",\"span_before\":" << ro_res.span_before
+                   << ",\"span_after\":" << ro_res.span_after
+                   << ",\"compile_ms\":" << std::setprecision(3) << ro_res.compile_ms;
+                if (ro_res.has_c_mix) {
+                    js << ",\"c_mix1\":" << std::setprecision(6) << ro_res.c_mix1
+                       << ",\"c_mix2\":" << ro_res.c_mix2
+                       << ",\"c_mix1_le_1\":" << (ro_res.c_mix1_le_1 ? "true" : "false")
+                       << ",\"c_mix2_le_1\":" << (ro_res.c_mix2_le_1 ? "true" : "false");
+                }
+                if (ro_res.c_block >= 0.0) {
+                    js << ",\"c_block\":" << std::setprecision(6) << ro_res.c_block
+                       << ",\"c_block_le_1\":" << (ro_res.c_block_le_1 ? "true" : "false")
+                       << ",\"n_block_switch\":" << ro_res.n_block_switch
+                       << ",\"n_block_tri\":" << ro_res.n_block_tri;
+                }
+                if (ro_res.has_exact_exp_o) {
+                    js << ",\"exact_exp_o\":" << std::setprecision(9) << ro_res.exact_exp_o;
+                }
+                js << "}";
+            };
+            if (readout_only_m1) {
+                QuCirc qc_ro(dir, circuit);
+                ReadoutOnlyM1Options ro_opts;
+                ro_opts.max_states_l2 = ro_max_states;
+                ro_opts.max_states_fourier = ro_max_states;
+                ro_res = compile_readout_only_m1_qasm(qc_ro, ro_opts);
+                ro_ran = true;
+                out << "Readout-only m=1 (--readout-only-m1): method=" << ro_res.method;
+                if (!ro_res.eligible) {
+                    out << " (skipped: " << ro_res.skip_reason << ")\n\n";
+                } else {
+                    out << "  magic " << ro_res.prog.magic_in << " -> " << ro_res.prog.magic_out
+                        << " (aux=" << ro_res.prog.n_aux << ")"
+                        << "  W_joint=" << ro_res.w_joint
+                        << "  W_sim=" << ro_res.w_sim
+                        << "  W_ret=" << ro_res.w_ret
+                        << "  W_phys_held=" << ro_res.w_phys_held
+                        << "  compile=" << std::fixed << std::setprecision(2) << ro_res.compile_ms << " ms";
+                    if (ro_res.has_c_mix) {
+                        out << "  C_mix1=" << std::setprecision(4) << ro_res.c_mix1
+                            << "  C_mix2=" << ro_res.c_mix2;
+                    }
+                    if (ro_res.c_block >= 0.0) {
+                        out << "  C_block=" << std::setprecision(4) << ro_res.c_block;
+                    }
+                    if (ro_res.has_exact_exp_o) {
+                        out << "  <O>=" << std::setprecision(6) << ro_res.exact_exp_o;
+                    }
+                    out << "\n\n";
+                }
+                if (ro_res.uses_custom_sampler()) {
+                    const auto rs = sample_readout_only_m1(ro_res, shots, seed, ro_opts);
+                    out << "=== Readout-only m=1 execution ===\n"
+                        << "Method: " << ro_res.method
+                        << "  Shots: " << rs.shots
+                        << "  Observed W_sim: " << rs.w_sim_observed
+                        << "  W_ret: " << rs.w_ret_observed
+                        << "  W_phys_held: " << rs.w_phys_held_observed << "\n"
+                        << "Time: " << std::fixed << std::setprecision(6) << rs.wall_s << " s"
+                        << "  (per shot: " << rs.wall_s / rs.shots << " s)\n\n"
+                        << "Histogram:\n";
+                    if (rs.count0 > 0) out << "  0 : " << rs.count0 << "\n";
+                    if (rs.count1 > 0) out << "  1 : " << rs.count1 << "\n";
+                    if (!json_out_path.empty()) {
+                        std::ostringstream js;
+                        js << std::fixed << std::setprecision(6)
+                           << "{\"schema\":1,\"version\":\"" PBC_MINMEM_VERSION "\",\"task\":\"task1\""
+                           << ",\"circuit\":\"" << json_escape(orig_input_path) << "\""
+                           << ",\"pipeline\":\"readout_only_m1\""
+                           << ",\"backend\":\"cpu\",\"synthetic\":false,\"result_kind\":\"physical\""
+                           << ",\"dummy\":false"
+                           << ",\"shots\":" << shots
+                           << ",\"seed\":" << seed
+                           << ",\"threads\":1"
+                           << ",\"group_mode\":" << group_mode
+                           << ",\"complete_readouts\":" << complete_readouts
+                           << ",\"q_count\":" << ro_res.prog.n
+                           << ",\"t_count\":" << ro_res.prog.magic_out
+                           << ",\"live_probe\":" << rs.live_probe
+                           << ",\"sv_max_live\":" << rs.sv_max_live
+                           << ",\"offline_compile_ms\":" << std::setprecision(3) << ro_res.compile_ms
+                           << ",\"shots_wall_s\":" << std::setprecision(6) << rs.wall_s;
+                        append_ro_json(js);
+                        js << ",\"histogram\":{";
+                        bool first_h = true;
+                        if (rs.count0 > 0) { js << "\"0\":" << rs.count0; first_h = false; }
+                        if (rs.count1 > 0) { if (!first_h) js << ","; js << "\"1\":" << rs.count1; }
+                        js << "}}";
+                        write_json_file(js.str());
+                    }
+                    return 0;
+                }
+            }
             MsiResult pre_msi;
             const MsiResult* prebuilt = nullptr;
             double pre_msi_time_s = 0.0;
@@ -1153,6 +1307,7 @@ int main(int argc, char* argv[]) {
                     }
                     js << "}";
                 }
+                append_ro_json(js);
                 js << "}";
                 write_json_file(js.str());
             }
@@ -1203,6 +1358,8 @@ int main(int argc, char* argv[]) {
             o.num_threads = num_threads;
             o.greedy_order = greedy_order;
             o.rus_cap = rus_cap;
+            o.readout_only_m1 = readout_only_m1;
+            o.ro_max_states = ro_max_states;
             if (!cap_observables_path.empty()) {
                 // Determine qubit count from normalized input circuit header.
                 int n_q = 0;
@@ -1405,6 +1562,18 @@ int main(int argc, char* argv[]) {
                 << (r.used_adaptive ? (cap_opt_sampling ? "Tree L1 norm (Z): " : "RMS weight (sqrt E[W^2]): ")
                                     : "L1 norm: ") << r.l1_norm << "\n"
                 << "Time: " << r.total_time_s << " s\n";
+            if (readout_only_m1) {
+                out << "Readout-only m=1 (--readout-only-m1): method=" << r.ro_method
+                    << "  eligible=" << (r.ro_eligible ? "true" : "false")
+                    << "  used=" << (r.ro_used ? "true" : "false")
+                    << "  leaves=" << r.ro_leaves_total
+                    << "  fair_dropped=" << r.ro_fair_dropped
+                    << "  w_sim_max=" << r.ro_w_sim_max
+                    << "  baseline_fallback=" << (r.ro_baseline_fallback ? "true" : "false");
+                if (!r.ro_skip_reason.empty())
+                    out << "  skip_reason=\"" << r.ro_skip_reason << "\"";
+                out << "\n";
+            }
             if (prof_adapter) prof_adapter->set_offline_compile_ms(r.plan_time_s * 1e3);
             if (!json_out_path.empty()) {
                 std::ostringstream js;
@@ -1474,6 +1643,17 @@ int main(int argc, char* argv[]) {
                 if (noisy_adapter) {
                     js << ",\"noisy_report\":";
                     noisy_adapter->write_json(js);
+                }
+                if (readout_only_m1) {
+                    js << ",\"readout_only_m1\":{\"used\":" << (r.ro_used ? "true" : "false")
+                       << ",\"eligible\":" << (r.ro_eligible ? "true" : "false")
+                       << ",\"method\":\"" << json_escape(r.ro_method) << "\""
+                       << ",\"skip_reason\":\"" << json_escape(r.ro_skip_reason) << "\""
+                       << ",\"fair_dropped\":" << r.ro_fair_dropped
+                       << ",\"w_sim_max\":" << r.ro_w_sim_max
+                       << ",\"leaves_total\":" << r.ro_leaves_total
+                       << ",\"baseline_fallback\":" << (r.ro_baseline_fallback ? "true" : "false")
+                       << "}";
                 }
                 js << "}";
                 write_json_file(js.str());

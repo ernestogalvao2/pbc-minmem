@@ -217,7 +217,7 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         pivot_policy_default() = pp;
         target_width_budget() = -1;
         reorder_opt_mode() = ReorderOpt::Width;
-        group_rank_cap() = 12;
+        group_rank_cap() = 63;
 
         ReferenceBackend ref_dev;
         NullBackend null_dev;
@@ -387,7 +387,7 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
         pivot_policy_default() = pp;
         target_width_budget() = -1;
         reorder_opt_mode() = ReorderOpt::Width;
-        group_rank_cap() = 12;
+        group_rank_cap() = 63;
 
         ReferenceBackend ref_dev;
         NullBackend null_dev;

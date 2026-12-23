@@ -18,5 +18,6 @@ msi*.qasm
 /docs/report/*.toc
 /docs/report/*.fdb_latexmk
 /docs/report/*.fls
+/docs/report/main.pdf
 *.synctex.gz
 slurm-*.out

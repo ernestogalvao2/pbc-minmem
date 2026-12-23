@@ -29,7 +29,12 @@ Task 1 options (PBC compilation + simulation):
   --greedy-order N   Greedy optimizer order (default: -1 = off)
   --seed N           RNG seed (default: 0 = random)
   --threads N        Number of threads (default: 1)
-  --mbqc             Use MBQC tableau pipeline (incremental CliffordTableau)
+  --mbqc             Use MBQC tableau pipeline (default Task 1 runs dispatch to the
+                     t-independent O((q_count+b_max)^2) CompactTableau with dynamic
+                     wide --dummy support beyond 64 live slots, falling back to
+                     newest for weighted/lookahead/hw-aware above 64 live slots;
+                     legacy PbcStateMbqc is kept for --greedy-order >= 0, --paths,
+                     --sv-mode eager/lazy, and Task 2 --cap)
   --o1               Use O1-order tableau pipeline + Theorem 1 weight recording
   --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a
                      non-dyadic angle (1..52, default 20; string and --mbqc pipelines)
@@ -47,8 +52,9 @@ Task 1 options (PBC compilation + simulation):
                      and every CS/CCZ block by its free subgroup: free parts measured
                      with auxiliary qubits, the rest restricted to the outcome
                      (classically controlled Clifford), all-free gates deleted;
-                     iterated. Rotations rz/p/u1 (generic angle): deleted if free, else
-                     kept. Output law unchanged. Task 1 only; supersedes --free-gadgets
+                     iterated. Rotations rz/p/u1: commuting same-axis rotations
+                     merged (snapping pi/4 multiples), deleted if free, else kept.
+                     Output law unchanged. Task 1 only; supersedes --free-gadgets
   --two-sided        --free-groups, then measure early every product of readouts
                      that commutes with all magic gates still to come (auxiliary
                      qubits). Output law unchanged. Task 1 only
@@ -64,7 +70,15 @@ Task 1 options (PBC compilation + simulation):
                      floor((t+m)/3)+1 (and floor((g+m)/3)+b_max for blocks). Default
                      for Task 2 --cap ('joint' or 'z' supported under --cap).
   --group-rank-cap K Largest rank of a group of commuting T gates for the four
-                     flags above (default 12, 1..63)
+                     flags above (default 63, 1..63)
+  --readout-only-m1  Opt-in single-readout (m=1) readout-only compiler and exact
+                     sampler: d_X spectator compression, c_aux-faithful L1c/L2_fast,
+                     peeled sparse adjoint Fourier (dyadic stoch_k0 / mix2 /
+                     SWITCH+TRI block_mix2 / shallow adapt_block2), and JIT
+                     pair-contraction fallback (Task 1 & Task 2 --cap Clifford+T,
+                     m=1 only; falls back cleanly when ineligible or unimproved)
+  --ro-max-states N  State cap for --readout-only-m1 L2/Fourier passes
+                     (default 200000, 1000..10000000)
   --nf-tree          Write the normal-form PBC tree (reference branch, types,
                      branchers, adaptive layers) to <dir>/output/NF_tree.txt
   --sv-mode M        Statevector representation of the magic register (default and
@@ -147,4 +161,4 @@ Examples:
 ## Notes on CLI semantics and provenance fields
 
 - **`--allow-rus-failure`:** allows physical CLI runs to exit `0` instead of `2` when bounded repeat-until-success (RUS) ladders incur observed failures (Task 1) or when the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$ (Task 2, where $L_{\max}$ counts only unvirtualized `rz` ladders per branch).
-- **Provenance JSON fields:** every JSON summary (including `--vq` and `--observables`) emits `"version"`, `"synthetic"` (`true`/`false`), `"result_kind"` (`"physical"`, `"synthetic_profile"`, or `"synthetic_dummy"`), and the effective non-zero `"seed"`. Passing `--json -` writes pure JSON to `stdout` and redirects human logs to `stderr`. Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.
+- **Provenance JSON fields:** every JSON summary (including `--vq` and `--observables`) emits `"version"`, `"synthetic"` (`true`/`false`), `"result_kind"` (`"physical"`, `"synthetic_profile"`, `"synthetic_dummy"`, or `"noisy"`), and the effective non-zero `"seed"`. Passing `--json -` writes pure JSON to `stdout` and redirects human logs to `stderr`. Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.

@@ -9,12 +9,15 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <queue>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1029,7 +1032,7 @@ int& rot_test_mutation() { static int m = 0; return m; }
 int& identity_event_test_keep() { static int on = 0; return on; }   // [bug 10] control
 
 // ---------------------------------------------------------------- [review 2026-12-05, P1.1]
-int& group_rank_cap() { static int cap = 12; return cap; }
+int& group_rank_cap() { static int cap = 63; return cap; }
 
 std::vector<uint64_t> kernel_masks(const std::vector<uint64_t>& rows, int width) {
     std::map<int, uint64_t> piv;                    // pivot (top bit) -> fully reduced row
@@ -1108,8 +1111,135 @@ ReorderOpt& reorder_opt_mode() { static ReorderOpt o = ReorderOpt::Width; return
 
 int& complete_readouts_test_bad() { static int b = 0; return b; }
 
-GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int mode,
-                               int complete_mode, bool no_t_merge) {
+int& iter_free_merge_mode() { static int m = 1; return m; }
+
+namespace {
+
+inline bool same_unsigned(const SP& a, const SP& b) {
+    return a.x == b.x && a.z == b.z;
+}
+
+inline int rel_sign(const SP& a, const SP& b) {
+    // Assumes same_unsigned(a, b) and Hermitian a, b
+    return ((a.r - b.r) & 3) == 2 ? -1 : 1;
+}
+
+double parse_rz_angle(const std::string& line) {
+    const size_t p0 = line.find('(');
+    const size_t p1 = line.find(')');
+    if (p0 == std::string::npos || p1 == std::string::npos || p1 <= p0 + 1)
+        throw std::logic_error("parse_rz_angle: bad line " + line);
+    return std::stod(line.substr(p0 + 1, p1 - p0 - 1));
+}
+
+std::string fmt_rz_line(int q, double theta) {
+    constexpr double TWO_PI = 6.283185307179586476925286766559;
+    constexpr double PI = 3.1415926535897932384626433832795;
+    double t = std::fmod(theta, TWO_PI);
+    if (t > PI) t -= TWO_PI;
+    if (t <= -PI) t += TWO_PI;
+    std::ostringstream ss;
+    ss << "rz(" << std::setprecision(17) << t << ") " << Q(q) << ";\n";
+    return ss.str();
+}
+
+struct FlatXBasis {
+    int n = 0, nw = 0;
+    std::vector<int> piv_idx;
+    std::vector<Bits> rows;
+    void init(int n_) { n = n_; nw = (n + 63) / 64; piv_idx.assign(n, -1); rows.clear(); rows.reserve(n); }
+    void add(const Bits& v0) {
+        Bits v = v0;
+        while (true) {
+            const int p = top_bit(v);
+            if (p < 0) return;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(rows.size());
+                rows.push_back(std::move(v));
+                return;
+            }
+            xor_into(v, rows[idx]);
+        }
+    }
+};
+
+struct FlatSPBasis {
+    int n = 0, nw = 0;
+    std::vector<int> piv_idx;
+    std::vector<SP> rows;
+    void init(int n_) { n = n_; nw = (n + 63) / 64; piv_idx.assign(2 * n, -1); rows.clear(); rows.reserve(2 * n); }
+    void add(const SP& s0) {
+        SP s = s0;
+        s.r = 0;
+        while (true) {
+            const int p = sp_top_bit(s, n);
+            if (p < 0) return;
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = static_cast<int>(rows.size());
+                rows.push_back(std::move(s));
+                return;
+            }
+            sp_xor(s, rows[idx]);
+        }
+    }
+};
+
+int rank_masks_flat(const std::vector<Mask>& ms, std::vector<Mask>* basis_out = nullptr) {
+    int piv_idx[64];
+    for (int i = 0; i < 64; ++i) piv_idx[i] = -1;
+    Mask piv_val[64];
+    int n_piv = 0;
+    for (Mask m0 : ms) {
+        Mask m = m0;
+        while (m) {
+            const int p = top_of(m);
+            const int idx = piv_idx[p];
+            if (idx < 0) {
+                piv_idx[p] = n_piv;
+                piv_val[n_piv++] = m;
+                if (basis_out) basis_out->push_back(m0);
+                break;
+            }
+            m ^= piv_val[idx];
+        }
+    }
+    return n_piv;
+}
+
+bool is_clifford_diag_table(const std::vector<int>& f, int k,
+                            std::vector<int>& lin_out,
+                            std::vector<std::tuple<int, int, int>>& quad_out) {
+    const int base = f[0];
+    auto g = [&](int x) { return ((f[x] - base) % 8 + 8) % 8; };
+    lin_out.assign(k, 0);
+    quad_out.clear();
+    for (int a = 0; a < k; ++a) {
+        const int va = g(1 << a);
+        if (va & 1) return false;
+        lin_out[a] = (va / 2) % 4;
+    }
+    for (int a = 0; a < k; ++a) {
+        for (int b = a + 1; b < k; ++b) {
+            const int d = ((g((1 << a) | (1 << b)) - g(1 << a) - g(1 << b)) % 8 + 8) % 8;
+            if (d != 0 && d != 4) return false;
+            if (d == 4) quad_out.emplace_back(a, b, 1);
+        }
+    }
+    for (int x = 0; x < (1 << k); ++x) {
+        int pred = 0;
+        for (int a = 0; a < k; ++a) if ((x >> a) & 1) pred += 2 * lin_out[a];
+        for (auto [a, b, c] : quad_out) if (((x >> a) & 1) && ((x >> b) & 1)) pred += 4 * c;
+        if ((pred & 7) != g(x)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int q_count, int mode,
+                                           int complete_mode, bool no_t_merge, bool aux_free_only) {
     GroupPassStats st;
     st.mode = mode;
     const int n = q_count;
@@ -1175,8 +1305,8 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     if (gates.empty()) { st.skip = "no magic gate"; return st; }
 
     // ---------------------------------------------------------------- groups
-    // [review 2026-12-05, P1.1] largest rank of a T-group: group_rank_cap(), default 12 (the
-    // value that was hard-wired here because the free subgroup was enumerated element by element)
+    // [review 2026-12-05, P1.1] largest rank of a T-group: group_rank_cap(), default 63 (the
+    // full Mask width; polynomial kernel_masks / coset_min eliminate the old 2^12 cap).
     const int KMAX = std::max(1, std::min(group_rank_cap(), 63));
     std::vector<Entry> E;
     for (int j = 0; j < static_cast<int>(gates.size()); ++j) {
@@ -1273,63 +1403,94 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     };
     for (int j = 0; j < N; ++j) set_state(j, {});
 
-    auto free_subgroup = [&](int j) {
-        const Entry& e = E[j];
-        const int k = static_cast<int>(e.gens.size());
-        std::map<int, std::pair<Bits, Mask>> piv;
-        std::vector<Mask> cons;
-        auto add = [&](const SP& Y, Mask rhs) {
-            Bits v = Y.x;
-            while (true) {
-                int p = top_bit(v);
-                if (p < 0) { if (rhs) cons.push_back(rhs); return; }
-                auto it = piv.find(p);
-                if (it == piv.end()) { piv[p] = {v, rhs}; return; }
-                xor_into(v, it->second.first);
-                rhs ^= it->second.second;
-            }
-        };
-        auto rhs_of = [&](const SP& Y) {
-            Mask m = 0;
-            for (int w = 0; w < k; ++w) if (symp(e.gens[w], Y)) m |= Mask(1) << w;
-            return m;
-        };
-        for (int i = 0; i < j; ++i) for (const SP& Y : S[i].eff) add(Y, 0);
-        for (const SP& g : (e.tgroup ? S[j].eff : e.gens)) add(g, 0);
-        for (int i = j + 1; i < N; ++i) for (const SP& Y : S[i].eff) add(Y, rhs_of(Y));
-        for (const SP& O : outs) add(O, rhs_of(O));
-        std::vector<Mask> cb;
-        rank_masks(cons, &cb);
-        // [review 2026-12-05, P1.1] F = {s : parity(s & c) = 0 for every constraint c}.  For a
-        // T-group: its canonical basis, by Gaussian elimination (O(k^2)); the loop over all
-        // 2^k subsets that stood here is kept for the blocks only (k <= 3), whose emission
-        // uses the elements in that order.
-        if (e.tgroup) return kernel_masks(cb, k);
-        std::vector<Mask> F;
-        for (Mask s = 1; s < (Mask(1) << k); ++s) {
-            bool good = true;
-            for (Mask c : cb) if (popcm(s & c) & 1) { good = false; break; }
-            if (good) F.push_back(s);
-        }
-        return F;
-    };
     if (mode >= 2) {
         int total_rank = 0;
         for (int j = 0; j < N; ++j) total_rank += static_cast<int>(E[j].gens.size());
         const int max_sweeps = std::max(4 * N + 4, 2 + total_rank);
+        // Flat-pivot incremental closure: O(N * n^2 / 64) per sweep using backward suffix basis Q_suff[j]
+        // and forward prefix basis X_pref instead of rebuilding a std::map per gate.
+        std::vector<int> piv_idx(n, -1);
+        std::vector<Bits> piv_v;
+        std::vector<Mask> piv_r;
+        piv_v.reserve(n);
+        piv_r.reserve(n);
+        std::vector<Mask> cons, cb;
+        std::vector<std::vector<SP>> Q_suff(N);
+        FlatXBasis X_pref;
+        FlatSPBasis Q_run;
+        auto free_subgroup_fast = [&](int j, const FlatXBasis& xp, const std::vector<SP>& qs) {
+            const Entry& e = E[j];
+            const int k = static_cast<int>(e.gens.size());
+            std::fill(piv_idx.begin(), piv_idx.end(), -1);
+            piv_v.clear();
+            piv_r.clear();
+            cons.clear();
+            for (const Bits& xv : xp.rows) {
+                const int p = top_bit(xv);
+                piv_idx[p] = static_cast<int>(piv_v.size());
+                piv_v.push_back(xv);
+                piv_r.push_back(0);
+            }
+            auto add_x = [&](const Bits& x0, Mask rhs) {
+                Bits v = x0;
+                while (true) {
+                    const int p = top_bit(v);
+                    if (p < 0) { if (rhs) cons.push_back(rhs); return; }
+                    const int idx = piv_idx[p];
+                    if (idx < 0) {
+                        piv_idx[p] = static_cast<int>(piv_v.size());
+                        piv_v.push_back(std::move(v));
+                        piv_r.push_back(rhs);
+                        return;
+                    }
+                    xor_into(v, piv_v[idx]);
+                    rhs ^= piv_r[idx];
+                }
+            };
+            for (const SP& g : (e.tgroup ? S[j].eff : e.gens)) add_x(g.x, 0);
+            for (const SP& Y : qs) {
+                Mask m = 0;
+                for (int w = 0; w < k; ++w) if (symp(e.gens[w], Y)) m |= Mask(1) << w;
+                add_x(Y.x, m);
+            }
+            cb.clear();
+            rank_masks_flat(cons, &cb);
+            // [review 2026-12-05, P1.1] F = {s : parity(s & c) = 0 for every constraint c}.  For a
+            // T-group: its canonical basis, by Gaussian elimination (O(k^2)); the loop over all
+            // 2^k subsets is kept for the blocks only (k <= 3), whose emission uses that order.
+            if (e.tgroup) return kernel_masks(cb, k);
+            std::vector<Mask> F;
+            for (Mask s = 1; s < (Mask(1) << k); ++s) {
+                bool good = true;
+                for (Mask c : cb) if (popcm(s & c) & 1) { good = false; break; }
+                if (good) F.push_back(s);
+            }
+            return F;
+        };
         bool changed = true;
         while (changed) {
             changed = false;
             if (++st.sweeps > max_sweeps) throw std::logic_error("free_group_pass: closure does not converge");
+            // Backward pass: Q_suff[j] = GF(2) basis of outs union S[j+1..N-1].eff
+            Q_run.init(n);
+            for (const SP& O : outs) Q_run.add(O);
+            for (int j = N - 1; j >= 0; --j) {
+                Q_suff[j] = Q_run.rows;
+                for (const SP& Y : S[j].eff) Q_run.add(Y);
+            }
+            // Forward pass: X_pref accumulates S[0..j-1].eff
+            X_pref.init(n);
             for (int j = 0; j < N; ++j) {
-                if (S[j].cls == 3) continue;
-                auto F = free_subgroup(j);
-                if (F != S[j].F) {
-                    if (F.size() < S[j].F.size())
-                        throw std::logic_error("free_group_pass: free subgroup shrank");
-                    set_state(j, F);
-                    changed = true;
+                if (S[j].cls != 3) {
+                    auto F = free_subgroup_fast(j, X_pref, Q_suff[j]);
+                    if (F != S[j].F) {
+                        if (F.size() < S[j].F.size())
+                            throw std::logic_error("free_group_pass: free subgroup shrank");
+                        set_state(j, F);
+                        changed = true;
+                    }
                 }
+                for (const SP& Y : S[j].eff) X_pref.add(Y.x);
             }
         }
     }
@@ -1419,6 +1580,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             const bool rot = G.kind == "rz";
             if (rot && s.cls != 0 && s.cls != 3) throw std::logic_error("free_group_pass: rotation partly reduced");
             if (s.cls == 3) { remove.insert(line); ++(rot ? st.rot_deleted : st.blocks_deleted); continue; }
+            if (aux_free_only) continue;
             int bsize = 0;
             if (s.cls == 0) {
                 if (rot) bsize = 1;
@@ -1526,8 +1688,15 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         // smallest element of its coset, as before, now found by reduction with an echelon
         // basis of F (coset_min) instead of a minimum over all 2^rank elements of F.
         std::map<Mask, std::vector<int>> classes;         // canonical coordinate -> members
-        for (size_t t = 0; t < e.gates.size(); ++t)
-            classes[coset_min(e.coord[t], s.gensF)].push_back(e.gates[t]);
+        for (size_t t = 0; t < e.gates.size(); ++t) {
+            const Mask rep = coset_min(e.coord[t], s.gensF);
+            if (aux_free_only) {
+                if (rep == 0) classes[0].push_back(e.gates[t]);
+                else classes[e.coord[t]].push_back(e.gates[t]);
+            } else {
+                classes[rep].push_back(e.gates[t]);
+            }
+        }
         for (auto& [rep, js] : classes) {
             std::sort(js.begin(), js.end(), [&](int a, int b) { return gates[a].op < gates[b].op; });
             if (rep == 0) {
@@ -1593,6 +1762,190 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         }
     }
 
+    if (aux_free_only) {
+        if (mode >= 2) {
+            // Exact same-axis continuous rz(theta) + T/Tdg merging with pi/4 snapping (aux-free).
+            constexpr double PI = 3.1415926535897932384626433832795;
+            constexpr double PI4 = PI * 0.25;
+            constexpr double TWO_PI = PI * 2.0;
+            std::vector<int> live_1q;
+            for (int j = 0; j < static_cast<int>(gates.size()); ++j) {
+                const int ln = ops[gates[j].op].line;
+                if (remove.count(ln) || replace.count(ln)) continue;
+                if (gates[j].wires.size() == 1) live_1q.push_back(j);
+            }
+            std::vector<int> kept_idx;
+            std::vector<double> kept_ang;
+            std::vector<uint8_t> gate_dead(gates.size(), 0);
+            auto angle_of_gate = [&](int gi) -> double {
+                const auto& G = gates[gi];
+                if (G.kind == "t") return PI4;
+                if (G.kind == "tdg") return -PI4;
+                return parse_rz_angle(lines[ops[G.op].line]);
+            };
+            for (size_t idx = 0; idx < live_1q.size(); ++idx) {
+                const int gj = live_1q[idx];
+                const Gate& G = gates[gj];
+                const SP& R = G.axes[0];
+                const bool g_is_t = (G.kind == "t" || G.kind == "tdg");
+                int target = -1;
+                if (G.kind == "rz" || (g_is_t && !no_t_merge)) {
+                    for (int k = static_cast<int>(kept_idx.size()) - 1; k >= 0; --k) {
+                        const int ga = kept_idx[k];
+                        if (gate_dead[ga]) continue;
+                        if (!same_unsigned(gates[ga].axes[0], R)) continue;
+                        const bool ga_is_t = (gates[ga].kind == "t" || gates[ga].kind == "tdg");
+                        if (no_t_merge && ga_is_t) continue;
+                        if (gates[ga].kind != "rz" && G.kind != "rz") continue;
+                        bool blocked = false;
+                        for (int x = ga + 1; x < gj && !blocked; ++x) {
+                            const int ln_x = ops[gates[x].op].line;
+                            if (remove.count(ln_x) || gate_dead[x]) continue;
+                            for (const SP& A : gates[x].axes)
+                                if (symp(A, R)) { blocked = true; break; }
+                        }
+                        if (!blocked) { target = k; break; }
+                    }
+                }
+                if (target < 0) {
+                    kept_idx.push_back(gj);
+                    kept_ang.push_back(angle_of_gate(gj));
+                } else {
+                    const int ga = kept_idx[target];
+                    const int eta = rel_sign(R, gates[ga].axes[0]);
+                    double sum = kept_ang[target] + eta * angle_of_gate(gj);
+                    sum = std::fmod(sum, TWO_PI);
+                    if (sum > PI) sum -= TWO_PI;
+                    if (sum <= -PI) sum += TWO_PI;
+                    kept_ang[target] = sum;
+                    remove.insert(ops[G.op].line);
+                    if (G.kind == "rz") ++st.rot_deleted;
+                    gate_dead[gj] = 1;
+                    ++st.merged;
+                }
+            }
+            for (size_t k = 0; k < kept_idx.size(); ++k) {
+                const int ga = kept_idx[k];
+                const double theta = kept_ang[k];
+                const double orig_theta = angle_of_gate(ga);
+                if (std::abs(theta - orig_theta) < 1e-15) continue;
+                const int ln = ops[gates[ga].op].line;
+                const int w0 = gates[ga].wires[0];
+                const double kf = std::round(theta / PI4);
+                if (std::abs(theta - kf * PI4) < 1e-12) {
+                    const int ki = static_cast<int>(kf);
+                    std::vector<std::string> out;
+                    tpow(out, w0, ki, "");
+                    replace[ln] = std::move(out);
+                    if (gates[ga].kind == "rz") ++st.rot_deleted;
+                } else {
+                    replace[ln] = {fmt_rz_line(w0, theta)};
+                    if (gates[ga].kind != "rz") --st.rot_deleted;
+                }
+            }
+
+            // Exact same-axes commuting CS/CSdg/CCZ block merging (aux-free).
+            std::vector<int> live_blk;
+            for (int j = 0; j < static_cast<int>(gates.size()); ++j) {
+                const int ln = ops[gates[j].op].line;
+                if (remove.count(ln) || replace.count(ln)) continue;
+                if (gates[j].wires.size() == 2 || gates[j].wires.size() == 3)
+                    live_blk.push_back(j);
+            }
+            std::vector<uint8_t> blk_used(gates.size(), 0);
+            for (size_t b = 0; b < live_blk.size(); ++b) {
+                const int g0 = live_blk[b];
+                if (blk_used[g0]) continue;
+                const Gate& G0 = gates[g0];
+                const int k = static_cast<int>(G0.wires.size());
+                for (size_t b2 = b + 1; b2 < live_blk.size(); ++b2) {
+                    const int g1 = live_blk[b2];
+                    if (blk_used[g1]) continue;
+                    const Gate& G1 = gates[g1];
+                    if (static_cast<int>(G1.wires.size()) != k) continue;
+                    int perm[3] = {-1, -1, -1};
+                    int eta[3] = {1, 1, 1};
+                    bool used_u[3] = {false, false, false};
+                    bool matched = true;
+                    for (int u = 0; u < k; ++u) {
+                        int found = -1;
+                        for (int v = 0; v < k; ++v) {
+                            if (!used_u[v] && same_unsigned(G1.axes[u], G0.axes[v])) {
+                                found = v;
+                                break;
+                            }
+                        }
+                        if (found < 0) { matched = false; break; }
+                        used_u[found] = true;
+                        perm[u] = found;
+                        eta[u] = rel_sign(G1.axes[u], G0.axes[found]);
+                    }
+                    if (!matched) continue;
+                    bool blocked = false;
+                    for (int x = g0 + 1; x < g1 && !blocked; ++x) {
+                        const int ln_x = ops[gates[x].op].line;
+                        if (remove.count(ln_x) || blk_used[x]) continue;
+                        for (const SP& A : gates[x].axes) {
+                            for (const SP& B : G0.axes) {
+                                if (symp(A, B)) { blocked = true; break; }
+                            }
+                            if (blocked) break;
+                        }
+                    }
+                    if (blocked) continue;
+                    std::vector<int> f(1 << k, 0);
+                    for (int x = 0; x < (1 << k); ++x) {
+                        int y = 0;
+                        for (int u = 0; u < k; ++u) {
+                            int bit_v = (x >> perm[u]) & 1;
+                            if (eta[u] < 0) bit_v ^= 1;
+                            y |= (bit_v << u);
+                        }
+                        f[x] = (phase_of(G0.kind, x) + phase_of(G1.kind, y)) & 7;
+                    }
+                    std::vector<int> lin;
+                    std::vector<std::tuple<int, int, int>> quad;
+                    if (!is_clifford_diag_table(f, k, lin, quad)) continue;
+                    std::vector<std::string> out;
+                    for (int a = 0; a < k; ++a) {
+                        for (int c = 0; c < lin[a]; ++c)
+                            out.push_back("s " + Q(G0.wires[a]) + ";\n");
+                    }
+                    for (auto [a, c, _] : quad) {
+                        const int wa = G0.wires[a], wb = G0.wires[c];
+                        out.push_back("h " + Q(wb) + ";\n");
+                        out.push_back("cx " + Q(wa) + "," + Q(wb) + ";\n");
+                        out.push_back("h " + Q(wb) + ";\n");
+                    }
+                    replace[ops[G0.op].line] = std::move(out);
+                    remove.insert(ops[G1.op].line);
+                    blk_used[g0] = blk_used[g1] = 1;
+                    st.blocks_deleted += 2;
+                    break;
+                }
+            }
+        }
+        std::vector<std::string> res;
+        res.reserve(lines.size());
+        for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+            if (replace.count(i)) { res.insert(res.end(), replace[i].begin(), replace[i].end()); continue; }
+            if (remove.count(i)) continue;
+            res.push_back(lines[i]);
+        }
+        for (const auto& l : res) {
+            if (sw(l, "t ") || sw(l, "tdg ")) st.magic_out += 1;
+            else if (sw(l, "cs ") || sw(l, "csdg ")) st.magic_out += 2;
+            else if (sw(l, "ccz ")) st.magic_out += 3;
+            else if (sw(l, "rz(")) ++st.rot_out;
+        }
+        if (st.rot_out != st.rot_in - st.rot_deleted)
+            throw std::logic_error("free_group_pass: rotation count mismatch");
+        lines = std::move(res);
+        st.n_aux = 0;
+        st.ran = 1;
+        return st;
+    }
+
     // ---------------------------------------------------------------- early readouts
     // [two-sided, 2026-12-03] mode 3.  Between two magic gates, measure every product z of
     // readout operators that commutes with the axes of all magic gates still to come (and has
@@ -1618,7 +1971,6 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     // measure lines remain strictly the m true readouts.
     const int eff_complete = (complete_mode >= 0) ? complete_mode : complete_readouts_mode();
     const std::vector<SP> outs_orig = outs;
-    std::vector<SP> extra_xyz_for_joint;
     bool did_joint_completion = false;
     std::vector<SP> extra_joint_in;
     if (mode >= 3 && eff_complete > 0 && !outs.empty() &&
@@ -1721,7 +2073,6 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             extra_joint_in = joint_complete_for_order(n, outs_orig, ev_axes_in);
             extra = extra_joint_in;
             did_joint_completion = true;
-            if (mode == 4) extra_xyz_for_joint = compute_xyz_extra();
         } else if (cmode >= 2) {
             extra = compute_xyz_extra();
         } else {
@@ -2398,12 +2749,6 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             };
 
             try_candidate(best_j.order);
-            if (!extra_xyz_for_joint.empty()) {
-                std::vector<SP> outs_x = outs_orig;
-                outs_x.insert(outs_x.end(), extra_xyz_for_joint.begin(), extra_xyz_for_joint.end());
-                const OrderEval best_x = find_best_order(outs_x);
-                try_candidate(best_x.order);
-            }
             std::vector<int> ls_ord_audit;
             std::vector<int> gord_audit;
             int ls_beam_width = 0;
@@ -3025,6 +3370,185 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     st.n_aux = n_aux;
     st.ran = 1;
     return st;
+}
+
+GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int mode,
+                               int complete_mode, bool no_t_merge) {
+    if (iter_free_merge_mode() == 0 || mode <= 0 ||
+        identity_event_test_keep() || rot_test_mutation() || two_sided_test_shift()) {
+        return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+    }
+
+    // Probe sweep 1 (aux-free single-axis merge + free deletion).
+    std::vector<std::string> cand = lines;
+    const GroupPassStats s1 = free_group_pass_once(cand, q_count, mode, complete_mode, no_t_merge, true);
+    if (!s1.ran || (s1.magic_out == s1.magic_in && s1.rot_out == s1.rot_in)) {
+        return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+    }
+
+    // Probe sweep 2: only enter iterated cascade if a second aux-free sweep unlocks further reduction.
+    std::vector<std::string> cand2 = cand;
+    const GroupPassStats s2 = free_group_pass_once(cand2, q_count, mode, complete_mode, no_t_merge, true);
+    if (!s2.ran || (s2.magic_out == s2.magic_in && s2.rot_out == s2.rot_in)) {
+        // Reuse sweep-1 deletions/merges instead of discarding them and re-running the same closure.
+        if (s1.magic_out == 0 && s1.rot_out == 0) {
+            if (g_active_audit != nullptr) {
+                g_active_audit->n_qubits = q_count;
+                g_active_audit->t_in = s1.magic_in;
+                g_active_audit->magic_out = 0;
+                g_active_audit->pass_cut_after = 0;
+                g_active_audit->k_events = 0;
+                g_active_audit->dp_solved = true;
+                g_active_audit->dp_prefixes = 1;
+                g_active_audit->beam_width = 0;
+                g_active_audit->input_peak = g_active_audit->dp_peak =
+                    g_active_audit->beam_only_peak = g_active_audit->greedy_only_peak =
+                    g_active_audit->qreuse_only_peak = g_active_audit->combined_peak = 0;
+            }
+            lines = std::move(cand);
+            GroupPassStats r = s1;
+            r.ran = 1;
+            r.cut_before = 0;
+            r.cut_after = 0;
+            return r;
+        }
+        auto r = free_group_pass_once(cand, q_count, mode, complete_mode, no_t_merge, false);
+        if (g_active_audit != nullptr) g_active_audit->t_in = s1.magic_in;
+        r.ran = 1;
+        r.magic_in = s1.magic_in;
+        r.rot_in = s1.rot_in;
+        r.merged += s1.merged;
+        r.deleted_t += s1.deleted_t;
+        r.identity_classes += s1.identity_classes;
+        r.blocks_deleted += s1.blocks_deleted;
+        r.rot_deleted += s1.rot_deleted;
+        r.sweeps += s1.sweeps;
+        r.max_group = std::max(r.max_group, s1.max_group);
+        r.max_rank = std::max(r.max_rank, s1.max_rank);
+        lines = std::move(cand);
+        return r;
+    }
+    cand = std::move(cand2);
+
+    int pre_merged = s1.merged + s2.merged;
+    int pre_deleted_t = s1.deleted_t + s2.deleted_t;
+    int pre_id_cls = s1.identity_classes + s2.identity_classes;
+    int pre_blocks_del = s1.blocks_deleted + s2.blocks_deleted;
+    int pre_rot_del = s1.rot_deleted + s2.rot_deleted;
+    int pre_sweeps = s1.sweeps + s2.sweeps;
+    int pre_max_group = std::max(s1.max_group, s2.max_group);
+    int pre_max_rank = std::max(s1.max_rank, s2.max_rank);
+    int last_magic = s2.magic_out;
+    int last_rot = s2.rot_out;
+
+    constexpr int max_iter = 64;
+    for (int it = 2; it < max_iter && (last_magic > 0 || last_rot > 0); ++it) {
+        std::vector<std::string> next = cand;
+        const GroupPassStats sk = free_group_pass_once(next, q_count, mode, complete_mode, no_t_merge, true);
+        if (!sk.ran || (sk.magic_out == sk.magic_in && sk.rot_out == sk.rot_in)) break;
+        cand = std::move(next);
+        pre_merged += sk.merged;
+        pre_deleted_t += sk.deleted_t;
+        pre_id_cls += sk.identity_classes;
+        pre_blocks_del += sk.blocks_deleted;
+        pre_rot_del += sk.rot_deleted;
+        pre_sweeps += sk.sweeps;
+        pre_max_group = std::max(pre_max_group, sk.max_group);
+        pre_max_rank = std::max(pre_max_rank, sk.max_rank);
+        last_magic = sk.magic_out;
+        last_rot = sk.rot_out;
+    }
+
+    ReorderAudit* saved_audit = g_active_audit;
+    const long saved_dp_limit = g_active_dp_limit;
+    g_active_audit = nullptr;
+
+    std::vector<std::string> cand_final = cand;
+    GroupPassStats st_casc;
+    if (last_magic == 0 && last_rot == 0) {
+        st_casc.ran = 1;
+        st_casc.mode = mode;
+        st_casc.magic_in = s1.magic_in;
+        st_casc.magic_out = 0;
+        st_casc.rot_in = s1.rot_in;
+        st_casc.rot_out = 0;
+        st_casc.groups = s1.groups;
+        st_casc.max_group = pre_max_group;
+        st_casc.max_rank = pre_max_rank;
+        st_casc.merged = pre_merged;
+        st_casc.deleted_t = pre_deleted_t;
+        st_casc.identity_classes = pre_id_cls;
+        st_casc.blocks_deleted = pre_blocks_del;
+        st_casc.rot_deleted = pre_rot_del;
+        st_casc.sweeps = pre_sweeps;
+        st_casc.cut_before = 0;
+        st_casc.cut_after = 0;
+    } else {
+        st_casc = free_group_pass_once(cand_final, q_count, mode, complete_mode, no_t_merge, false);
+        st_casc.magic_in = s1.magic_in;
+        st_casc.rot_in = s1.rot_in;
+        st_casc.merged += pre_merged;
+        st_casc.deleted_t += pre_deleted_t;
+        st_casc.identity_classes += pre_id_cls;
+        st_casc.blocks_deleted += pre_blocks_del;
+        st_casc.rot_deleted += pre_rot_del;
+        st_casc.sweeps += pre_sweeps;
+        st_casc.max_group = std::max(st_casc.max_group, pre_max_group);
+        st_casc.max_rank = std::max(st_casc.max_rank, pre_max_rank);
+    }
+
+    bool use_casc = true;
+    auto strictly_better_counts = [](const GroupPassStats& a, const GroupPassStats& b) {
+        return a.rot_out < b.rot_out || (a.rot_out == b.rot_out && a.magic_out < b.magic_out);
+    };
+    auto worse_cost = [](const GroupPassStats& a, const GroupPassStats& b, int m) {
+        return a.rot_out > b.rot_out ||
+               (a.rot_out == b.rot_out && a.magic_out > b.magic_out) ||
+               (a.rot_out == b.rot_out && a.magic_out == b.magic_out && m >= 3 && a.cut_after > b.cut_after);
+    };
+    if (iter_free_merge_mode() == 1 && !(st_casc.magic_out == 0 && st_casc.rot_out == 0)) {
+        std::vector<std::string> ref2_lines = lines;
+        const GroupPassStats st_ref2 = free_group_pass_once(ref2_lines, q_count, std::min(mode, 2), complete_mode, no_t_merge, false);
+        const bool need_full = !(st_ref2.ran && strictly_better_counts(st_casc, st_ref2));
+        if (need_full) {
+            std::vector<std::string> ref_lines = lines;
+            const GroupPassStats st_ref = free_group_pass_once(ref_lines, q_count, mode, complete_mode, no_t_merge, false);
+            if (st_ref.ran && worse_cost(st_casc, st_ref, mode)) {
+                use_casc = false;
+                g_active_audit = saved_audit;
+                g_active_dp_limit = saved_dp_limit;
+                return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+            }
+        }
+    }
+
+    if (use_casc && saved_audit != nullptr) {
+        g_active_audit = saved_audit;
+        g_active_dp_limit = saved_dp_limit;
+        if (last_magic == 0 && last_rot == 0) {
+            saved_audit->n_qubits = q_count;
+            saved_audit->t_in = s1.magic_in;
+            saved_audit->magic_out = 0;
+            saved_audit->pass_cut_after = 0;
+            saved_audit->k_events = 0;
+            saved_audit->dp_solved = true;
+            saved_audit->dp_prefixes = 1;
+            saved_audit->beam_width = 0;
+            saved_audit->input_peak = saved_audit->dp_peak =
+                saved_audit->beam_only_peak = saved_audit->greedy_only_peak =
+                saved_audit->qreuse_only_peak = saved_audit->combined_peak = 0;
+        } else {
+            std::vector<std::string> cand_audit = cand;
+            (void)free_group_pass_once(cand_audit, q_count, mode, complete_mode, no_t_merge, false);
+            saved_audit->t_in = s1.magic_in;
+        }
+    } else {
+        g_active_audit = saved_audit;
+        g_active_dp_limit = saved_dp_limit;
+    }
+
+    lines = std::move(cand_final);
+    return st_casc;
 }
 
 ReorderAudit audit_reorder_post_reduction(const std::vector<std::string>& lines_in,

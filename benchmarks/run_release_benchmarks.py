@@ -13,10 +13,11 @@ Sections:
      qubit-reuse-only, and combined --reorder (incl. five_t, mixed CS/CCZ,
      and the 200-graph gen_rankwidth_graph stress suite).
   3. hero      -> bench_hardware_inspired.json
-     5-rotation separation, Task 1 xyz vs. joint widths, Regime-B wide_profiler
-     rows (Eagle Z62 d=20, Heron d=8, QuEra hIQP d_h=2), Task 2 live-cap rows
-     (incl. symmetric CS/CCZ mixed), and exact laptop simulations (incl. 8-angle
-     IBM Eagle curves vs. exact 19-qubit statevector).
+     5-rotation separation, Task 1 xyz vs. joint widths, Regime-B wide profiles
+     (native --null-backend for W<=63; wide_profiler.py only for Eagle Z62 d=20
+     local xyz at W=66>63), Task 2 live-cap rows (incl. symmetric CS/CCZ mixed),
+     and exact laptop simulations (incl. 8-angle IBM Eagle curves vs. exact 19q
+     statevector). Use `--section wide` to refresh only `wide_regime_b`.
   4. sycamore  -> bench_sycamore_transition.json
      10-seed Sycamore-inspired 53q OTOC transition (N_D = 20..40) with per-shot
      all-to-all and routed 2Q counts and single-clock hardware timing metrics.
@@ -25,7 +26,11 @@ Sections:
      tables with SEs, 4-architecture routing, demo_adapter 5-platform scorecards,
      15-term TFIM-6 QWC batch estimation, --hw-virt, and 50k-shot noisy Helios
      trajectories / blast-radius / REM normalized to exact 19q <Z_62>.
-  6. external  -> bench_external_audit.json
+  6. boundaries -> bench_continuous_boundaries.json
+     Continuous-angle RUS structural boundaries: Willow-inspired 64q (8x8) OTOC
+     lightcone sweep (c=6,8; phi=0.35,0.0) and Quantinuum-inspired 98q Haar-1Q
+     RCS sweep (l=1,2,3,4,6; Clifford+T vs. native RUS).
+  7. external  -> bench_external_audit.json
      Live external-tool comparisons against Qiskit Aer and Clifft (when
      installed) alongside PBC-MinMem v1.0.0 runs on the identical circuits.
 
@@ -64,8 +69,12 @@ sys.path.insert(0, str(HERO_DIR / "tools"))
 from gen_ibm_ising import generate_ibm_ising_qasm  # noqa: E402
 from gen_harvard_hiqp import generate_hiqp_qasm  # noqa: E402
 from gen_google_otoc import generate_sycamore_otoc_qasm  # noqa: E402
-from gen_synthesis_bench import generate_ibm_continuous_qasm  # noqa: E402
-from fixed_circuit_metrics import parse_qasm  # noqa: E402
+from gen_synthesis_bench import (  # noqa: E402
+    generate_helios_rcs_qasm,
+    generate_ibm_continuous_qasm,
+    generate_willow_otoc_qasm,
+)
+from fixed_circuit_metrics import parse_qasm, prune_backward_lightcone  # noqa: E402
 from wide_profiler import profile_wide_circuit  # noqa: E402
 
 
@@ -670,39 +679,9 @@ def run_section_hero(out_dir: Path, quick: bool = False) -> None:
             )
         t1_rows.append(entry)
 
-    # 3B-wide: Regime-B arbitrary-width profiles via wide_profiler.py
-    wide_rows = []
-    if not quick:
-        wide_specs = [
-            ("IBM Eagle Z62 d=20 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=20, observable_name="Z62", theta="pi4", lightcone_prune=True), 1, ["xyz", "joint"]),
-            ("IBM Heron full d=8 (156q)", *generate_ibm_ising_qasm(chip="heron156", steps=8, observable_name="full", theta="pi4", lightcone_prune=False), 1, ["joint"]),
-            ("QuEra hIQP 48q d_h=2 (Hangleiter2025)", *generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=2, ccz_mode="native", seed=2024), 3, ["joint"]),
-        ]
-        for label, qasm, meta, bsize, modes in wide_specs:
-            with tempfile.TemporaryDirectory(prefix="pbc-wide-") as td:
-                qp = Path(td) / "circ.qasm"
-                qp.write_text(qasm)
-                entry_w: Dict[str, Any] = {
-                    "circuit": label,
-                    "input_sha256": sha16(qasm),
-                    "n_qubits_original": count_qasm_original_qubits(qasm),
-                    "magic_in_qasm": count_qasm_magic_in(qasm),
-                    "generator_meta": meta,
-                    "block_size": bsize,
-                }
-                for cm in modes:
-                    print(f"  [3B-wide] {label} [{cm}]...", flush=True)
-                    wp = profile_wide_circuit(
-                        qp, extra_flags=["--reorder", "--complete-readouts", cm],
-                        block_size=bsize, shots=10, seed=7, timeout_s=600,
-                    )
-                    entry_w[cm] = wp
-                    print(
-                        f"    -> w_peak={wp['w_peak_pbc']} t_out={wp['t_count']} "
-                        f"newest_cx={wp['newest']['parity_cx_mean']} oldest_cx={wp['oldest']['parity_cx_mean']}",
-                        flush=True,
-                    )
-                wide_rows.append(entry_w)
+    # 3B-wide: Regime-B wide profiles (native --null-backend for W<=63;
+    # wide_profiler.py strictly for W>63 such as Eagle Z62 d=20 local xyz at W=66)
+    wide_rows = collect_wide_regime_b(quick=quick)
 
     # 3C: Task 2 live-cap hybrid estimation (hero circuits + symmetric CS/CCZ mixed)
     t2_specs = [
@@ -1532,7 +1511,7 @@ def run_section_external(
             ("Toy2 (2q, 2T)", q_toy2, "off"),
             ("Chain4 (4q, 7T)", q_chain4, "off"),
             ("Toffoli0 (3q, 7T)", q_toff0, "off"),
-            ("Grover (3q, 7T)", q_grover, "off"),
+            ("Grover (3q, 28T)", q_grover, "off"),
             ("RQC 5x5 (25q, 10T)", q_rqc10, "off"),
             ("RQC 5x5 (25q, 16T)", q_rqc16, "off"),
             ("Heis-1D (12q, 33T)", q_heis12, "off"),
@@ -1617,11 +1596,193 @@ def run_section_external(
     })
 
 
+def collect_wide_regime_b(quick: bool = False) -> List[Dict[str, Any]]:
+    if quick:
+        return []
+    wide_rows: List[Dict[str, Any]] = []
+    wide_specs = [
+        ("IBM Eagle Z62 d=20 LC", *generate_ibm_ising_qasm(chip="eagle127", steps=20, observable_name="Z62", theta="pi4", lightcone_prune=True), 1, ["xyz", "joint"]),
+        ("IBM Heron full d=8 (156q)", *generate_ibm_ising_qasm(chip="heron156", steps=8, observable_name="full", theta="pi4", lightcone_prune=False), 1, ["joint"]),
+        ("QuEra hIQP 48q d_h=2 (Hangleiter2025)", *generate_hiqp_qasm(variant="hangleiter2025", h_dim=4, hyperdepth=2, ccz_mode="native", seed=2024), 3, ["joint"]),
+    ]
+    for label, qasm, meta, bsize, modes in wide_specs:
+        entry_w: Dict[str, Any] = {
+            "circuit": label,
+            "input_sha256": sha16(qasm),
+            "n_qubits_original": count_qasm_original_qubits(qasm),
+            "magic_in_qasm": count_qasm_magic_in(qasm),
+            "generator_meta": meta,
+            "block_size": bsize,
+        }
+        for cm in modes:
+            print(f"  [3B-wide] {label} [{cm}]...", flush=True)
+            if cm == "joint":
+                flags = [
+                    "--mbqc", "--reorder", "--complete-readouts", cm,
+                    "--null-backend", "--profile-latency", "--pivot-policy", "oldest",
+                    "--shots", "10", "--threads", "1", "--seed", "7",
+                ]
+                d = run_pbc_json(qasm, "--task1", flags, timeout_s=600)
+                if d.get("status") != "ok":
+                    raise RuntimeError(f"Native --null-backend failed on {label} [{cm}]: {d}")
+                lp = d["latency_profile"]
+                ns = max(1, int(lp["sessions"]))
+                entry_w[cm] = {
+                    "backend": "null-controller",
+                    "w_peak_pbc": lp["peak_live"],
+                    "t_count": d.get("magic_out", lp.get("prepared_qubits", 0) // ns),
+                    "shots_replayed": ns,
+                    "compile_ms": lp.get("offline_compile_ms", d.get("compile_ms")),
+                    "shots_wall_s": d.get("shots_wall_s"),
+                    "total_wall_s": d.get("total_wall_s"),
+                    "parity_cx_mean": round(lp["parity_cx"] / ns, 2),
+                    "age_mean": round(lp["qubit_lifetime_steps"]["mean"], 2),
+                    "age_max": lp["qubit_lifetime_steps"]["max"],
+                    "inter_step_p50_us": round(lp["inter_step_ctrl_us"]["p50"], 3),
+                    "flags": flags,
+                    "synthetic": True,
+                }
+                w = entry_w[cm]
+                print(
+                    f"    -> [native null] w_peak={w['w_peak_pbc']} m_out={w['t_count']} "
+                    f"cx={w['parity_cx_mean']} max_age={w['age_max']} compile_ms={w['compile_ms']}",
+                    flush=True,
+                )
+            else:
+                with tempfile.TemporaryDirectory(prefix="pbc-wide-") as td:
+                    qp = Path(td) / "circ.qasm"
+                    qp.write_text(qasm)
+                    wp = profile_wide_circuit(
+                        qp, extra_flags=["--reorder", "--complete-readouts", cm],
+                        block_size=bsize, shots=10, seed=7, timeout_s=600,
+                    )
+                    wp["backend"] = "wide_profiler"
+                    entry_w[cm] = wp
+                    print(
+                        f"    -> [wide_profiler] w_peak={wp['w_peak_pbc']} t_out={wp['t_count']} "
+                        f"oldest_cx={wp['oldest']['parity_cx_mean']} max_age={wp['oldest']['age_max']}",
+                        flush=True,
+                    )
+        wide_rows.append(entry_w)
+    return wide_rows
+
+
+def run_section_wide(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 3B-wide: Native --null-backend Wide Regime-B Profiles ===", flush=True)
+    wide_rows = collect_wide_regime_b(quick=quick)
+    target = out_dir / "bench_hardware_inspired.json"
+    if target.exists():
+        data = json.loads(target.read_text())
+        data["meta"] = host_meta()
+        data["wide_regime_b"] = wide_rows
+        save_json(target, data)
+    else:
+        save_json(target, {
+            "meta": host_meta(),
+            "description": "Wide Regime-B profiles (native --null-backend for W<=63; wide_profiler.py for W>63)",
+            "wide_regime_b": wide_rows,
+        })
+
+
+def run_section_boundaries(out_dir: Path, quick: bool = False) -> None:
+    print("\n=== Section 6: Continuous-Angle RUS Structural Boundaries ===", flush=True)
+    willow_rows: List[Dict[str, Any]] = []
+    willow_specs = [(6, (2, 2)), (8, (3, 3))]
+    for cycles, qb_coord in willow_specs:
+        for phi in (0.35, 0.0):
+            qasm, meta = generate_willow_otoc_qasm(
+                grid_shape=(8, 8), cycles=cycles, order_k=1, phi=phi,
+                synth_k=None, seed=2025, q_b_coord=qb_coord,
+            )
+            lc_qasm, lc_circ = prune_backward_lightcone(parse_qasm(qasm))
+            flags = [
+                "--mbqc", "--reorder", "--complete-readouts", "z", "--rus-cap", "20",
+                "--null-backend", "--profile-latency", "--pivot-policy", "oldest",
+                "--shots", "10", "--threads", "1", "--seed", "7",
+            ]
+            d = run_pbc_json(lc_qasm, "--task1", flags, timeout_s=120)
+            if d.get("status") != "ok":
+                raise RuntimeError(f"Willow c={cycles} phi={phi} failed: {d}")
+            lp = d["latency_profile"]
+            ns = max(1, int(lp["sessions"]))
+            row = {
+                "name": f"willow_8x8_c{cycles}_o1_phi{int(round(phi * 100)):03d}_rus",
+                "cycles_u": cycles,
+                "phi": phi,
+                "q_b_coord": list(qb_coord),
+                "orig_n": meta["n_qubits"],
+                "lc_n": lc_circ.n_qubits,
+                "input_sha256": d["input_sha256"],
+                "peak_live": lp["peak_live"],
+                "prepared_per_shot": round(lp["prepared_qubits"] / ns, 2),
+                "parity_cx_per_shot": round(lp["parity_cx"] / ns, 2),
+                "rus_failures": d.get("rus_failures", 0),
+                "compile_ms": lp.get("offline_compile_ms", d.get("compile_ms")),
+                "total_wall_s": d.get("total_wall_s"),
+                "flags": flags,
+                "synthetic": True,
+            }
+            willow_rows.append(row)
+            print(
+                f"  [Willow] c={cycles} phi={phi:.2f} lc_n={row['lc_n']} "
+                f"W={row['peak_live']} rus_fail={row['rus_failures']} compile={row['compile_ms']}ms",
+                flush=True,
+            )
+
+    helios_rows: List[Dict[str, Any]] = []
+    layers_list = (1, 2) if quick else (1, 2, 3, 4, 6)
+    for layers in layers_list:
+        for mode_label, synth_k in (("clifford_t_k1", 1), ("native_rus", None)):
+            qasm, meta = generate_helios_rcs_qasm(
+                n_qubits=98, layers=layers, synth_k=synth_k, seed=2025,
+            )
+            modes_to_run = [("reorder", "--reorder")]
+            if layers == 6:
+                modes_to_run.append(("two_sided_no_reorder", "--two-sided"))
+            for sched_label, sched_flag in modes_to_run:
+                flags = [
+                    "--mbqc", sched_flag, "--complete-readouts", "off", "--rus-cap", "20",
+                    "--dummy", "--shots", "5", "--threads", "1", "--seed", "7",
+                ]
+                d = run_pbc_json(qasm, "--task1", flags, timeout_s=120)
+                if d.get("status") != "ok":
+                    raise RuntimeError(f"Helios l={layers} {mode_label} {sched_label} failed: {d}")
+                row = {
+                    "name": f"helios98_l{layers}_{mode_label}_{sched_label}",
+                    "n_qubits": 98,
+                    "layers": layers,
+                    "gate_mode": mode_label,
+                    "synth_k": synth_k,
+                    "schedule": sched_label,
+                    "input_sha256": d["input_sha256"],
+                    "peak_live": d.get("live_probe"),
+                    "magic_in": d.get("magic_in"),
+                    "magic_out": d.get("magic_out"),
+                    "compile_ms": d.get("compile_ms"),
+                    "total_wall_s": d.get("total_wall_s"),
+                    "flags": flags,
+                    "synthetic": True,
+                }
+                helios_rows.append(row)
+                print(
+                    f"  [Helios] l={layers} {mode_label:12s} {sched_label:20s} "
+                    f"W={row['peak_live']} compile={row['compile_ms']}ms",
+                    flush=True,
+                )
+
+    save_json(out_dir / "bench_continuous_boundaries.json", {
+        "meta": host_meta(),
+        "description": "Continuous-angle RUS structural boundary checks: Willow-inspired 64q (8x8) OTOC and Quantinuum-inspired 98q Haar-1Q RCS",
+        "willow_64q_otoc": willow_rows,
+        "quantinuum_98q_rcs": helios_rows,
+    })
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--section",
-        choices=["latency", "dp", "hero", "sycamore", "suite", "external", "all"],
+        choices=["latency", "dp", "hero", "wide", "sycamore", "suite", "boundaries", "external", "all"],
         default="all",
     )
     ap.add_argument(
@@ -1651,10 +1812,14 @@ def main() -> None:
         run_section_dp_fair(out_dir, quick=args.quick)
     if sec in ("hero", "all"):
         run_section_hero(out_dir, quick=args.quick)
+    if sec == "wide":
+        run_section_wide(out_dir, quick=args.quick)
     if sec in ("sycamore", "all"):
         run_section_sycamore(out_dir, quick=args.quick)
     if sec in ("suite", "all"):
         run_section_release_suite(out_dir, quick=args.quick)
+    if sec in ("boundaries", "all"):
+        run_section_boundaries(out_dir, quick=args.quick)
     if sec in ("external", "all"):
         run_section_external(out_dir, aer_python=args.aer_python, ext_python=args.ext_python, quick=args.quick)
     print("\nALL REQUESTED BENCHMARK SECTIONS COMPLETE.", flush=True)

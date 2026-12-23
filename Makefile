@@ -5,8 +5,8 @@ SRCDIR   := src
 TESTDIR  := tests
 BUILDDIR := build
 
-SRCS     := $(SRCDIR)/pauli_operator.cpp $(SRCDIR)/qasm_parser.cpp $(SRCDIR)/pbc_compiler.cpp $(SRCDIR)/statevector.cpp $(SRCDIR)/t_opt.cpp $(SRCDIR)/onewqc.cpp $(SRCDIR)/phase_poly.cpp $(SRCDIR)/h_gadget.cpp $(SRCDIR)/clifford_tableau.cpp $(SRCDIR)/mbqc_pattern.cpp $(SRCDIR)/graph_state.cpp $(SRCDIR)/gadgets.cpp $(SRCDIR)/hybrid_decomp.cpp $(SRCDIR)/hybrid_decomp_table.cpp $(SRCDIR)/nf_tree.cpp $(SRCDIR)/rot_reduce.cpp $(SRCDIR)/hybrid_cap.cpp
-OBJS     := $(BUILDDIR)/pauli_operator.o $(BUILDDIR)/qasm_parser.o $(BUILDDIR)/pbc_compiler.o $(BUILDDIR)/statevector.o $(BUILDDIR)/t_opt.o $(BUILDDIR)/onewqc.o $(BUILDDIR)/phase_poly.o $(BUILDDIR)/h_gadget.o $(BUILDDIR)/clifford_tableau.o $(BUILDDIR)/mbqc_pattern.o $(BUILDDIR)/graph_state.o $(BUILDDIR)/gadgets.o $(BUILDDIR)/hybrid_decomp.o $(BUILDDIR)/hybrid_decomp_table.o $(BUILDDIR)/nf_tree.o $(BUILDDIR)/rot_reduce.o $(BUILDDIR)/hybrid_cap.o
+SRCS     := $(SRCDIR)/pauli_operator.cpp $(SRCDIR)/qasm_parser.cpp $(SRCDIR)/pbc_compiler.cpp $(SRCDIR)/statevector.cpp $(SRCDIR)/t_opt.cpp $(SRCDIR)/onewqc.cpp $(SRCDIR)/phase_poly.cpp $(SRCDIR)/h_gadget.cpp $(SRCDIR)/clifford_tableau.cpp $(SRCDIR)/compact_tableau.cpp $(SRCDIR)/mbqc_pattern.cpp $(SRCDIR)/graph_state.cpp $(SRCDIR)/gadgets.cpp $(SRCDIR)/hybrid_decomp.cpp $(SRCDIR)/hybrid_decomp_table.cpp $(SRCDIR)/nf_tree.cpp $(SRCDIR)/rot_reduce.cpp $(SRCDIR)/readout_only_m1.cpp $(SRCDIR)/hybrid_cap.cpp
+OBJS     := $(BUILDDIR)/pauli_operator.o $(BUILDDIR)/qasm_parser.o $(BUILDDIR)/pbc_compiler.o $(BUILDDIR)/statevector.o $(BUILDDIR)/t_opt.o $(BUILDDIR)/onewqc.o $(BUILDDIR)/phase_poly.o $(BUILDDIR)/h_gadget.o $(BUILDDIR)/clifford_tableau.o $(BUILDDIR)/compact_tableau.o $(BUILDDIR)/mbqc_pattern.o $(BUILDDIR)/graph_state.o $(BUILDDIR)/gadgets.o $(BUILDDIR)/hybrid_decomp.o $(BUILDDIR)/hybrid_decomp_table.o $(BUILDDIR)/nf_tree.o $(BUILDDIR)/rot_reduce.o $(BUILDDIR)/readout_only_m1.o $(BUILDDIR)/hybrid_cap.o
 GRAPH_PBC_OBJ  := $(BUILDDIR)/graph_pbc.o
 LC_OPT_OBJ     := $(BUILDDIR)/lc_optimizer.o
 # Any header change rebuilds all objects (headers include each other).
@@ -84,11 +84,17 @@ TEST_CAP_BIN   := $(BUILDDIR)/test_hybrid_cap
 # Regression tests and command-line tests
 TEST_REV_SRC   := $(TESTDIR)/test_review_fixes.cpp
 TEST_REV_BIN   := $(BUILDDIR)/test_review_fixes
+TEST_ITER_SRC  := $(TESTDIR)/test_iter_free_merge.cpp
+TEST_ITER_BIN  := $(BUILDDIR)/test_iter_free_merge
+TEST_RO_SRC    := $(TESTDIR)/test_readout_only_m1.cpp
+TEST_RO_BIN    := $(BUILDDIR)/test_readout_only_m1
+TEST_T2RO_SRC  := $(TESTDIR)/test_task2_ro_m1.cpp
+TEST_T2RO_BIN  := $(BUILDDIR)/test_task2_ro_m1
 
 MAIN_SRC       := $(SRCDIR)/main.cpp
 MAIN_BIN       := $(BUILDDIR)/pbc
 
-.PHONY: all pbc test test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
+.PHONY: all pbc test test_compact_tableau test_review_fixes test_iter_free_merge test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
 
 all: pbc test
 
@@ -113,6 +119,21 @@ $(BUILDDIR)/nf_tree.o: $(SRCDIR)/nf_tree.cpp $(SRCDIR)/nf_tree.h $(SRCDIR)/qasm_
 $(BUILDDIR)/rot_reduce.o: $(SRCDIR)/rot_reduce.cpp $(SRCDIR)/rot_reduce.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+$(BUILDDIR)/readout_only_m1.o: $(SRCDIR)/readout_only_m1.cpp $(SRCDIR)/readout_only_m1.h $(SRCDIR)/qasm_parser.h $(SRCDIR)/rot_reduce.h $(SRCDIR)/t_opt.h | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(TEST_RO_BIN): $(TEST_RO_SRC) $(HEADERS) $(OBJS) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@
+
+test_readout_only_m1: $(TEST_RO_BIN)
+	./$(TEST_RO_BIN)
+
+$(TEST_T2RO_BIN): $(TEST_T2RO_SRC) $(HEADERS) $(OBJS) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@
+
+test_task2_ro_m1: $(TEST_T2RO_BIN)
+	./$(TEST_T2RO_BIN)
+
 # Task 2 with live-register cap (--cap)
 $(BUILDDIR)/hybrid_cap.o: $(SRCDIR)/hybrid_cap.cpp $(HEADERS) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -136,6 +157,9 @@ $(BUILDDIR)/onewqc.o: $(SRCDIR)/onewqc.cpp $(SRCDIR)/onewqc.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILDDIR)/clifford_tableau.o: $(SRCDIR)/clifford_tableau.cpp $(SRCDIR)/clifford_tableau.h $(SRCDIR)/pauli_operator.h | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILDDIR)/compact_tableau.o: $(SRCDIR)/compact_tableau.cpp $(SRCDIR)/compact_tableau.h $(HEADERS) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILDDIR)/mbqc_pattern.o: $(SRCDIR)/mbqc_pattern.cpp $(SRCDIR)/mbqc_pattern.h $(SRCDIR)/qasm_parser.h | $(BUILDDIR)
@@ -182,7 +206,13 @@ test_statevector: $(TEST_SV_BIN)
 test_hybrid: $(TEST_HYB_BIN)
 	./$(TEST_HYB_BIN)
 
-test: test_review_fixes test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression test_mps_backend
+test: test_compact_tableau test_review_fixes test_iter_free_merge test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression test_mps_backend
+
+test_compact_tableau: $(BUILDDIR)/test_compact_tableau
+	./$(BUILDDIR)/test_compact_tableau
+
+$(BUILDDIR)/test_compact_tableau: $(TESTDIR)/test_compact_tableau.cpp $(HEADERS) $(OBJS) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@
 
 $(TEST_TOPT_BIN): $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o -o $@
@@ -256,6 +286,12 @@ $(TEST_NF_BIN): $(TEST_NF_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDD
 
 test_nf_tree: $(TEST_NF_BIN)
 	./$(TEST_NF_BIN)
+
+$(TEST_ITER_BIN): $(TEST_ITER_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(TEST_ITER_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+
+test_iter_free_merge: $(TEST_ITER_BIN)
+	./$(TEST_ITER_BIN)
 
 $(TEST_RUS_BIN): $(TEST_RUS_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $(TEST_RUS_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@

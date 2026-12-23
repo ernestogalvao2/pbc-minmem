@@ -8,7 +8,7 @@
 // its wires, and a readout of qubit q measures O_q = C^dag Z_q C.
 //
 //   1. T/T† gates are grouped: each moves back past every group it commutes with and joins
-//      the earliest T-group it reaches (span of the axes <= group_rank_cap(), default 12).  A
+//      the earliest T-group it reaches (span of the axes <= group_rank_cap(), default 63).  A
 //      group is one diagonal gate.
 //      CS/CS†/CCZ blocks stay as their own gates.
 //   2. --free-groups only: closure.  An element R of a gate's axis group is free iff
@@ -97,11 +97,9 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                                int complete_mode = -1, bool no_t_merge = false);
 
 // [review 2026-12-05, P1.1] Largest rank of a group of commuting T gates (step 1 above), 1..63.
-// Default 12: the value that used to be hard-wired, because the free subgroup of a group was
-// found by going through all 2^rank subsets of its generators; it is now a nullspace
-// (kernel_masks) and the classes are found by coset reduction (coset_min), both polynomial.
-// With the default every output is what it was.  A larger cap lets a whole layer of commuting
-// rotations on more than 12 qubits form one group (more merges and deletions; --group-rank-cap).
+// Default 63 (the full 64-bit mask width): free subgroup and classes are computed polynomially
+// (kernel_masks and coset_min), eliminating the legacy hard-wired 2^12 cap.  Override with
+// --group-rank-cap K (1..63).
 int& group_rank_cap();
 
 // The two GF(2) routines of that change, exported for the tests (subsets of at most 64
@@ -154,6 +152,10 @@ ReorderOpt& reorder_opt_mode();  // default Width
 // Test hook (control of test_review_fixes Group 17): when nonzero, adds a non-commuting X on
 // measured[0] during stabilizer completion (destroys the output law).  0 everywhere else.
 int& complete_readouts_test_bad();
+
+// Iterated aux-free pre-closure mode in free_group_pass:
+//   0 = legacy single pass, 1 = guarded iterated cascade (default), 2 = raw iterated cascade.
+int& iter_free_merge_mode();
 
 // Fair post-reduction audit comparing exact DP, beam-only (B=30), greedy-only,
 // qubit-reuse-only, and combined --reorder on the identical post-reduction event DAG.

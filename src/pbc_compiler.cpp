@@ -4,6 +4,7 @@
 // [OPT FORK] Forked from ../PBC_cpp/ for algorithmic experimentation.
 
 #include "pbc_compiler.h"
+#include "compact_tableau.h"
 #include "hybrid_decomp.h"
 #include "onewqc.h"
 
@@ -3791,17 +3792,45 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const SkeletonCounts skel =
         use_h_gadget ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
 
-    // Pre-apply the static Clifford prefix before measurement 0 once for all shots.
-    const bool use_prefix_cache = !(pattern.rus_mode && pattern.t_count > 64 &&
-                                    sv_eff != SvMode::Eager);
-    const MbqcPrefix prefix_cache = use_prefix_cache ? build_mbqc_prefix(pattern) : MbqcPrefix{};
-    const MbqcPrefix* prefix_ptr = prefix_cache.valid ? &prefix_cache : nullptr;
-
-    // Probe shot: dummy outcomes, own seed, before anything is allocated.
-    const int live_probe = run_one_shot_mbqc(pattern, true, greedy_order,
-                                             shot_seeds.empty() ? 1u : shot_seeds[0],
-                                             shots, 0, sv_mode, nullptr, prefix_ptr, false).live_peak;
+    // [compact tableau] Default Task-1 --mbqc engine: O((q_count + b_max)^2) rolling
+    // inverse Clifford tableau with zero BitMatrix/nullspace/rem_x growth in t.
+    // Legacy PbcStateMbqc path is kept for greedy_order >= 0, paths_to_file > 0, and
+    // SvMode::Eager / Lazy.
+    const bool use_compact = (greedy_order < 0) &&
+                             (paths_to_file <= 0) &&
+                             (dummy || sv_eff == SvMode::Compressed);
     const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits()) : COMPRESSED_MAX_LIVE;
+
+    int live_probe = 0;
+    pbc_compact::CompactPatternMeta compact_meta;
+    MbqcPrefix prefix_cache;
+    const MbqcPrefix* prefix_ptr = nullptr;
+    if (use_compact) {
+        compact_meta = pbc_compact::CompactPatternMeta::build(pattern, true);
+        pbc_compact::CompactShotConfig probe_cfg;
+        probe_cfg.dummy = true;
+        probe_cfg.backend = nullptr;
+        probe_cfg.backend_limit = live_cap;
+        probe_cfg.pivot_policy = pivot_policy_default();
+        probe_cfg.pivot_max_age = pivot_max_age_default();
+        probe_cfg.pivot_age_weight = pivot_age_weight_default();
+        probe_cfg.pivot_horizon = pivot_horizon_default();
+        probe_cfg.compute_stats = false;
+        pbc_compact::CompactTableau probe_ws;
+        live_probe = probe_ws.run_shot(compact_meta, probe_cfg,
+                                       shot_seeds.empty() ? 1u : shot_seeds[0]).peak_live;
+    } else {
+        const bool use_prefix_cache = !(pattern.rus_mode && pattern.t_count > 64 &&
+                                        sv_eff != SvMode::Eager);
+        prefix_cache = use_prefix_cache ? build_mbqc_prefix(pattern) : MbqcPrefix{};
+        prefix_ptr = prefix_cache.valid ? &prefix_cache : nullptr;
+
+        // Probe shot: dummy outcomes, own seed, before anything is allocated.
+        live_probe = run_one_shot_mbqc(pattern, true, greedy_order,
+                                       shot_seeds.empty() ? 1u : shot_seeds[0],
+                                       shots, 0, sv_mode, nullptr, prefix_ptr, false).live_peak;
+    }
+
     if (!dummy && sv_eff == SvMode::Compressed && live_probe > live_cap)
         throw std::runtime_error(
             std::string(backend ? "live backend: " : "statevector mode (compressed): ") +
@@ -3819,28 +3848,65 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int nthreads = std::max(1, std::min(num_threads, shots));
     const int sv_threads = (!backend && !dummy && num_threads > nthreads)
         ? std::max(1, num_threads / nthreads) : 1;
-    std::vector<PbcStateMbqc> workspaces;
-    workspaces.reserve(nthreads);
-    for (int t = 0; t < nthreads; ++t) {
-        workspaces.emplace_back(0);
-        workspaces.back().comp.pivot_policy = pivot_policy_default();
-        workspaces.back().comp.pivot_max_age = pivot_max_age_default();
-        workspaces.back().comp.pivot_age_weight = pivot_age_weight_default();
-        workspaces.back().comp.pivot_horizon = pivot_horizon_default();
-        workspaces.back().comp.sv_threads = sv_threads;
-    }
-    if (backend) {
-        workspaces.front().comp.backend = backend;
-        workspaces.front().comp.backend_limit = live_cap;
-    }
 
-    // [review 2026-12-05, bug 7] One loop for both cases: run_in_blocks_indexed runs it inline for
-    // one thread, else on the same static block partition as before; each worker reuses its workspace.
-    run_in_blocks_indexed(shots, nthreads, [&](int tid, int shot) {
-        shot_results[shot] = run_one_shot_mbqc(
-            pattern, dummy, greedy_order, shot_seeds[shot],
-            shot, paths_to_file, sv_mode, &workspaces[tid], prefix_ptr, true);
-    });
+    if (use_compact) {
+        pbc_compact::CompactShotConfig cfg;
+        cfg.dummy = dummy;
+        cfg.backend = backend;
+        cfg.backend_limit = live_cap;
+        cfg.sv_threads = sv_threads;
+        cfg.pivot_policy = pivot_policy_default();
+        cfg.pivot_max_age = pivot_max_age_default();
+        cfg.pivot_age_weight = pivot_age_weight_default();
+        cfg.pivot_horizon = pivot_horizon_default();
+        cfg.compute_stats = true;
+
+        std::vector<pbc_compact::CompactTableau> c_workspaces(nthreads);
+        run_in_blocks_indexed(shots, nthreads, [&](int tid, int shot) {
+            auto r = c_workspaces[tid].run_shot(compact_meta, cfg, shot_seeds[shot]);
+            shot_results[shot] = {
+                std::move(r.outcome_str),
+                r.compiled_depth,
+                r.compiled_hs,
+                r.compiled_cx,
+                static_cast<double>(r.n_qm),
+                r.sum_magic_weight,
+                {},
+                r.max_magic_weight,
+                r.n_gadget_meas,
+                r.rus_failures,
+                r.sv_max_live,
+                r.peak_live,
+                r.n_ac_steps,
+                r.n_dd_steps,
+                r.n_qm,
+                r.n_proc
+            };
+        });
+    } else {
+        std::vector<PbcStateMbqc> workspaces;
+        workspaces.reserve(nthreads);
+        for (int t = 0; t < nthreads; ++t) {
+            workspaces.emplace_back(0);
+            workspaces.back().comp.pivot_policy = pivot_policy_default();
+            workspaces.back().comp.pivot_max_age = pivot_max_age_default();
+            workspaces.back().comp.pivot_age_weight = pivot_age_weight_default();
+            workspaces.back().comp.pivot_horizon = pivot_horizon_default();
+            workspaces.back().comp.sv_threads = sv_threads;
+        }
+        if (backend) {
+            workspaces.front().comp.backend = backend;
+            workspaces.front().comp.backend_limit = live_cap;
+        }
+
+        // [review 2026-12-05, bug 7] One loop for both cases: run_in_blocks_indexed runs it inline for
+        // one thread, else on the same static block partition as before; each worker reuses its workspace.
+        run_in_blocks_indexed(shots, nthreads, [&](int tid, int shot) {
+            shot_results[shot] = run_one_shot_mbqc(
+                pattern, dummy, greedy_order, shot_seeds[shot],
+                shot, paths_to_file, sv_mode, &workspaces[tid], prefix_ptr, true);
+        });
+    }
 
     auto wall_end = std::chrono::steady_clock::now();
     double total_time =

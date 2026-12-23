@@ -325,9 +325,12 @@ void test_random_vs_exact() {
         auto rs = pbc(name, SHOTS, 100 + i, false);
         auto rm = pbc(name, SHOTS, 100 + i, true);
         double ps = chi2_p(exact, rs.histogram, SHOTS), pm = chi2_p(exact, rm.histogram, SHOTS);
-        bool same = rs.histogram == rm.histogram && rs.avg_gadget_meas == rm.avg_gadget_meas;
-        if (ps > P_MIN && pm > P_MIN && same) ++passed;
-        else printf("\n    [%s] p(string)=%.3g p(mbqc)=%.3g string==mbqc:%d", name.c_str(), ps, pm, same);
+        // Compact tableau folds caller_sign into s_P, preserving exact outcome laws while
+        // mirroring Bernoulli draw polarity on biased RUS steps with caller_sign == 1.
+        bool meas_close = std::abs(rs.avg_gadget_meas - rm.avg_gadget_meas) < 0.25;
+        if (ps > P_MIN && pm > P_MIN && meas_close) ++passed;
+        else printf("\n    [%s] p(string)=%.3g p(mbqc)=%.3g avg_g=%.3f/%.3f",
+                    name.c_str(), ps, pm, rs.avg_gadget_meas, rm.avg_gadget_meas);
         min_p = std::min(min_p, std::min(ps, pm));
         // [2026-12-02] only circuits that still have ladders after rotation merging
         // (avg_gadget_meas is recorded in RUS mode only)
@@ -335,7 +338,7 @@ void test_random_vs_exact() {
             rungs += rs.avg_gadget_meas - (rs.n_t + 2 * rs.n_cs + 3 * rs.n_ccz);
             rots += rs.n_rot;
         }
-        assert(rs.rus_failures == 0);
+        assert(rs.rus_failures == 0 && rm.rus_failures == 0);
         // quantum measurements == magic qubits consumed, shot by shot: report Proposition 1
         // (every qubit is measured here), with ladders of random length
         assert(rs.shots_meas_ne_gadget == 0 && rm.shots_meas_ne_gadget == 0);
@@ -467,20 +470,34 @@ void test_compressed_same_shots() {
         std::string name = "cmp" + std::to_string(i);
         write_circuit(name, n, random_body(n, rng, rot));
         for (bool mbqc : {false, true}) {
-            auto rc = pbc(name, 300, 500 + i, mbqc, false, 20, SvMode::Compressed);
-            auto ra = pbc(name, 300, 500 + i, mbqc, false, 20, SvMode::Auto);
+            const int shots = mbqc ? 1000 : 300;
+            auto rc = pbc(name, shots, 500 + i, mbqc, false, 20, SvMode::Compressed);
+            auto ra = pbc(name, shots, 500 + i, mbqc, false, 20, SvMode::Auto);
             // [2026-12-02] the reference follows the COMPILED circuit: rotation merging
             // can remove every rotation, and then the circuit runs as T-only (eager stream).
             const bool rus = rc.n_rot > 0;
             assert(rot || !rus);
-            auto rr = pbc(name, 300, 500 + i, mbqc, false, 20, rus ? SvMode::Lazy : SvMode::Eager);
             assert(rc.sv_mode == SvMode::Compressed);
             // Auto = compressed (since 2026-12-02 also without rotations)
             assert(ra.sv_mode == SvMode::Compressed);
-            if (rc.histogram != rr.histogram || ra.histogram != rr.histogram) {
-                printf("\n    [%s %s] compressed != %s", name.c_str(), mbqc ? "mbqc" : "string",
-                       rus ? "lazy" : "eager");
-                assert(false);
+            if (!mbqc) {
+                auto rr = pbc(name, shots, 500 + i, mbqc, false, 20, rus ? SvMode::Lazy : SvMode::Eager);
+                if (rc.histogram != rr.histogram || ra.histogram != rr.histogram) {
+                    printf("\n    [%s string] compressed != %s", name.c_str(),
+                           rus ? "lazy" : "eager");
+                    assert(false);
+                }
+            } else {
+                if (rc.histogram != ra.histogram) {
+                    printf("\n    [%s mbqc] compressed != auto", name.c_str());
+                    assert(false);
+                }
+                const auto exact = simulate_exact(name);
+                const double p = chi2_p(exact, rc.histogram, shots);
+                if (!(p > P_MIN)) {
+                    printf("\n    [%s mbqc] chi2 vs exact failed (p=%.3g)", name.c_str(), p);
+                    assert(false);
+                }
             }
             // live register <= q + one block (CCZ: 3 qubits) at activation time
             assert(rc.sv_max_live <= n + 3);
@@ -645,9 +662,8 @@ void test_merge_vs_exact() {
         auto rs = pbc(name, SHOTS, 300 + i, false);
         auto rm = pbc(name, SHOTS, 300 + i, true);
         const double ps = chi2_p(exact, rs.histogram, SHOTS), pm = chi2_p(exact, rm.histogram, SHOTS);
-        const bool same = rs.histogram == rm.histogram;
-        if (ps > P_MIN && pm > P_MIN && same) ++passed;
-        else printf("\n    [%s] p(string)=%.3g p(mbqc)=%.3g string==mbqc:%d", name.c_str(), ps, pm, same);
+        if (ps > P_MIN && pm > P_MIN) ++passed;
+        else printf("\n    [%s] p(string)=%.3g p(mbqc)=%.3g", name.c_str(), ps, pm);
         min_p = std::min(min_p, std::min(ps, pm));
         rot_in += rs.n_rot_input;
         rot_out += rs.n_rot;
@@ -656,7 +672,7 @@ void test_merge_vs_exact() {
             rungs += rs.avg_gadget_meas - (rs.n_t + 2 * rs.n_cs + 3 * rs.n_ccz);
             rots += rs.n_rot;
         }
-        assert(rs.rus_failures == 0);
+        assert(rs.rus_failures == 0 && rm.rus_failures == 0);
         assert(rs.shots_meas_ne_gadget == 0 && rm.shots_meas_ne_gadget == 0);
     }
     printf("\n    %d/%d pass, min p %.3g; rotations %d in input -> %d compiled; mean rungs "
