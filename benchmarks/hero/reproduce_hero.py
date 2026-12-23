@@ -84,7 +84,8 @@ def run_smoke_hero() -> None:
             dt = time.perf_counter() - t0
             d = json.loads(js.read_text())
             w = int(d.get("sv_max_live") or d.get("live_probe"))
-            assert w == expected_w, f"Expected W={expected_w}, got W={w}"
+            if w != expected_w:
+                raise AssertionError(f"Expected W={expected_w}, got W={w}")
             print(f"    PASS {label}: W_peak={w}, wall={dt*1000:.1f}ms", flush=True)
 
 

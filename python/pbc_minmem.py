@@ -394,6 +394,8 @@ def _split_qasm_statements(text: str) -> list[tuple[int, str]]:
             continue
         cleaned.append(ch)
         i += 1
+    if in_quote is not None:
+        raise ValueError("Unterminated quoted string in OpenQASM 3 input.")
 
     src = "".join(cleaned)
     out: list[tuple[int, str]] = []
@@ -636,6 +638,12 @@ c[1] = measure q[1];
     except ValueError:
         _post_err = True
     assert _post_err, "from_qasm3 did not reject same-line post-measurement gate"
+    _quote_err = False
+    try:
+        from_qasm3('include "stdgates.inc; x q[0];')
+    except ValueError:
+        _quote_err = True
+    assert _quote_err, "from_qasm3 did not reject unterminated quoted string"
     res_base = pbc.sample(q2, shots=256, seed=7, hw_report=False)
     res_s = pbc.sample(q2, shots=256, seed=7, hw_report=True)
     assert len(res_s["hw_report"]) == 5 and res_s["live_probe"] == 1

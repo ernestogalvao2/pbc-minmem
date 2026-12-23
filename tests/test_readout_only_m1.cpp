@@ -698,6 +698,63 @@ int main() {
                   << " max_povm_err=" << std::scientific << max_povm_err << std::defaultfloat << " OK\n";
     }
 
+    // Group 9: Conservative control-bit upper bound (bound_jit) across stress plans.
+    {
+        auto label = [](int k) -> ReadoutOnlyPauli {
+            const int x = k & 7, z = k >> 3;
+            return {{static_cast<uint64_t>(x)}, {static_cast<uint64_t>(z)},
+                    __builtin_popcount(x & z) % 4};
+        };
+        std::mt19937 g(1532);
+        int total_plans = 0, exceeded = 0, tight = 0, conservative = 0, probe_misses_h4 = 0;
+        for (int h = 0; h < 5; ++h) {
+            const int trials = (h == 4) ? 16 : 180;
+            for (int j = 0; j < trials; ++j) {
+                PostGFProgram p;
+                p.eligible = true;
+                p.n = 3;
+                p.magic_out = (h == 4) ? 12 : (5 + (j % 2));
+                p.magic_in = p.magic_out;
+                auto gen = [&]() { return label(1 + static_cast<int>(g() % 63)); };
+                for (int i = 0; i < p.magic_out; ++i) {
+                    p.events.push_back({ReadoutOnlyEvent::Kind::Magic, gen(), {}, 0});
+                    if ((h == 1 || h == 3) && (i == 1 || i == 3)) {
+                        auto a = gen(), b = gen();
+                        while (__builtin_popcountll((a.x[0] & b.z[0]) ^ (a.z[0] & b.x[0])) % 2) {
+                            b = gen();
+                        }
+                        p.events.push_back({ReadoutOnlyEvent::Kind::AuxMeas, a, b, 1});
+                        p.n_aux++;
+                    }
+                }
+                p.O = gen();
+                std::vector<std::pair<int, int>> pairs;
+                if (h == 2 || h == 3) pairs = {{0, 3}};
+                if (h == 4) pairs = {{0, 4}, {1, 5}, {2, 6}, {3, 7}};
+
+                const int b = bound_jit_for_test(p, {}, pairs, true, 8);
+                if (h != 4) {
+                    const int full = bound_jit_for_test(p, {}, pairs, true, 12);
+                    check(full <= b, "G9 full control bound <= limit-8 bound");
+                }
+                const int probe = eval_jit_probe_width_for_test(p, {}, pairs, 8, 7);
+                const int mx = sample_jit_width_max_for_test(p, {}, pairs, 100, static_cast<unsigned>(7919 + j));
+                if (mx > b) ++exceeded;
+                else if (mx == b) ++tight;
+                else ++conservative;
+                if (h == 4 && probe < mx) ++probe_misses_h4;
+                ++total_plans;
+            }
+        }
+        check(exceeded == 0, "G9 bound_jit never exceeded",
+              "exceeded=" + std::to_string(exceeded));
+        check(probe_misses_h4 >= 1, "G9 stress suite hits probe underestimate covered by bound_jit",
+              "probe_misses_h4=" + std::to_string(probe_misses_h4));
+        std::cout << "  Group 9 (bound_jit stress): plans=" << total_plans
+                  << " tight=" << tight << " conservative=" << conservative
+                  << " exceeded=" << exceeded << " probe_misses_h4=" << probe_misses_h4 << " OK\n";
+    }
+
     std::cout << "=== RESULT: " << g_pass << " passed, " << g_fail << " failed ===\n";
     return g_fail == 0 ? 0 : 1;
 }

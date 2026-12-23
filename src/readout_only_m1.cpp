@@ -2100,6 +2100,17 @@ struct PostGFHybridFrame {
     std::vector<std::complex<double>> psi_live; // LSB: pos 0 = bit 0 of index
     int peak_live = 0;
 
+    // Offline structural replay only. Encode branch-dependent Clifford
+    // controls even on unreachable branches to obtain an upper bound.
+    int width_controls = -1;
+    bool include_fresh = true;
+    int correction(int actual) {
+        if (width_controls < 0) return actual;
+        const int out = width_controls & 1;
+        width_controls >>= 1;
+        return out;
+    }
+
     PostGFHybridFrame() = default;
     PostGFHybridFrame(int n, bool stabilizer_only)
         : n_data(n), n_wires(n), nw(static_cast<int>(words_for_bits(std::max(1, n)))),
@@ -2400,20 +2411,20 @@ struct PostGFHybridFrame {
         const int wm = add_wire(true, a_bit);
         left_apply_cnot_pauli_to_target(r_data, wm);
         auto [s, _] = measure_internal(Z[wm], -1, rng);
-        if (s == 1) left_apply_s_pauli(r_data);
+        if ((include_fresh ? correction(s) : s) == 1) left_apply_s_pauli(r_data);
         return s;
     }
 
     int inject_bell_wire(const SP& r_data, int bw, std::mt19937_64* rng) {
         left_apply_cnot_pauli_to_target(r_data, bw);
         auto [s, _] = measure_internal(Z[bw], -1, rng);
-        if (s == 1) left_apply_s_pauli(r_data);
+        if (correction(s) == 1) left_apply_s_pauli(r_data);
         return s;
     }
 
     void apply_aux_meas(const SP& M_s, const SP& t_ax, int s_pow, std::mt19937_64* rng) {
         auto [b, _] = measure_data(M_s, -1, rng);
-        if (b == 1 && (s_pow & 3) != 0) {
+        if (((s_pow & 1) ? correction(b) : b) == 1 && (s_pow & 3) != 0) {
             if ((s_pow & 3) == 1) left_apply_s_pauli(t_ax);
             else if ((s_pow & 3) == 2) { left_apply_s_pauli(t_ax); left_apply_s_pauli(t_ax); }
             else left_apply_s_pauli(negate_sp(t_ax));
@@ -2794,7 +2805,9 @@ ShotOut run_post_gf_shot(const PostGFProgram& prog,
                          bool stab_only,
                          uint64_t a_bits,
                          const std::vector<int>* bell_y,
-                         std::mt19937_64* rng) {
+                         std::mt19937_64* rng,
+                         int width_controls = -1,
+                         bool include_fresh = true) {
     const int nw = static_cast<int>(words_for_bits(std::max(1, prog.n)));
     const int t = prog.magic_out;
     std::vector<uint8_t> disc_set(t, 0);
@@ -2809,6 +2822,9 @@ ShotOut run_post_gf_shot(const PostGFProgram& prog,
     }
 
     PostGFHybridFrame fr(prog.n, stab_only);
+    if (width_controls >= 0 && !stab_only) throw std::logic_error("structural replay only");
+    fr.width_controls = width_controls;
+    fr.include_fresh = include_fresh;
     std::vector<std::pair<int, int>> bell_wires(pairs.size(), {-1, -1});
     int open_bell_held = 0;
     int phys_held_peak = 0;
@@ -2892,6 +2908,33 @@ struct WidthEval {
     int w_phys_held = 0;
     double w_sim_mean = 0.0;
 };
+
+// Conservative upper bound for a fixed JIT plan's simulated peak.
+// Controls: 3*p (Bell axis + both pair injection corrections) + u (fresh
+// injection corrections when include_fresh=true) + a (odd aux corrections).
+int bound_jit(const PostGFProgram& prog, const std::vector<int>& disc,
+              const std::vector<std::pair<int, int>>& pairs,
+              const std::vector<std::vector<ReadoutOnlyPauli>>& qp,
+              bool include_fresh = true, int limit = 8) {
+    const int p = static_cast<int>(pairs.size());
+    const int residual = prog.magic_out - static_cast<int>(disc.size()) - 2 * p;
+    int best = p ? 2 : 0;
+    if (residual <= best) return best;
+    int bits = 3 * p + (include_fresh ? residual : 0);
+    for (const auto& ev : prog.events) {
+        if (ev.kind == ReadoutOnlyEvent::Kind::AuxMeas) bits += (ev.s_pow & 1);
+    }
+    if (bits > limit || bits > 20) return residual;
+    std::vector<int> y(p);
+    for (int word = 0; word < (1 << bits); ++word) {
+        for (int k = 0; k < p; ++k) y[k] = (word >> k) & 1;
+        const auto trial = run_post_gf_shot(prog, disc, pairs, true, nullptr, &qp, false,
+                                            true, 0ULL, &y, nullptr, word >> p, include_fresh);
+        best = std::max(best, trial.w_sim);
+        if (best == residual) break;
+    }
+    return best;
+}
 
 WidthEval eval_jit_width(const PostGFProgram& prog,
                          const std::vector<int>& discards,
@@ -4892,6 +4935,10 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
             chosen = ordered;
             cur = a_res;
         }
+        // Keep sampled probes for ranking; certify the selected candidate conservatively.
+        if (cur.w_sim <= res.w_joint && cur.w_sim <= opts.max_live_sv_qubits) {
+            cur.w_sim = std::max(cur.w_sim, bound_jit(prog_cm, disc_cm, chosen, qpc, true));
+        }
         res.w_pc = cur.w_sim;
         res.w_pc_phys = cur.w_phys_held;
         res.t_res_pc = cur.t_res;
@@ -5436,6 +5483,34 @@ ReadoutOnlyShotResult sample_readout_only_m1_shot(const ReadoutOnlyCompiledLeafS
         return out;
     }
     throw std::invalid_argument("sample_readout_only_m1_shot: unsupported method " + res.method);
+}
+
+int bound_jit_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                       const std::vector<std::pair<int, int>>& pairs,
+                       bool include_fresh, int limit) {
+    const auto qp = precompute_q_perp_prog(prog);
+    return bound_jit(prog, disc, pairs, qp, include_fresh, limit);
+}
+
+int eval_jit_probe_width_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                                  const std::vector<std::pair<int, int>>& pairs,
+                                  int branch_samples, unsigned seed) {
+    const auto qp = precompute_q_perp_prog(prog);
+    return eval_jit_width(prog, disc, pairs, qp, branch_samples, seed).w_sim;
+}
+
+int sample_jit_width_max_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                                  const std::vector<std::pair<int, int>>& pairs,
+                                  int shots, unsigned seed) {
+    const auto qp = precompute_q_perp_prog(prog);
+    std::mt19937_64 rng(seed);
+    int mx = 0;
+    for (int k = 0; k < shots; ++k) {
+        const auto r = run_post_gf_shot(prog, disc, pairs, true, nullptr, &qp, false,
+                                        false, 0ULL, nullptr, &rng);
+        mx = std::max(mx, r.w_sim);
+    }
+    return mx;
 }
 
 ReadoutOnlyShotResult sample_readout_only_m1_shot(const ReadoutOnlyM1Result& compiled,

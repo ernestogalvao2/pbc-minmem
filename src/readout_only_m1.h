@@ -305,3 +305,18 @@ int sample_mix_plan_shot_for_test(const ReadoutOnlyMixPlan& plan, uint64_t a_bit
 
 // Exact dense output probability P(o=0 | a_bits) of PostGFHybridFrame JIT contraction (small n/t tests).
 double eval_jit_contract_prob0_for_test(const ReadoutOnlyM1Result& res, uint64_t a_bits);
+
+// Conservative control-bit upper bound on a fixed JIT plan's simulated peak width.
+int bound_jit_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                       const std::vector<std::pair<int, int>>& pairs,
+                       bool include_fresh = true, int limit = 8);
+
+// Sampled probe width estimator used for ranking JIT candidate plans.
+int eval_jit_probe_width_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                                  const std::vector<std::pair<int, int>>& pairs,
+                                  int branch_samples, unsigned seed);
+
+// Observed maximum simulated peak across `shots` structural replays of a fixed JIT plan.
+int sample_jit_width_max_for_test(const PostGFProgram& prog, const std::vector<int>& disc,
+                                  const std::vector<std::pair<int, int>>& pairs,
+                                  int shots, unsigned seed);
