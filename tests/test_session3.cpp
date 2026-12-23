@@ -244,6 +244,12 @@ int main() {
                 require(prof_h.inter_step_count() >= 0 && routed_h.est_shot_fidelity() > 0.0 &&
                         routed_h.est_shot_fidelity() <= 1.0,
                         tlabel + " bad fidelity on " + name);
+                require(routed_h.shot_ms(5.0) > routed_h.shot_ms(0.0),
+                        tlabel + " shot_ms(5.0) must exceed shot_ms(0.0) on " + name);
+                require(routed_h.max_age_over_t2(5.0) > routed_h.max_age_over_t2(0.0),
+                        tlabel + " max_age_over_t2(5.0) must exceed max_age_over_t2(0.0) on " + name);
+                require(routed_h.heuristic_error_proxy(5.0) <= routed_h.heuristic_error_proxy(0.0) + 1e-12,
+                        tlabel + " heuristic_error_proxy(5.0) must not exceed (0.0) on " + name);
             }
         }
         QuCirc::group_mode_default() = 0;
@@ -265,6 +271,16 @@ int main() {
             "./build/pbc --task1 examples/paper/chain_layers.qasm --reorder "
             "--hw-profile profiles/sc_heavyhex.json --shots 2 --seed 1 --json - | grep -q '\"routed_report\"'";
         require(std::system(cmd_prof.c_str()) == 0, "CLI --hw-profile missing routed_report JSON");
+        const std::string cmd_e2 =
+            "./build/pbc --task1 examples/paper/chain_layers.qasm --mbqc --reorder --null-backend "
+            "--profile-latency --hw-report --target-arch sc-heavyhex --shots 5 --seed 7 --json - | "
+            "python3 -B -c \"import json,sys; d=json.load(sys.stdin); rr=d['routed_report']; "
+            "assert rr['effective_pivot_policy']=='hw-aware', rr; "
+            "assert rr['includes_host_ctrl_latency'] is True, rr; "
+            "assert rr['includes_routing_ctrl_latency'] is True, rr; "
+            "assert 'host_ctrl_p50_us' in rr['timing_components'] and 'routing_ctrl_us_mean' in rr['timing_components'], rr; "
+            "assert rr['shot_ms'] > rr['hw_only_shot_ms'], rr\"";
+        require(std::system(cmd_e2.c_str()) == 0, "CLI sc-heavyhex routed host-latency metadata check failed");
         std::cout << "[PASS] 4. CLI --target-arch (4 presets) and --hw-profile JSON integration\n";
     }
 

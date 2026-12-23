@@ -46,29 +46,32 @@ def run_smoke_hero() -> None:
             generate_ibm_ising_qasm(chip="eagle127", steps=5, observable_name="O17", theta="pi4", lightcone_prune=True)[0],
             ["--reorder", "--complete-readouts", "joint"],
             10,
+            100,
         ),
         (
             "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, joint, 100 exact shots)",
             generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0],
             ["--reorder", "--complete-readouts", "joint"],
-            7,
+            5,
+            100,
         ),
         (
             "Google Sycamore 53q OTOC (K=20, N_D=24, seed=2028, xyz, 100 exact shots)",
             generate_sycamore_otoc_qasm(cycles=20, n_nonclifford_u=24, q_b_coord=(5, 7), lightcone_filter=True, seed=2028)[0],
             ["--reorder", "--complete-readouts", "xyz"],
-            13,
+            10,
+            100,
         ),
         (
-            "Google Sycamore 53q OTOC (K=18, N_D=50, seed=2021, joint, 20 exact shots)",
+            "Google Sycamore 53q OTOC (K=18, N_D=50, seed=2021, joint, 100 exact shots)",
             generate_sycamore_otoc_qasm(cycles=18, n_nonclifford_u=50, q_b_coord=(4, 7), lightcone_filter=True, seed=2021)[0],
             ["--reorder", "--complete-readouts", "joint"],
-            13,
+            9,
+            100,
         ),
     ]
     print("\n==> Headline published-circuit exact sampling checks", flush=True)
-    for label, qasm, flags, expected_w in cases:
-        shots = 20 if expected_w >= 17 else 100
+    for label, qasm, flags, expected_w, shots in cases:
         with tempfile.TemporaryDirectory(prefix="pbc-hero-") as td:
             (Path(td) / "circ.qasm").write_text(qasm)
             js = Path(td) / "out.json"

@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -473,6 +474,96 @@ void test_benchmarks_and_regressions() {
               "fc_parity Layer 2 FAIR_DROP active: fair_dropped=" + std::to_string(r.ro_fair_dropped));
         check(r.live_max == 0 && r.n_over_cap == 0, "fc_parity cap=0 live_max=0");
         check(z_score(r, p_exact) <= 3.0, "fc_parity |z| <= 3.0");
+        check(r.rus_guarantee_valid && std::fabs(r.rus_stat_precision - opt.precision) < 1e-12 &&
+                  r.static_samples_ref_status == "not_computed",
+              "fc_parity Layer 2 RUS stat precision and static_samples_ref_status set cleanly");
+    }
+
+    // 10. S2 regression: seed independence, identical-seed replay, and 1T vs 4T bit-identity
+    //     for both Layer 1 (direct RO, five_t) and Layer 2 (ro_adaptive_tree, fc_parity).
+    {
+        // Layer 1 (direct RO): five_t
+        cap::CapOptions opt1;
+        opt1.cap = 2;
+        opt1.precision = 0.05;
+        opt1.confidence = 0.95;
+        opt1.opt_sampling = true;
+        opt1.adaptive = true;
+        opt1.readout_only_m1 = true;
+        opt1.num_threads = 1;
+        std::set<double> probs1;
+        cap::CapResult r1_s1, r1_s2;
+        for (unsigned sd = 1; sd <= 20; ++sd) {
+            opt1.seed = sd;
+            auto rr = cap::hybrid_cap("examples/", "five_t", opt1);
+            probs1.insert(rr.probability);
+            if (sd == 1) r1_s1 = rr;
+            if (sd == 2) r1_s2 = rr;
+        }
+        int shifted_eq1 = 0;
+        const size_t cmp1 = std::min(r1_s1.xi.size() - 1, r1_s2.xi.size());
+        for (size_t i = 0; i < cmp1; ++i) {
+            if (r1_s1.xi[i + 1] == r1_s2.xi[i]) ++shifted_eq1;
+        }
+        check(shifted_eq1 < static_cast<int>(0.8 * static_cast<double>(cmp1)),
+              "S2 Layer 1 adjacent seeds do not collide on shifted index: " +
+                  std::to_string(shifted_eq1) + "/" + std::to_string(cmp1));
+        check(probs1.size() > 3,
+              "S2 Layer 1 seeds 1..20 produce distinct estimates: unique=" + std::to_string(probs1.size()));
+        check(r1_s1.rus_guarantee_valid && std::fabs(r1_s1.rus_stat_precision - opt1.precision) < 1e-12 &&
+                  r1_s1.static_samples_ref_status == "not_computed",
+              "five_t Layer 1 RUS stat precision and static_samples_ref_status set cleanly");
+
+        opt1.seed = 7;
+        opt1.num_threads = 1;
+        const auto l1_a = cap::hybrid_cap("examples/", "five_t", opt1);
+        const auto l1_b = cap::hybrid_cap("examples/", "five_t", opt1);
+        opt1.num_threads = 4;
+        const auto l1_4t = cap::hybrid_cap("examples/", "five_t", opt1);
+        check(l1_a.probability == l1_b.probability && l1_a.xi == l1_b.xi,
+              "S2 Layer 1 identical-seed replay is deterministic");
+        check(l1_a.probability == l1_4t.probability && l1_a.xi == l1_4t.xi,
+              "S2 Layer 1 1-thread vs 4-thread bit-identical");
+
+        // Layer 2 (adaptive tree): fc_parity
+        cap::CapOptions opt2;
+        opt2.cap = 0;
+        opt2.precision = 0.05;
+        opt2.confidence = 0.99;
+        opt2.opt_sampling = true;
+        opt2.adaptive = true;
+        opt2.readout_only_m1 = true;
+        opt2.num_threads = 1;
+        std::set<double> probs2;
+        cap::CapResult r2_s1, r2_s2;
+        for (unsigned sd = 1; sd <= 10; ++sd) {
+            opt2.seed = sd;
+            auto rr = cap::hybrid_cap(tmp.string() + "/", "fc_parity", opt2);
+            probs2.insert(rr.probability);
+            if (sd == 1) r2_s1 = rr;
+            if (sd == 2) r2_s2 = rr;
+        }
+        int shifted_eq2 = 0;
+        const size_t cmp2 = std::min(r2_s1.xi.size() - 1, r2_s2.xi.size());
+        for (size_t i = 0; i < cmp2; ++i) {
+            if (r2_s1.xi[i + 1] == r2_s2.xi[i]) ++shifted_eq2;
+        }
+        check(shifted_eq2 < static_cast<int>(0.8 * static_cast<double>(cmp2)),
+              "S2 Layer 2 adjacent seeds do not collide on shifted index: " +
+                  std::to_string(shifted_eq2) + "/" + std::to_string(cmp2));
+        check(probs2.size() > 3,
+              "S2 Layer 2 seeds 1..10 produce distinct estimates: unique=" + std::to_string(probs2.size()));
+
+        opt2.seed = 7;
+        opt2.num_threads = 1;
+        const auto l2_a = cap::hybrid_cap(tmp.string() + "/", "fc_parity", opt2);
+        const auto l2_b = cap::hybrid_cap(tmp.string() + "/", "fc_parity", opt2);
+        opt2.num_threads = 4;
+        const auto l2_4t = cap::hybrid_cap(tmp.string() + "/", "fc_parity", opt2);
+        check(l2_a.probability == l2_b.probability && l2_a.xi == l2_b.xi,
+              "S2 Layer 2 identical-seed replay is deterministic");
+        check(l2_a.probability == l2_4t.probability && l2_a.xi == l2_4t.xi,
+              "S2 Layer 2 1-thread vs 4-thread bit-identical");
     }
 
     std::error_code ec;

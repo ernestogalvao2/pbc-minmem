@@ -355,6 +355,96 @@ class PbcMinMem:
             return json.loads(jpath.read_text(encoding="utf-8"))
 
 
+def _split_qasm_statements(text: str) -> list[tuple[int, str]]:
+    """Strip // and /* */ comments outside quotes and split on ; outside quotes."""
+    cleaned: list[str] = []
+    i = 0
+    n = len(text)
+    in_quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if in_quote is not None:
+            cleaned.append(ch)
+            if ch == "\\" and i + 1 < n:
+                cleaned.append(text[i + 1])
+                i += 2
+                continue
+            if ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            cleaned.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            if end == -1:
+                raise ValueError("Unterminated block comment in OpenQASM 3 input.")
+            for c in text[i : end + 2]:
+                if c == "\n":
+                    cleaned.append("\n")
+            i = end + 2
+            continue
+        cleaned.append(ch)
+        i += 1
+
+    src = "".join(cleaned)
+    out: list[tuple[int, str]] = []
+    buf: list[str] = []
+    in_quote = None
+    line_no = 1
+    stmt_start_line = 1
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if in_quote is not None:
+            buf.append(ch)
+            if ch == "\n":
+                line_no += 1
+            if ch == "\\" and i + 1 < n:
+                buf.append(src[i + 1])
+                if src[i + 1] == "\n":
+                    line_no += 1
+                i += 2
+                continue
+            if ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            if not buf:
+                stmt_start_line = line_no
+            in_quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ";":
+            stmt = "".join(buf).strip()
+            if stmt:
+                out.append((stmt_start_line, stmt + ";"))
+            buf.clear()
+            i += 1
+            continue
+        if not buf and not ch.isspace():
+            stmt_start_line = line_no
+        if ch == "\n":
+            line_no += 1
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        out.append((stmt_start_line, tail))
+    return out
+
+
 def from_qasm3(text: str) -> str:
     """Convert a common subset of OpenQASM 3 into strict OpenQASM 2.
 
@@ -368,9 +458,10 @@ def from_qasm3(text: str) -> str:
     cname: str | None = None
     stmts: list[str] = []
     measured_qubits: set[int] = set()
-    for ln_no, raw in enumerate(text.splitlines(), 1):
-        line = raw.split("//", 1)[0].strip()
-        if not line or line.startswith(("OPENQASM", "include ")):
+    for ln_no, line in _split_qasm_statements(text):
+        if not line:
+            continue
+        if re.match(r"^OPENQASM\b[^;]*;$", line) or re.match(r'^include\s+(?:"[^"]*"|\'[^\']*\')\s*;$', line):
             continue
         if re.match(r"^(if|for|while|switch|reset|gate|def|cal|defcal)\b", line):
             raise ValueError(f"Line {ln_no}: unsupported OpenQASM 3 construct: {line}")
@@ -530,6 +621,21 @@ c[0] = measure q[0];
 c[1] = measure q[1];
 """
     q2 = from_qasm3(demo_q3)
+    # S1 regression checks: directives and gates sharing a line, quoted semicolons, comments.
+    q2_oneline = from_qasm3('OPENQASM 3.0; include "stdgates.inc"; qubit[1] q; bit[1] c; x q[0]; t q[0]; c[0] = measure q[0];')
+    assert "x q[0];" in q2_oneline and "t q[0];" in q2_oneline and "measure q[0] -> c[0];" in q2_oneline, q2_oneline
+    res_ol = pbc.sample(q2_oneline, shots=16, seed=7)
+    assert res_ol["histogram"] == {"1": 16}, res_ol
+    q2_cmt = from_qasm3('include "stdgates.inc"; x q[0]; // comment; with; semicolons\nqubit[1] q; bit[1] c; c[0] = measure q[0];\n')
+    assert "x q[0];" in q2_cmt, q2_cmt
+    q2_qsemi = from_qasm3('include "a;b.inc"; qubit[1] q; bit[1] c; x q[0]; c[0] = measure q[0];')
+    assert "x q[0];" in q2_qsemi, q2_qsemi
+    _post_err = False
+    try:
+        from_qasm3('OPENQASM 3.0; qubit[1] q; bit[1] c; c[0] = measure q[0]; x q[0];')
+    except ValueError:
+        _post_err = True
+    assert _post_err, "from_qasm3 did not reject same-line post-measurement gate"
     res_base = pbc.sample(q2, shots=256, seed=7, hw_report=False)
     res_s = pbc.sample(q2, shots=256, seed=7, hw_report=True)
     assert len(res_s["hw_report"]) == 5 and res_s["live_probe"] == 1

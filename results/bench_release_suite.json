@@ -1,10 +1,10 @@
 {
   "meta": {
     "pbc_minmem_version": "PBC-MinMem 1.0.0",
-    "git_commit": "b1c4991",
-    "git_dirty": false,
-    "binary_sha256": "8014ef22b0d03dea6a71955a5045052c0ae4471305fd070c10f0d920cd7d87d8",
-    "dp_binary_sha256": "392a06f272be2ecf04f70dfaaed01ac9e2e0f483d7978467184965080e6a844b",
+    "git_commit": "b9aa692",
+    "git_dirty": true,
+    "binary_sha256": "49379702147acbe3cb696eb50b619919e102d29937d15692bbb891193f2b8b62",
+    "dp_binary_sha256": "22fbfb3c6cdaaccdebf2e218b9838fb1bbeaa079e8a7213b1d5224fa385ec0f8",
     "cpu": "Apple M4",
     "ncpu": 10,
     "ram_gb": 32.0,
@@ -12,7 +12,7 @@
     "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
     "python": "3.13.7",
     "power_source": "Now drawing from 'AC Power'",
-    "date": "2026-12-23 14:45:12"
+    "date": "2026-12-23 18:25:30"
   },
   "description": "Fully reproducible v1.0.0 CPU scaling, Pareto, routing, platform demo, QWC batch, hw-virt, and noisy Helios suite",
   "cpu_scaling": {
@@ -26,23 +26,23 @@
           "threads": 1,
           "repeats": 5,
           "peak_live": 23,
-          "compile_ms_median": 423.796,
-          "shots_wall_s_median": 1.145113,
-          "total_wall_s_median": 1.568909,
-          "subproc_wall_s_median": 1.575613,
+          "compile_ms_median": 432.004,
+          "shots_wall_s_median": 1.324324,
+          "total_wall_s_median": 1.757576,
+          "subproc_wall_s_median": 1.764404,
           "shots_wall_s_all": [
-            1.145113,
-            1.158017,
-            1.141774,
-            1.142365,
-            1.149818
+            1.302645,
+            1.317239,
+            1.329123,
+            1.325572,
+            1.324324
           ],
           "total_wall_s_all": [
-            1.568909,
-            1.571564,
-            1.558958,
-            1.56673,
-            1.604828
+            1.733976,
+            1.754935,
+            1.757935,
+            1.757576,
+            1.758088
           ]
         },
         "4": {
@@ -50,23 +50,23 @@
           "threads": 4,
           "repeats": 5,
           "peak_live": 23,
-          "compile_ms_median": 451.714,
-          "shots_wall_s_median": 0.820183,
-          "total_wall_s_median": 1.266817,
-          "subproc_wall_s_median": 1.27668,
+          "compile_ms_median": 431.653,
+          "shots_wall_s_median": 0.911883,
+          "total_wall_s_median": 1.346124,
+          "subproc_wall_s_median": 1.352934,
           "shots_wall_s_all": [
-            0.820183,
-            0.824609,
-            0.811791,
-            0.814574,
-            0.835304
+            0.88818,
+            0.922776,
+            0.922757,
+            0.901817,
+            0.911883
           ],
           "total_wall_s_all": [
-            1.242824,
-            1.269409,
-            1.266817,
-            1.266288,
-            1.313317
+            1.313408,
+            1.346124,
+            1.365528,
+            1.33347,
+            1.37658
           ]
         },
         "8": {
@@ -74,23 +74,23 @@
           "threads": 8,
           "repeats": 5,
           "peak_live": 23,
-          "compile_ms_median": 457.539,
-          "shots_wall_s_median": 0.755153,
-          "total_wall_s_median": 1.209124,
-          "subproc_wall_s_median": 1.219198,
+          "compile_ms_median": 443.432,
+          "shots_wall_s_median": 0.846952,
+          "total_wall_s_median": 1.313491,
+          "subproc_wall_s_median": 1.319975,
           "shots_wall_s_all": [
-            0.749785,
-            0.782784,
-            0.745523,
-            0.762991,
-            0.755153
+            0.846952,
+            0.890276,
+            0.841425,
+            0.873589,
+            0.837637
           ],
           "total_wall_s_all": [
-            1.209124,
-            1.235773,
-            1.204078,
-            1.22053,
-            1.209021
+            1.284493,
+            1.326501,
+            1.313491,
+            1.318434,
+            1.281069
           ]
         }
       }
@@ -105,23 +105,23 @@
           "threads": 1,
           "repeats": 5,
           "peak_live": 20,
-          "compile_ms_median": 38.213,
-          "shots_wall_s_median": 1.226423,
-          "total_wall_s_median": 1.265536,
-          "subproc_wall_s_median": 1.272281,
+          "compile_ms_median": 38.641,
+          "shots_wall_s_median": 1.285112,
+          "total_wall_s_median": 1.326929,
+          "subproc_wall_s_median": 1.332605,
           "shots_wall_s_all": [
-            1.280084,
-            1.230289,
-            1.226423,
-            1.217449,
-            1.202621
+            1.285112,
+            1.281017,
+            1.281571,
+            1.402251,
+            1.321189
           ],
           "total_wall_s_all": [
-            1.323186,
-            1.267689,
-            1.265536,
-            1.255662,
-            1.240086
+            1.326929,
+            1.319361,
+            1.319272,
+            1.443335,
+            1.35983
           ]
         },
         "4": {
@@ -129,23 +129,23 @@
           "threads": 4,
           "repeats": 5,
           "peak_live": 20,
-          "compile_ms_median": 41.588,
-          "shots_wall_s_median": 0.5685,
-          "total_wall_s_median": 0.614158,
-          "subproc_wall_s_median": 0.621784,
+          "compile_ms_median": 40.735,
+          "shots_wall_s_median": 0.708271,
+          "total_wall_s_median": 0.749931,
+          "subproc_wall_s_median": 0.756501,
           "shots_wall_s_all": [
-            0.57906,
-            0.5685,
-            0.564252,
-            0.551219,
-            0.57257
+            0.742564,
+            0.696685,
+            0.671689,
+            0.708271,
+            0.742323
           ],
           "total_wall_s_all": [
-            0.616746,
-            0.614169,
-            0.606836,
-            0.59262,
-            0.614158
+            0.781903,
+            0.737014,
+            0.712424,
+            0.749931,
+            0.785022
           ]
         },
         "8": {
@@ -153,23 +153,23 @@
           "threads": 8,
           "repeats": 5,
           "peak_live": 20,
-          "compile_ms_median": 46.081,
-          "shots_wall_s_median": 0.531219,
-          "total_wall_s_median": 0.577905,
-          "subproc_wall_s_median": 0.586864,
+          "compile_ms_median": 45.248,
+          "shots_wall_s_median": 0.752348,
+          "total_wall_s_median": 0.798608,
+          "subproc_wall_s_median": 0.808662,
           "shots_wall_s_all": [
-            0.548374,
-            0.526404,
-            0.524841,
-            0.531219,
-            0.542668
+            0.670464,
+            0.752348,
+            0.796717,
+            0.762947,
+            0.673692
           ],
           "total_wall_s_all": [
-            0.589866,
-            0.569216,
-            0.570922,
-            0.577905,
-            0.590301
+            0.711863,
+            0.798608,
+            0.841825,
+            0.808195,
+            0.71934
           ]
         }
       }
@@ -184,23 +184,23 @@
           "threads": 1,
           "repeats": 5,
           "peak_live": 8,
-          "compile_ms_median": 66.605,
-          "shots_wall_s_median": 0.157934,
-          "total_wall_s_median": 0.219605,
-          "subproc_wall_s_median": 0.225601,
+          "compile_ms_median": 66.855,
+          "shots_wall_s_median": 0.150918,
+          "total_wall_s_median": 0.218423,
+          "subproc_wall_s_median": 0.223675,
           "shots_wall_s_all": [
-            0.16764,
-            0.157934,
-            0.15234,
-            0.159225,
-            0.147567
+            0.168199,
+            0.150918,
+            0.156601,
+            0.14819,
+            0.145251
           ],
           "total_wall_s_all": [
-            0.242649,
-            0.219605,
-            0.218945,
-            0.224473,
-            0.215295
+            0.245563,
+            0.218423,
+            0.22184,
+            0.215045,
+            0.209483
           ]
         },
         "4": {
@@ -208,23 +208,23 @@
           "threads": 4,
           "repeats": 5,
           "peak_live": 8,
-          "compile_ms_median": 65.425,
-          "shots_wall_s_median": 0.039202,
-          "total_wall_s_median": 0.104637,
-          "subproc_wall_s_median": 0.110944,
+          "compile_ms_median": 69.33,
+          "shots_wall_s_median": 0.042404,
+          "total_wall_s_median": 0.112107,
+          "subproc_wall_s_median": 0.117295,
           "shots_wall_s_all": [
-            0.03895,
-            0.039212,
-            0.038568,
-            0.039202,
-            0.040401
+            0.040606,
+            0.043197,
+            0.043743,
+            0.042404,
+            0.04137
           ],
           "total_wall_s_all": [
-            0.100363,
-            0.104637,
-            0.105144,
-            0.104414,
-            0.107136
+            0.107404,
+            0.112107,
+            0.11561,
+            0.116535,
+            0.1107
           ]
         },
         "8": {
@@ -232,23 +232,23 @@
           "threads": 8,
           "repeats": 5,
           "peak_live": 8,
-          "compile_ms_median": 66.746,
-          "shots_wall_s_median": 0.027972,
-          "total_wall_s_median": 0.094923,
-          "subproc_wall_s_median": 0.100917,
+          "compile_ms_median": 69.642,
+          "shots_wall_s_median": 0.029973,
+          "total_wall_s_median": 0.099818,
+          "subproc_wall_s_median": 0.104799,
           "shots_wall_s_all": [
-            0.027762,
-            0.027714,
-            0.028422,
-            0.028108,
-            0.027972
+            0.029973,
+            0.029421,
+            0.029078,
+            0.030176,
+            0.030517
           ],
           "total_wall_s_all": [
-            0.093195,
-            0.094923,
-            0.095168,
-            0.093022,
-            0.096752
+            0.120853,
+            0.098411,
+            0.097627,
+            0.099818,
+            0.105674
           ]
         }
       }
@@ -263,23 +263,23 @@
           "threads": 1,
           "repeats": 5,
           "peak_live": 4,
-          "compile_ms_median": 374.079,
-          "shots_wall_s_median": 0.191342,
-          "total_wall_s_median": 0.562171,
-          "subproc_wall_s_median": 0.569061,
+          "compile_ms_median": 377.323,
+          "shots_wall_s_median": 0.187218,
+          "total_wall_s_median": 0.567539,
+          "subproc_wall_s_median": 0.572738,
           "shots_wall_s_all": [
-            0.192932,
-            0.190887,
-            0.197257,
-            0.191342,
-            0.188092
+            0.194395,
+            0.186378,
+            0.18529,
+            0.187218,
+            0.201141
           ],
           "total_wall_s_all": [
-            0.583696,
-            0.550668,
-            0.577177,
-            0.547995,
-            0.562171
+            0.601965,
+            0.567539,
+            0.556974,
+            0.55141,
+            0.578464
           ]
         },
         "4": {
@@ -287,23 +287,23 @@
           "threads": 4,
           "repeats": 5,
           "peak_live": 4,
-          "compile_ms_median": 365.05,
-          "shots_wall_s_median": 0.052872,
-          "total_wall_s_median": 0.419401,
-          "subproc_wall_s_median": 0.42694,
+          "compile_ms_median": 417.738,
+          "shots_wall_s_median": 0.069103,
+          "total_wall_s_median": 0.485124,
+          "subproc_wall_s_median": 0.491188,
           "shots_wall_s_all": [
-            0.055179,
-            0.052755,
-            0.056324,
-            0.052872,
-            0.052643
+            0.061342,
+            0.084914,
+            0.069103,
+            0.071116,
+            0.057483
           ],
           "total_wall_s_all": [
-            0.417008,
-            0.419401,
-            0.421374,
-            0.426501,
-            0.416098
+            0.453858,
+            0.475223,
+            0.486841,
+            0.494324,
+            0.485124
           ]
         },
         "8": {
@@ -311,23 +311,23 @@
           "threads": 8,
           "repeats": 5,
           "peak_live": 4,
-          "compile_ms_median": 362.833,
-          "shots_wall_s_median": 0.039137,
-          "total_wall_s_median": 0.4019,
-          "subproc_wall_s_median": 0.40917,
+          "compile_ms_median": 397.225,
+          "shots_wall_s_median": 0.044404,
+          "total_wall_s_median": 0.441629,
+          "subproc_wall_s_median": 0.44795,
           "shots_wall_s_all": [
-            0.039137,
-            0.039496,
-            0.039099,
-            0.039067,
-            0.039317
+            0.054596,
+            0.049398,
+            0.044404,
+            0.042809,
+            0.043696
           ],
           "total_wall_s_all": [
-            0.412096,
-            0.414265,
-            0.40153,
-            0.4019,
-            0.397264
+            0.47028,
+            0.452859,
+            0.441629,
+            0.432983,
+            0.417091
           ]
         }
       }
@@ -342,19 +342,19 @@
           "threads": 1,
           "repeats": 3,
           "peak_live": 20,
-          "compile_ms_median": 38.242,
-          "shots_wall_s_median": 12.23847,
-          "total_wall_s_median": 12.276712,
-          "subproc_wall_s_median": 12.284309,
+          "compile_ms_median": 41.456,
+          "shots_wall_s_median": 13.682043,
+          "total_wall_s_median": 13.724947,
+          "subproc_wall_s_median": 13.731289,
           "shots_wall_s_all": [
-            12.336567,
-            12.23847,
-            12.227083
+            13.682043,
+            14.600585,
+            13.194982
           ],
           "total_wall_s_all": [
-            12.376398,
-            12.276712,
-            12.265195
+            13.724947,
+            14.642041,
+            13.236423
           ]
         },
         "4": {
@@ -362,19 +362,19 @@
           "threads": 4,
           "repeats": 3,
           "peak_live": 20,
-          "compile_ms_median": 38.953,
-          "shots_wall_s_median": 5.624087,
-          "total_wall_s_median": 5.66304,
-          "subproc_wall_s_median": 5.671341,
+          "compile_ms_median": 53.525,
+          "shots_wall_s_median": 8.570831,
+          "total_wall_s_median": 8.624356,
+          "subproc_wall_s_median": 8.634717,
           "shots_wall_s_all": [
-            5.574344,
-            5.624087,
-            5.692278
+            7.832848,
+            8.570831,
+            8.913221
           ],
           "total_wall_s_all": [
-            5.612264,
-            5.66304,
-            5.733601
+            7.871354,
+            8.624356,
+            8.969027
           ]
         }
       }
@@ -389,19 +389,19 @@
           "threads": 1,
           "repeats": 3,
           "peak_live": 4,
-          "compile_ms_median": 375.009,
-          "shots_wall_s_median": 1.932308,
-          "total_wall_s_median": 2.307317,
-          "subproc_wall_s_median": 2.324296,
+          "compile_ms_median": 373.921,
+          "shots_wall_s_median": 1.864224,
+          "total_wall_s_median": 2.238145,
+          "subproc_wall_s_median": 2.254457,
           "shots_wall_s_all": [
-            2.035566,
-            1.932308,
-            1.882595
+            1.903406,
+            1.864224,
+            1.843749
           ],
           "total_wall_s_all": [
-            2.4499,
-            2.307317,
-            2.243978
+            2.386122,
+            2.238145,
+            2.209953
           ]
         },
         "4": {
@@ -409,19 +409,19 @@
           "threads": 4,
           "repeats": 3,
           "peak_live": 4,
-          "compile_ms_median": 365.721,
-          "shots_wall_s_median": 0.581529,
-          "total_wall_s_median": 0.945433,
-          "subproc_wall_s_median": 0.965451,
+          "compile_ms_median": 370.754,
+          "shots_wall_s_median": 0.613608,
+          "total_wall_s_median": 0.986855,
+          "subproc_wall_s_median": 1.00442,
           "shots_wall_s_all": [
-            0.579712,
-            0.581529,
-            0.60609
+            0.593233,
+            0.616101,
+            0.613608
           ],
           "total_wall_s_all": [
-            0.945433,
-            0.943594,
-            0.982984
+            0.962787,
+            0.986855,
+            0.999372
           ]
         },
         "8": {
@@ -429,19 +429,19 @@
           "threads": 8,
           "repeats": 3,
           "peak_live": 4,
-          "compile_ms_median": 381.652,
-          "shots_wall_s_median": 0.422802,
-          "total_wall_s_median": 0.801999,
-          "subproc_wall_s_median": 0.822344,
+          "compile_ms_median": 406.006,
+          "shots_wall_s_median": 0.4744,
+          "total_wall_s_median": 0.880406,
+          "subproc_wall_s_median": 0.90576,
           "shots_wall_s_all": [
-            0.425052,
-            0.407564,
-            0.422802
+            0.447629,
+            0.4744,
+            0.510052
           ],
           "total_wall_s_all": [
-            0.801999,
-            0.789216,
-            0.81618
+            0.830726,
+            0.880406,
+            0.961569
           ]
         }
       }
@@ -470,7 +470,7 @@
           "causal_fb_depth_max": 44,
           "parallel_layers_mean": 227.62,
           "inter_step_p50_us": 0.208,
-          "inter_step_p95_us": 0.416
+          "inter_step_p95_us": 0.376
         },
         "oldest": {
           "total_shots": 50,
@@ -490,8 +490,8 @@
           "causal_fb_depth_mean": 44.0,
           "causal_fb_depth_max": 44,
           "parallel_layers_mean": 236.1,
-          "inter_step_p50_us": 0.209,
-          "inter_step_p95_us": 0.416
+          "inter_step_p50_us": 0.249,
+          "inter_step_p95_us": 0.417
         },
         "weighted_2.0": {
           "total_shots": 50,
@@ -512,7 +512,7 @@
           "causal_fb_depth_max": 44,
           "parallel_layers_mean": 233.22,
           "inter_step_p50_us": 0.624,
-          "inter_step_p95_us": 0.916
+          "inter_step_p95_us": 0.917
         },
         "deadline_40": {
           "total_shots": 50,
@@ -600,8 +600,8 @@
           "causal_fb_depth_mean": 55.0,
           "causal_fb_depth_max": 55,
           "parallel_layers_mean": 616.76,
-          "inter_step_p50_us": 0.624,
-          "inter_step_p95_us": 1.041
+          "inter_step_p50_us": 0.625,
+          "inter_step_p95_us": 1.001
         },
         "weighted_2.0": {
           "total_shots": 50,
@@ -622,7 +622,7 @@
           "causal_fb_depth_max": 55,
           "parallel_layers_mean": 615.04,
           "inter_step_p50_us": 1.458,
-          "inter_step_p95_us": 2.084
+          "inter_step_p95_us": 2.125
         },
         "deadline_100": {
           "total_shots": 50,
@@ -643,7 +643,7 @@
           "causal_fb_depth_max": 55,
           "parallel_layers_mean": 613.54,
           "inter_step_p50_us": 0.541,
-          "inter_step_p95_us": 0.875
+          "inter_step_p95_us": 0.916
         }
       }
     }
@@ -656,6 +656,7 @@
         "ion-qccd": {
           "peak_live": 4,
           "pivot_policy": "weighted",
+          "effective_pivot_policy": "weighted",
           "topology": "qccd-zones:4x16",
           "sessions": 50,
           "logical_cx_total": 44550,
@@ -665,18 +666,34 @@
           "cx_overhead": 1.0,
           "routed_2q_depth_per_shot": 891.0,
           "live_bystander_passes_per_shot": 0.0,
-          "routing_us_per_step": 0.134,
+          "routing_us_per_step": 0.139,
+          "host_ctrl_us": 0.541,
+          "applied_ctrl_us": 0.68,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 3.779,
           "max_age_steps": 6.0,
-          "shot_ms": 362.46,
-          "mean_age_us": 2696.466,
-          "max_age_us": 4420.0,
-          "max_age_over_t2": 0.00442,
-          "heuristic_error_proxy": 0.024105
+          "shot_ms": 362.7988,
+          "hw_only_shot_ms": 362.46,
+          "mean_age_us": 2699.037,
+          "max_age_us": 4424.083,
+          "max_age_over_t2": 0.004424,
+          "hw_only_max_age_over_t2": 0.00442,
+          "heuristic_error_proxy": 0.024074
         },
         "neutral-atom": {
           "peak_live": 4,
           "pivot_policy": "deadline",
+          "effective_pivot_policy": "deadline",
           "topology": "grid:8x8",
           "sessions": 50,
           "logical_cx_total": 43085,
@@ -686,18 +703,34 @@
           "cx_overhead": 1.6859,
           "routed_2q_depth_per_shot": 1426.12,
           "live_bystander_passes_per_shot": 460.96,
-          "routing_us_per_step": 0.567,
+          "routing_us_per_step": 0.564,
+          "host_ctrl_us": 0.292,
+          "applied_ctrl_us": 0.856,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 3.779,
           "max_age_steps": 15.0,
-          "shot_ms": 555.2021,
-          "mean_age_us": 4113.381,
-          "max_age_us": 16829.0,
-          "max_age_over_t2": 0.16829,
+          "shot_ms": 555.6283,
+          "hw_only_shot_ms": 555.2021,
+          "mean_age_us": 4116.615,
+          "max_age_us": 16841.836,
+          "max_age_over_t2": 0.168418,
+          "hw_only_max_age_over_t2": 0.16829,
           "heuristic_error_proxy": 0.0
         },
         "sc-heavyhex": {
           "peak_live": 4,
           "pivot_policy": "hw-aware",
+          "effective_pivot_policy": "hw-aware",
           "topology": "heavy-hex:65",
           "sessions": 50,
           "logical_cx_total": 45050,
@@ -707,18 +740,34 @@
           "cx_overhead": 1.7538,
           "routed_2q_depth_per_shot": 1580.16,
           "live_bystander_passes_per_shot": 659.24,
-          "routing_us_per_step": 0.55,
+          "routing_us_per_step": 0.571,
+          "host_ctrl_us": 0.292,
+          "applied_ctrl_us": 0.863,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 3.779,
           "max_age_steps": 5.0,
-          "shot_ms": 0.8203,
-          "mean_age_us": 6.125,
-          "max_age_us": 8.35,
-          "max_age_over_t2": 0.055667,
+          "shot_ms": 1.2499,
+          "hw_only_shot_ms": 0.8203,
+          "mean_age_us": 9.385,
+          "max_age_us": 12.663,
+          "max_age_over_t2": 0.084418,
+          "hw_only_max_age_over_t2": 0.055667,
           "heuristic_error_proxy": 0.0
         },
         "ftqc-lattice": {
           "peak_live": 4,
           "pivot_policy": "lookahead",
+          "effective_pivot_policy": "lookahead",
           "topology": "grid:8x8",
           "sessions": 50,
           "logical_cx_total": 44550,
@@ -729,13 +778,28 @@
           "routed_2q_depth_per_shot": 1150.0,
           "live_bystander_passes_per_shot": 204.0,
           "routing_us_per_step": 0.494,
+          "host_ctrl_us": 0.584,
+          "applied_ctrl_us": 1.078,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 3.779,
           "max_age_steps": 6.0,
-          "shot_ms": 66.988,
-          "mean_age_us": 490.799,
-          "max_age_us": 982.0,
-          "max_age_over_t2": 9.8e-05,
-          "heuristic_error_proxy": 0.958504
+          "shot_ms": 67.5249,
+          "hw_only_shot_ms": 66.988,
+          "mean_age_us": 494.874,
+          "max_age_us": 988.469,
+          "max_age_over_t2": 9.9e-05,
+          "hw_only_max_age_over_t2": 9.8e-05,
+          "heuristic_error_proxy": 0.958309
         }
       }
     },
@@ -746,6 +810,7 @@
         "ion-qccd": {
           "peak_live": 10,
           "pivot_policy": "weighted",
+          "effective_pivot_policy": "weighted",
           "topology": "qccd-zones:4x16",
           "sessions": 50,
           "logical_cx_total": 24031,
@@ -756,17 +821,33 @@
           "routed_2q_depth_per_shot": 480.62,
           "live_bystander_passes_per_shot": 0.0,
           "routing_us_per_step": 0.17,
+          "host_ctrl_us": 0.583,
+          "applied_ctrl_us": 0.753,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 7.833,
           "max_age_steps": 84.0,
-          "shot_ms": 184.5266,
-          "mean_age_us": 6072.901,
-          "max_age_us": 70710.0,
-          "max_age_over_t2": 0.07071,
-          "heuristic_error_proxy": 0.06841
+          "shot_ms": 184.7072,
+          "hw_only_shot_ms": 184.5266,
+          "mean_age_us": 6078.796,
+          "max_age_us": 70773.212,
+          "max_age_over_t2": 0.070773,
+          "hw_only_max_age_over_t2": 0.07071,
+          "heuristic_error_proxy": 0.068314
         },
         "neutral-atom": {
           "peak_live": 10,
           "pivot_policy": "deadline",
+          "effective_pivot_policy": "deadline",
           "topology": "grid:8x8",
           "sessions": 50,
           "logical_cx_total": 25542,
@@ -776,18 +857,34 @@
           "cx_overhead": 2.9837,
           "routed_2q_depth_per_shot": 1304.04,
           "live_bystander_passes_per_shot": 1172.48,
-          "routing_us_per_step": 0.95,
+          "routing_us_per_step": 0.929,
+          "host_ctrl_us": 0.25,
+          "applied_ctrl_us": 1.179,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 7.833,
           "max_age_steps": 84.0,
-          "shot_ms": 268.1029,
-          "mean_age_us": 8653.732,
-          "max_age_us": 94025.0,
-          "max_age_over_t2": 0.94025,
+          "shot_ms": 268.3858,
+          "hw_only_shot_ms": 268.1029,
+          "mean_age_us": 8662.965,
+          "max_age_us": 94124.011,
+          "max_age_over_t2": 0.94124,
+          "hw_only_max_age_over_t2": 0.94025,
           "heuristic_error_proxy": 0.0
         },
         "sc-heavyhex": {
           "peak_live": 10,
           "pivot_policy": "hw-aware",
+          "effective_pivot_policy": "hw-aware",
           "topology": "heavy-hex:65",
           "sessions": 50,
           "logical_cx_total": 30643,
@@ -798,17 +895,33 @@
           "routed_2q_depth_per_shot": 2111.7,
           "live_bystander_passes_per_shot": 2775.88,
           "routing_us_per_step": 1.164,
+          "host_ctrl_us": 0.292,
+          "applied_ctrl_us": 1.456,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 7.833,
           "max_age_steps": 84.0,
-          "shot_ms": 0.5293,
-          "mean_age_us": 17.777,
-          "max_age_us": 221.62,
-          "max_age_over_t2": 1.477467,
+          "shot_ms": 0.8787,
+          "hw_only_shot_ms": 0.5293,
+          "mean_age_us": 29.18,
+          "max_age_us": 343.9,
+          "max_age_over_t2": 2.292669,
+          "hw_only_max_age_over_t2": 1.477467,
           "heuristic_error_proxy": 0.0
         },
         "ftqc-lattice": {
           "peak_live": 10,
           "pivot_policy": "lookahead",
+          "effective_pivot_policy": "lookahead",
           "topology": "grid:8x8",
           "sessions": 50,
           "logical_cx_total": 22966,
@@ -818,14 +931,29 @@
           "cx_overhead": 3.0784,
           "routed_2q_depth_per_shot": 1231.88,
           "live_bystander_passes_per_shot": 1198.64,
-          "routing_us_per_step": 0.857,
+          "routing_us_per_step": 0.882,
+          "host_ctrl_us": 0.708,
+          "applied_ctrl_us": 1.59,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 7.833,
           "max_age_steps": 94.0,
-          "shot_ms": 54.7775,
-          "mean_age_us": 1874.485,
-          "max_age_us": 26990.0,
-          "max_age_over_t2": 0.002699,
-          "heuristic_error_proxy": 0.940095
+          "shot_ms": 55.1592,
+          "hw_only_shot_ms": 54.7775,
+          "mean_age_us": 1886.942,
+          "max_age_us": 27139.477,
+          "max_age_over_t2": 0.002714,
+          "hw_only_max_age_over_t2": 0.002699,
+          "heuristic_error_proxy": 0.939814
         }
       }
     },
@@ -836,6 +964,7 @@
         "ion-qccd": {
           "peak_live": 23,
           "pivot_policy": "weighted",
+          "effective_pivot_policy": "weighted",
           "topology": "qccd-zones:4x16",
           "sessions": 20,
           "logical_cx_total": 31745,
@@ -845,18 +974,34 @@
           "cx_overhead": 1.0,
           "routed_2q_depth_per_shot": 1587.25,
           "live_bystander_passes_per_shot": 0.0,
-          "routing_us_per_step": 0.195,
+          "routing_us_per_step": 0.196,
+          "host_ctrl_us": 1.291,
+          "applied_ctrl_us": 1.487,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 19.838,
           "max_age_steps": 115.0,
-          "shot_ms": 627.608,
-          "mean_age_us": 20069.776,
-          "max_age_us": 98020.0,
-          "max_age_over_t2": 0.09802,
+          "shot_ms": 628.5521,
+          "hw_only_shot_ms": 627.608,
+          "mean_age_us": 20099.271,
+          "max_age_us": 98190.979,
+          "max_age_over_t2": 0.098191,
+          "hw_only_max_age_over_t2": 0.09802,
           "heuristic_error_proxy": 0.0
         },
         "neutral-atom": {
           "peak_live": 23,
           "pivot_policy": "deadline",
+          "effective_pivot_policy": "deadline",
           "topology": "grid:8x8",
           "sessions": 20,
           "logical_cx_total": 60541,
@@ -866,18 +1011,34 @@
           "cx_overhead": 3.9099,
           "routed_2q_depth_per_shot": 7926.3,
           "live_bystander_passes_per_shot": 11065.9,
-          "routing_us_per_step": 1.944,
+          "routing_us_per_step": 2.012,
+          "host_ctrl_us": 0.667,
+          "applied_ctrl_us": 2.679,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 19.838,
           "max_age_steps": 111.0,
-          "shot_ms": 713.9996,
-          "mean_age_us": 22216.166,
-          "max_age_us": 123507.0,
-          "max_age_over_t2": 1.23507,
+          "shot_ms": 715.7009,
+          "hw_only_shot_ms": 713.9996,
+          "mean_age_us": 22269.315,
+          "max_age_us": 123804.389,
+          "max_age_over_t2": 1.238044,
+          "hw_only_max_age_over_t2": 1.23507,
           "heuristic_error_proxy": 0.0
         },
         "sc-heavyhex": {
           "peak_live": 23,
           "pivot_policy": "hw-aware",
+          "effective_pivot_policy": "hw-aware",
           "topology": "heavy-hex:65",
           "sessions": 20,
           "logical_cx_total": 64776,
@@ -887,18 +1048,34 @@
           "cx_overhead": 5.1949,
           "routed_2q_depth_per_shot": 10998.35,
           "live_bystander_passes_per_shot": 20187.2,
-          "routing_us_per_step": 2.195,
+          "routing_us_per_step": 2.239,
+          "host_ctrl_us": 0.75,
+          "applied_ctrl_us": 2.989,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 19.838,
           "max_age_steps": 115.0,
-          "shot_ms": 1.9438,
-          "mean_age_us": 62.253,
-          "max_age_us": 350.02,
-          "max_age_over_t2": 2.333467,
+          "shot_ms": 3.8417,
+          "hw_only_shot_ms": 1.9438,
+          "mean_age_us": 121.544,
+          "max_age_us": 693.734,
+          "max_age_over_t2": 4.624892,
+          "hw_only_max_age_over_t2": 2.333467,
           "heuristic_error_proxy": 0.0
         },
         "ftqc-lattice": {
           "peak_live": 23,
           "pivot_policy": "lookahead",
+          "effective_pivot_policy": "lookahead",
           "topology": "grid:8x8",
           "sessions": 20,
           "logical_cx_total": 31401,
@@ -908,14 +1085,29 @@
           "cx_overhead": 5.3172,
           "routed_2q_depth_per_shot": 6293.7,
           "live_bystander_passes_per_shot": 10397.5,
-          "routing_us_per_step": 1.296,
+          "routing_us_per_step": 1.336,
+          "host_ctrl_us": 1.541,
+          "applied_ctrl_us": 2.877,
+          "includes_host_ctrl_latency": true,
+          "includes_routing_ctrl_latency": true,
+          "timing_components": [
+            "t_prep_us",
+            "t_1q_us",
+            "routed_2q_asap_us",
+            "t_ro_us",
+            "t_link_us",
+            "host_ctrl_p50_us",
+            "routing_ctrl_us_mean"
+          ],
           "mean_age_steps": 19.838,
           "max_age_steps": 119.0,
-          "shot_ms": 249.0443,
-          "mean_age_us": 8081.958,
-          "max_age_us": 46274.0,
-          "max_age_over_t2": 0.004627,
-          "heuristic_error_proxy": 0.546507
+          "shot_ms": 250.8711,
+          "hw_only_shot_ms": 249.0443,
+          "mean_age_us": 8139.029,
+          "max_age_us": 46616.348,
+          "max_age_over_t2": 0.004662,
+          "hw_only_max_age_over_t2": 0.004627,
+          "heuristic_error_proxy": 0.54453
         }
       }
     }
@@ -963,7 +1155,7 @@
           "max_age_over_t2": 0.0006
         }
       ],
-      "raw_stdout": "Circuit: tfim1d_100_3.qasm  (pivot=newest, shots=50)\nPeak live magic qubits: 4  |  Prepared/shot: 498  |  Reads/shot: 498 (explicit conditional-Clifford reads: 398)\nQubit lifetime (steps): mean=3.78, max=50\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":4,\"prepared_qubits\":24900,\"read_release\":24900,\"feedback_reads\":19900,\"frame_only_reads\":5000,\"basis_h\":27763,\"basis_s\":11566,\"parity_cx\":40513,\"qubit_step_area\":94100,\"retained_step_area\":69200,\"leaked_qubits\":0,\"causal_feedback_depth_max\":103,\"causal_feedback_depth_mean\":103.000,\"parallel_readout_layers\":497.480,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":24900,\"mean\":3.779,\"p50\":1.000,\"p95\":16.000,\"p99\":25.000,\"max\":50.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.771,\"in_shot_all_step_ctrl_us\":{\"count\":24900,\"mean\":0.363,\"p50\":0.250,\"p95\":0.666,\"p99\":0.791,\"max\":19.084,\"total_ms\":9.028},\"inter_step_ctrl_us\":{\"count\":24850,\"mean\":0.360,\"p50\":0.250,\"p95\":0.666,\"p99\":0.791,\"max\":19.084,\"total_ms\":8.957},\"feedback_step_ctrl_us\":{\"count\":19900,\"mean\":0.336,\"p50\":0.209,\"p95\":0.542,\"p99\":0.625,\"max\":19.084,\"total_ms\":6.684},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.037,\"p50\":0.042,\"p95\":0.083,\"p99\":0.084,\"max\":0.084,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.25 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 346.44      2628.8     36662.5      0.0367\nNeutral atom (NISQ)                554.71      4109.7     55603.5      0.5560\nSuperconducting (NISQ, 5us)          3.26        24.7       328.0      2.1867\nSuperconducting (FPGA, 0.2us)        0.87         6.5        88.0      0.5867\nLogical FTQC (d=17)                 55.56       413.1      5889.5      0.0006\n"
+      "raw_stdout": "Circuit: tfim1d_100_3.qasm  (pivot=newest, shots=50)\nPeak live magic qubits: 4  |  Prepared/shot: 498  |  Reads/shot: 498 (explicit conditional-Clifford reads: 398)\nQubit lifetime (steps): mean=3.78, max=50\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":4,\"prepared_qubits\":24900,\"read_release\":24900,\"feedback_reads\":19900,\"frame_only_reads\":5000,\"basis_h\":27763,\"basis_s\":11566,\"parity_cx\":40513,\"qubit_step_area\":94100,\"retained_step_area\":69200,\"leaked_qubits\":0,\"causal_feedback_depth_max\":103,\"causal_feedback_depth_mean\":103.000,\"parallel_readout_layers\":497.480,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":24900,\"mean\":3.779,\"p50\":1.000,\"p95\":16.000,\"p99\":25.000,\"max\":50.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.763,\"in_shot_all_step_ctrl_us\":{\"count\":24900,\"mean\":0.361,\"p50\":0.250,\"p95\":0.666,\"p99\":0.791,\"max\":17.459,\"total_ms\":8.991},\"inter_step_ctrl_us\":{\"count\":24850,\"mean\":0.359,\"p50\":0.250,\"p95\":0.666,\"p99\":0.791,\"max\":17.459,\"total_ms\":8.921},\"feedback_step_ctrl_us\":{\"count\":19900,\"mean\":0.335,\"p50\":0.209,\"p95\":0.542,\"p99\":0.625,\"max\":17.459,\"total_ms\":6.666},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.033,\"p50\":0.042,\"p95\":0.042,\"p99\":0.083,\"max\":0.083,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.25 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 346.44      2628.8     36662.5      0.0367\nNeutral atom (NISQ)                554.71      4109.7     55603.5      0.5560\nSuperconducting (NISQ, 5us)          3.26        24.7       328.0      2.1867\nSuperconducting (FPGA, 0.2us)        0.87         6.5        88.0      0.5867\nLogical FTQC (d=17)                 55.56       413.1      5889.5      0.0006\n"
     },
     "tfim1d_100_3_oldest": {
       "circuit": "examples/large/tfim1d_100_3.qasm",
@@ -973,41 +1165,41 @@
       "platforms": [
         {
           "platform": "Trapped ion (NISQ)",
-          "shot_ms": 364.57,
-          "mean_age_us": 2732.4,
-          "max_age_us": 4201.3,
+          "shot_ms": 364.59,
+          "mean_age_us": 2732.5,
+          "max_age_us": 4201.5,
           "max_age_over_t2": 0.0042
         },
         {
           "platform": "Neutral atom (NISQ)",
-          "shot_ms": 554.8,
-          "mean_age_us": 4110.2,
-          "max_age_us": 5473.3,
+          "shot_ms": 554.82,
+          "mean_age_us": 4110.4,
+          "max_age_us": 5473.5,
           "max_age_over_t2": 0.0547
         },
         {
           "platform": "Superconducting (NISQ, 5us)",
-          "shot_ms": 3.27,
-          "mean_age_us": 24.7,
-          "max_age_us": 33.0,
-          "max_age_over_t2": 0.22
+          "shot_ms": 3.29,
+          "mean_age_us": 24.9,
+          "max_age_us": 33.2,
+          "max_age_over_t2": 0.2214
         },
         {
           "platform": "Superconducting (FPGA, 0.2us)",
-          "shot_ms": 0.88,
-          "mean_age_us": 6.6,
-          "max_age_us": 9.0,
-          "max_age_over_t2": 0.06
+          "shot_ms": 0.9,
+          "mean_age_us": 6.7,
+          "max_age_us": 9.2,
+          "max_age_over_t2": 0.0614
         },
         {
           "platform": "Logical FTQC (d=17)",
-          "shot_ms": 58.63,
-          "mean_age_us": 430.7,
-          "max_age_us": 672.3,
+          "shot_ms": 58.65,
+          "mean_age_us": 430.8,
+          "max_age_us": 672.5,
           "max_age_over_t2": 0.0001
         }
       ],
-      "raw_stdout": "Circuit: tfim1d_100_3.qasm  (pivot=oldest, shots=50)\nPeak live magic qubits: 4  |  Prepared/shot: 498  |  Reads/shot: 498 (explicit conditional-Clifford reads: 398)\nQubit lifetime (steps): mean=3.78, max=5\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":4,\"prepared_qubits\":24900,\"read_release\":24900,\"feedback_reads\":19900,\"frame_only_reads\":5000,\"basis_h\":25197,\"basis_s\":10085,\"parity_cx\":45050,\"qubit_step_area\":94100,\"retained_step_area\":69200,\"leaked_qubits\":0,\"causal_feedback_depth_max\":103,\"causal_feedback_depth_mean\":103.000,\"parallel_readout_layers\":497.000,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":24900,\"mean\":3.779,\"p50\":4.000,\"p95\":5.000,\"p99\":5.000,\"max\":5.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.770,\"in_shot_all_step_ctrl_us\":{\"count\":24900,\"mean\":0.377,\"p50\":0.251,\"p95\":0.666,\"p99\":0.791,\"max\":25.667,\"total_ms\":9.376},\"inter_step_ctrl_us\":{\"count\":24850,\"mean\":0.374,\"p50\":0.251,\"p95\":0.666,\"p99\":0.751,\"max\":25.667,\"total_ms\":9.304},\"feedback_step_ctrl_us\":{\"count\":19900,\"mean\":0.353,\"p50\":0.250,\"p95\":0.583,\"p99\":0.625,\"max\":25.667,\"total_ms\":7.033},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.049,\"p50\":0.042,\"p95\":0.084,\"p99\":0.333,\"max\":0.333,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.25 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 364.57      2732.4      4201.3      0.0042\nNeutral atom (NISQ)                554.80      4110.2      5473.3      0.0547\nSuperconducting (NISQ, 5us)          3.27        24.7        33.0      0.2200\nSuperconducting (FPGA, 0.2us)        0.88         6.6         9.0      0.0600\nLogical FTQC (d=17)                 58.63       430.7       672.3      0.0001\n"
+      "raw_stdout": "Circuit: tfim1d_100_3.qasm  (pivot=oldest, shots=50)\nPeak live magic qubits: 4  |  Prepared/shot: 498  |  Reads/shot: 498 (explicit conditional-Clifford reads: 398)\nQubit lifetime (steps): mean=3.78, max=5\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":4,\"prepared_qubits\":24900,\"read_release\":24900,\"feedback_reads\":19900,\"frame_only_reads\":5000,\"basis_h\":25197,\"basis_s\":10085,\"parity_cx\":45050,\"qubit_step_area\":94100,\"retained_step_area\":69200,\"leaked_qubits\":0,\"causal_feedback_depth_max\":103,\"causal_feedback_depth_mean\":103.000,\"parallel_readout_layers\":497.000,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":24900,\"mean\":3.779,\"p50\":4.000,\"p95\":5.000,\"p99\":5.000,\"max\":5.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.772,\"in_shot_all_step_ctrl_us\":{\"count\":24900,\"mean\":0.382,\"p50\":0.291,\"p95\":0.667,\"p99\":0.792,\"max\":20.500,\"total_ms\":9.521},\"inter_step_ctrl_us\":{\"count\":24850,\"mean\":0.380,\"p50\":0.291,\"p95\":0.667,\"p99\":0.792,\"max\":20.500,\"total_ms\":9.450},\"feedback_step_ctrl_us\":{\"count\":19900,\"mean\":0.359,\"p50\":0.250,\"p95\":0.584,\"p99\":0.667,\"max\":20.500,\"total_ms\":7.143},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.040,\"p50\":0.042,\"p95\":0.083,\"p99\":0.125,\"max\":0.125,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.29 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 364.59      2732.5      4201.5      0.0042\nNeutral atom (NISQ)                554.82      4110.4      5473.5      0.0547\nSuperconducting (NISQ, 5us)          3.29        24.9        33.2      0.2214\nSuperconducting (FPGA, 0.2us)        0.90         6.7         9.2      0.0614\nLogical FTQC (d=17)                 58.65       430.8       672.5      0.0001\n"
     },
     "tfim2d_8x8_2_newest": {
       "circuit": "examples/large/tfim2d_8x8_2.qasm",
@@ -1019,39 +1211,39 @@
           "platform": "Trapped ion (NISQ)",
           "shot_ms": 167.38,
           "mean_age_us": 5489.8,
-          "max_age_us": 141771.0,
+          "max_age_us": 141771.2,
           "max_age_over_t2": 0.1418
         },
         {
           "platform": "Neutral atom (NISQ)",
           "shot_ms": 267.24,
           "mean_age_us": 8622.7,
-          "max_age_us": 219778.0,
+          "max_age_us": 219778.2,
           "max_age_over_t2": 2.1978
         },
         {
           "platform": "Superconducting (NISQ, 5us)",
           "shot_ms": 1.56,
           "mean_age_us": 50.8,
-          "max_age_us": 1282.4,
-          "max_age_over_t2": 8.5494
+          "max_age_us": 1282.6,
+          "max_age_over_t2": 8.5507
         },
         {
           "platform": "Superconducting (FPGA, 0.2us)",
           "shot_ms": 0.41,
           "mean_age_us": 13.2,
-          "max_age_us": 336.8,
-          "max_age_over_t2": 2.2454
+          "max_age_us": 337.0,
+          "max_age_over_t2": 2.2467
         },
         {
           "platform": "Logical FTQC (d=17)",
           "shot_ms": 26.17,
           "mean_age_us": 850.3,
-          "max_age_us": 22259.0,
+          "max_age_us": 22259.2,
           "max_age_over_t2": 0.0022
         }
       ],
-      "raw_stdout": "Circuit: tfim2d_8x8_2.qasm  (pivot=newest, shots=50)\nPeak live magic qubits: 10  |  Prepared/shot: 240  |  Reads/shot: 240 (explicit conditional-Clifford reads: 176)\nQubit lifetime (steps): mean=7.83, max=197\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":10,\"prepared_qubits\":12000,\"read_release\":12000,\"feedback_reads\":8800,\"frame_only_reads\":3200,\"basis_h\":10380,\"basis_s\":3693,\"parity_cx\":19744,\"qubit_step_area\":94000,\"retained_step_area\":82000,\"leaked_qubits\":0,\"causal_feedback_depth_max\":44,\"causal_feedback_depth_mean\":44.000,\"parallel_readout_layers\":227.780,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":12000,\"mean\":7.833,\"p50\":1.000,\"p95\":42.000,\"p99\":99.000,\"max\":197.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.373,\"in_shot_all_step_ctrl_us\":{\"count\":12000,\"mean\":0.269,\"p50\":0.208,\"p95\":0.416,\"p99\":0.501,\"max\":12.167,\"total_ms\":3.230},\"inter_step_ctrl_us\":{\"count\":11950,\"mean\":0.265,\"p50\":0.208,\"p95\":0.376,\"p99\":0.459,\"max\":12.167,\"total_ms\":3.162},\"feedback_step_ctrl_us\":{\"count\":8800,\"mean\":0.266,\"p50\":0.208,\"p95\":0.374,\"p99\":0.418,\"max\":12.167,\"total_ms\":2.337},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.037,\"p50\":0.041,\"p95\":0.083,\"p99\":0.166,\"max\":0.166,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.21 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 167.38      5489.8    141771.0      0.1418\nNeutral atom (NISQ)                267.24      8622.7    219778.0      2.1978\nSuperconducting (NISQ, 5us)          1.56        50.8      1282.4      8.5494\nSuperconducting (FPGA, 0.2us)        0.41        13.2       336.8      2.2454\nLogical FTQC (d=17)                 26.17       850.3     22259.0      0.0022\n"
+      "raw_stdout": "Circuit: tfim2d_8x8_2.qasm  (pivot=newest, shots=50)\nPeak live magic qubits: 10  |  Prepared/shot: 240  |  Reads/shot: 240 (explicit conditional-Clifford reads: 176)\nQubit lifetime (steps): mean=7.83, max=197\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":10,\"prepared_qubits\":12000,\"read_release\":12000,\"feedback_reads\":8800,\"frame_only_reads\":3200,\"basis_h\":10380,\"basis_s\":3693,\"parity_cx\":19744,\"qubit_step_area\":94000,\"retained_step_area\":82000,\"leaked_qubits\":0,\"causal_feedback_depth_max\":44,\"causal_feedback_depth_mean\":44.000,\"parallel_readout_layers\":227.780,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":12000,\"mean\":7.833,\"p50\":1.000,\"p95\":42.000,\"p99\":99.000,\"max\":197.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.372,\"in_shot_all_step_ctrl_us\":{\"count\":12000,\"mean\":0.275,\"p50\":0.209,\"p95\":0.416,\"p99\":0.584,\"max\":11.625,\"total_ms\":3.296},\"inter_step_ctrl_us\":{\"count\":11950,\"mean\":0.270,\"p50\":0.209,\"p95\":0.416,\"p99\":0.500,\"max\":11.625,\"total_ms\":3.226},\"feedback_step_ctrl_us\":{\"count\":8800,\"mean\":0.271,\"p50\":0.208,\"p95\":0.375,\"p99\":0.458,\"max\":11.625,\"total_ms\":2.383},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.038,\"p50\":0.042,\"p95\":0.083,\"p99\":0.167,\"max\":0.167,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.21 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 167.38      5489.8    141771.2      0.1418\nNeutral atom (NISQ)                267.24      8622.7    219778.2      2.1978\nSuperconducting (NISQ, 5us)          1.56        50.8      1282.6      8.5507\nSuperconducting (FPGA, 0.2us)        0.41        13.2       337.0      2.2467\nLogical FTQC (d=17)                 26.17       850.3     22259.2      0.0022\n"
     },
     "tfim2d_8x8_2_oldest": {
       "circuit": "examples/large/tfim2d_8x8_2.qasm",
@@ -1095,7 +1287,7 @@
           "max_age_over_t2": 0.0013
         }
       ],
-      "raw_stdout": "Circuit: tfim2d_8x8_2.qasm  (pivot=oldest, shots=50)\nPeak live magic qubits: 10  |  Prepared/shot: 240  |  Reads/shot: 240 (explicit conditional-Clifford reads: 176)\nQubit lifetime (steps): mean=7.83, max=84\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":10,\"prepared_qubits\":12000,\"read_release\":12000,\"feedback_reads\":8800,\"frame_only_reads\":3200,\"basis_h\":16479,\"basis_s\":5026,\"parity_cx\":30012,\"qubit_step_area\":94000,\"retained_step_area\":82000,\"leaked_qubits\":0,\"causal_feedback_depth_max\":44,\"causal_feedback_depth_mean\":44.000,\"parallel_readout_layers\":236.060,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":12000,\"mean\":7.833,\"p50\":4.000,\"p95\":23.000,\"p99\":52.000,\"max\":84.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.371,\"in_shot_all_step_ctrl_us\":{\"count\":12000,\"mean\":0.295,\"p50\":0.250,\"p95\":0.417,\"p99\":0.543,\"max\":12.458,\"total_ms\":3.539},\"inter_step_ctrl_us\":{\"count\":11950,\"mean\":0.290,\"p50\":0.250,\"p95\":0.417,\"p99\":0.501,\"max\":12.458,\"total_ms\":3.471},\"feedback_step_ctrl_us\":{\"count\":8800,\"mean\":0.299,\"p50\":0.250,\"p95\":0.416,\"p99\":0.499,\"max\":12.458,\"total_ms\":2.627},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.037,\"p50\":0.042,\"p95\":0.083,\"p99\":0.167,\"max\":0.167,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.25 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 208.57      6902.9     78411.0      0.0784\nNeutral atom (NISQ)                267.47      8630.8     93648.0      0.9365\nSuperconducting (NISQ, 5us)          1.59        51.9       559.3      3.7290\nSuperconducting (FPGA, 0.2us)        0.44        14.3       156.1      1.0410\nLogical FTQC (d=17)                 33.33      1096.2     12630.0      0.0013\n"
+      "raw_stdout": "Circuit: tfim2d_8x8_2.qasm  (pivot=oldest, shots=50)\nPeak live magic qubits: 10  |  Prepared/shot: 240  |  Reads/shot: 240 (explicit conditional-Clifford reads: 176)\nQubit lifetime (steps): mean=7.83, max=84\nLatency profile: {\"schema\":1,\"backend\":\"null-controller\",\"sessions\":50,\"peak_live\":10,\"prepared_qubits\":12000,\"read_release\":12000,\"feedback_reads\":8800,\"frame_only_reads\":3200,\"basis_h\":16479,\"basis_s\":5026,\"parity_cx\":30012,\"qubit_step_area\":94000,\"retained_step_area\":82000,\"leaked_qubits\":0,\"causal_feedback_depth_max\":44,\"causal_feedback_depth_mean\":44.000,\"parallel_readout_layers\":236.060,\"max_parallel_batch\":2,\"qubit_lifetime_steps\":{\"count\":12000,\"mean\":7.833,\"p50\":4.000,\"p95\":23.000,\"p99\":52.000,\"max\":84.000},\"offline_compile_ms\":-1.000,\"backend_sim_ms\":0.383,\"in_shot_all_step_ctrl_us\":{\"count\":12000,\"mean\":0.300,\"p50\":0.250,\"p95\":0.457,\"p99\":0.583,\"max\":11.542,\"total_ms\":3.605},\"inter_step_ctrl_us\":{\"count\":11950,\"mean\":0.296,\"p50\":0.250,\"p95\":0.417,\"p99\":0.541,\"max\":11.542,\"total_ms\":3.537},\"feedback_step_ctrl_us\":{\"count\":8800,\"mean\":0.303,\"p50\":0.250,\"p95\":0.417,\"p99\":0.500,\"max\":11.542,\"total_ms\":2.667},\"post_shot_ctrl_us\":{\"count\":50,\"mean\":0.036,\"p50\":0.042,\"p95\":0.083,\"p99\":0.166,\"max\":0.166,\"total_ms\":0.002}}\n\n=== Hardware Feasibility Scorecard (ctrl p50 = 0.25 us) ===\nPlatform profile                 Shot(ms) MeanAge(us)  MaxAge(us)   MaxAge/T2\n-----------------------------------------------------------------------------\nTrapped ion (NISQ)                 208.57      6902.9     78411.0      0.0784\nNeutral atom (NISQ)                267.47      8630.8     93648.0      0.9365\nSuperconducting (NISQ, 5us)          1.59        51.9       559.3      3.7290\nSuperconducting (FPGA, 0.2us)        0.44        14.3       156.1      1.0410\nLogical FTQC (d=17)                 33.33      1096.2     12630.0      0.0013\n"
     }
   },
   "task2": {
@@ -1127,7 +1319,7 @@
       "rus_guarantee_valid": true,
       "weighted_sum": 1.010769,
       "weighted_stderr": 0.054428,
-      "total_wall_s": 0.030513,
+      "total_wall_s": 0.030727,
       "observables": [
         {
           "label": "0.5 X0",
@@ -1252,7 +1444,7 @@
       ],
       "status": "ok",
       "rc": 0,
-      "subproc_wall_ms": 35.913,
+      "subproc_wall_ms": 34.444,
       "flags": [
         "--cap",
         "2",
@@ -1284,7 +1476,7 @@
         "hw_cost_after": 22.567179,
         "samples": 703,
         "probability": 0.391181,
-        "total_wall_s": 0.012054
+        "total_wall_s": 0.012349
       },
       "1": {
         "over_cap": 1,
@@ -1297,7 +1489,7 @@
         "hw_cost_after": 19.593531,
         "samples": 1383,
         "probability": 0.387006,
-        "total_wall_s": 0.019755
+        "total_wall_s": 0.020026
       },
       "2": {
         "over_cap": 2,
@@ -1310,7 +1502,7 @@
         "hw_cost_after": 17.419916,
         "samples": 2734,
         "probability": 0.388076,
-        "total_wall_s": 0.034111
+        "total_wall_s": 0.034739
       }
     }
   },
@@ -1330,7 +1522,7 @@
         "depol_2q_hits": 5756,
         "t2_hits": 1875,
         "proj_faults": 0,
-        "total_wall_s": 4.749264,
+        "total_wall_s": 4.725978,
         "raw_noisy": {
           "sessions": 50000,
           "peak_live": 12,
@@ -1368,7 +1560,7 @@
         "depol_2q_hits": 3821,
         "t2_hits": 642,
         "proj_faults": 0,
-        "total_wall_s": 0.640622,
+        "total_wall_s": 0.644398,
         "raw_noisy": {
           "sessions": 50000,
           "peak_live": 7,
@@ -1406,7 +1598,7 @@
         "depol_2q_hits": 3386,
         "t2_hits": 430,
         "proj_faults": 0,
-        "total_wall_s": 0.594284,
+        "total_wall_s": 0.60534,
         "raw_noisy": {
           "sessions": 50000,
           "peak_live": 5,

@@ -6,7 +6,7 @@ Run `make paper-check` at the repository root with Make, a C++17 compiler and Py
 
 | Claim | How to check it | Scope |
 | --- | --- | --- |
-| Task 1 can consume seven states and peak at three | Compare [layers](../examples/paper/chain_layers.qasm) and [sweep](../examples/paper/chain_sweep.qasm). Use the first three JSON rows. | Figure 1 and Table 6 (Appendix F.2) in the theory paper. The two orders are supplied explicitly. |
+| Task 1 can consume seven states and peak at three | Compare [layers](../examples/paper/chain_layers.qasm) and [sweep](../examples/paper/chain_sweep.qasm). Use the first three JSON rows. | Figure 1 and Table 5 (Appendix F.2) in the theory paper. The two orders are supplied explicitly. |
 | Early readouts give a peak at most min(n+1, floor(t/2)+1, floor((t+m)/3)+1) | The layered order with early readouts has peak four, saturating the full-readout bound for this order. | For t positive, fixed unmerged T injections and m commuting readouts with optimal completion (single-readout slope t/3). A lower bound for a fixed list uses the joint injection and output measurement on arbitrary inputs. |
 | A CS or CCZ resource occupies two or three slots on arrival | Compare native and synthesized pairs in [examples/paper](../examples/paper/). See [gadget tests](../tests/test_magic_gadgets.cpp). | Whole blocks, counting the incoming state. Consumed qubits and live slots measure different costs. |
 | A hybrid plan fits a specified cap | Compare the four rows with `modeled_peak` and check `live` and `counters.peak_live`. The [cap tests](../tests/test_hybrid_cap.cpp) also exercise channel identities. | The model covers the selected plan. A maximum over sampled trajectories alone cannot certify all branches. |

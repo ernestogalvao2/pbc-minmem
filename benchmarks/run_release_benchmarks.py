@@ -887,7 +887,7 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                 n_cz_ref = meta["native_2q_gates"] - meta["n_iswap_total"]
                 flags = [
                     "--mbqc", "--reorder", "--complete-readouts", mode,
-                    "--pivot-policy", "oldest", "--null-backend", "--profile-latency",
+                    "--null-backend", "--profile-latency",
                     "--hw-report", "--target-arch", "sc-heavyhex",
                     "--shots", "10", "--threads", "1", "--seed", "7",
                 ]
@@ -920,10 +920,19 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                     "routed_cx_total": rr.get("routed_cx"),
                     "cx_overhead": round(rcx / max(1e-9, a2a), 4),
                     "sc_shot_ms": rr.get("shot_ms"),
+                    "sc_hw_only_shot_ms": rr.get("hw_only_shot_ms"),
                     "sc_mean_age_us": rr.get("mean_age_us"),
                     "sc_max_age_us": rr.get("max_age_us"),
                     "sc_max_age_over_t2": rr.get("max_age_over_t2"),
+                    "sc_hw_only_max_age_over_t2": rr.get("hw_only_max_age_over_t2"),
                     "sc_heuristic_error_proxy": rr.get("heuristic_error_proxy"),
+                    "effective_pivot_policy": rr.get("effective_pivot_policy", d.get("pivot_policy")),
+                    "host_ctrl_us": rr.get("host_ctrl_us"),
+                    "routing_ctrl_us_mean": rr.get("routing_ctrl_us_mean"),
+                    "applied_ctrl_us": rr.get("applied_ctrl_us"),
+                    "includes_host_ctrl_latency": rr.get("includes_host_ctrl_latency"),
+                    "includes_routing_ctrl_latency": rr.get("includes_routing_ctrl_latency"),
+                    "timing_components": rr.get("timing_components"),
                     "status": "ok",
                 })
             if w_vals:
@@ -950,6 +959,8 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                     "sc_shot_ms_median": round(statistics.median(shot_ms_vals), 4) if shot_ms_vals else None,
                     "sc_max_age_over_t2_median": round(statistics.median(age_t2_vals), 4) if age_t2_vals else None,
                     "sc_heuristic_error_proxy_median": round(statistics.median(proxy_vals), 6) if proxy_vals else None,
+                    "effective_pivot_policy": per_seed[-1].get("effective_pivot_policy") if per_seed else None,
+                    "timing_components": per_seed[-1].get("timing_components") if per_seed else None,
                 }
                 summary_rows.append(srow)
                 print(
@@ -962,7 +973,10 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
 
     save_json(out_dir / "bench_sycamore_transition.json", {
         "meta": host_meta(),
-        "description": "10-seed Sycamore-inspired 53q OTOC (K=20, N_D=20..40) with per-shot all-to-all & routed 2Q counts and unified single-clock hardware timing",
+        "description": "10-seed Sycamore-inspired 53q OTOC (K=20, N_D=20..40) with per-shot all-to-all & routed 2Q counts under sc-heavyhex default hw-aware pivot policy and unified single-clock hardware + host/routing controller timing",
+        "effective_pivot_policy": "hw-aware",
+        "includes_host_ctrl_latency": True,
+        "includes_routing_ctrl_latency": True,
         "summary": summary_rows,
         "per_seed": per_seed,
     })
@@ -1124,6 +1138,7 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
             routing[cname]["architectures"][arch] = {
                 "peak_live": lp["peak_live"],
                 "pivot_policy": d.get("pivot_policy"),
+                "effective_pivot_policy": rr.get("effective_pivot_policy", d.get("pivot_policy")),
                 "topology": rr.get("topology"),
                 "sessions": ns,
                 "logical_cx_total": rr["all_to_all_cx"],
@@ -1134,12 +1149,19 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
                 "routed_2q_depth_per_shot": round(rr["routed_2q_depth"] / ns, 2),
                 "live_bystander_passes_per_shot": round(rr["live_bystander_passes"] / ns, 2),
                 "routing_us_per_step": rr["routing_ctrl_us_mean"],
+                "host_ctrl_us": rr.get("host_ctrl_us"),
+                "applied_ctrl_us": rr.get("applied_ctrl_us"),
+                "includes_host_ctrl_latency": rr.get("includes_host_ctrl_latency"),
+                "includes_routing_ctrl_latency": rr.get("includes_routing_ctrl_latency"),
+                "timing_components": rr.get("timing_components"),
                 "mean_age_steps": lp["qubit_lifetime_steps"]["mean"],
                 "max_age_steps": lp["qubit_lifetime_steps"]["max"],
                 "shot_ms": rr.get("shot_ms"),
+                "hw_only_shot_ms": rr.get("hw_only_shot_ms"),
                 "mean_age_us": rr.get("mean_age_us"),
                 "max_age_us": rr.get("max_age_us"),
                 "max_age_over_t2": rr.get("max_age_over_t2"),
+                "hw_only_max_age_over_t2": rr.get("hw_only_max_age_over_t2"),
                 "heuristic_error_proxy": rr.get("heuristic_error_proxy"),
             }
             rec = routing[cname]["architectures"][arch]
@@ -1421,7 +1443,12 @@ def run_clifft_method(ext_py: str, qasm: str, shots: int, timeout_s: float = 60.
 def run_aer_method(aer_py: str, qasm: str, method: str, shots: int, timeout_s: float = 60.0) -> Dict[str, Any]:
     n = count_qasm_original_qubits(qasm)
     if method == "statevector" and n >= 30:
-        return {"status": "predicted_infeasible", "reason": f"dense 2^{n} statevector exceeds 32 GB RAM", "n_qubits": n}
+        vec_gib = (1 << n) * 16 // (1024**3)
+        return {
+            "status": "policy_excluded",
+            "reason": f"excluded by n>=30 policy ({vec_gib} GiB dense 2^{n} complex128 vector plus Aer workspace)",
+            "n_qubits": n,
+        }
     code = (
         "import json, sys, time\n"
         "from qiskit import QuantumCircuit, transpile\n"

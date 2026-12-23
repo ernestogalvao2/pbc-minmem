@@ -8,7 +8,7 @@ repository-code: "https://github.com/ernestogalvao2/pbc-minmem"
 authors:
   - family-names: "Galvão"
     given-names: "Ernesto F."
-    affiliation: "International Iberian Nanotechnology Laboratory (INL) and Universidade Federal Fluminense (UFF)"
+    affiliation: "Universidade Federal Fluminense (UFF) and International Iberian Nanotechnology Laboratory (INL)"
 license: MIT
 keywords:
   - quantum computing

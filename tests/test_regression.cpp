@@ -253,6 +253,7 @@ int main() {
         require(std::stoi(json_raw_field(r2_bad, "rus_failures")) > 0, "Task 2 rus_cap=1 must report rus_failures > 0");
         require(json_raw_field(r2_bad, "rus_guarantee_valid") == "false", "Task 2 rus_cap=1 must invalidate guarantee");
         require(std::stod(json_raw_field(r2_bad, "rus_sys_error_bound")) >= 0.5, "Task 2 rus_cap=1 sys_error_bound < 0.5");
+        require(json_has_key(r2_bad, "static_samples_ref_status"), "Task 2 JSON missing static_samples_ref_status");
         require(!json_has_key(r2_bad, "confidence"), "Task 2 rus_cap=1 must omit confidence claim: " + r2_bad);
 
         PbcTask2CapOptions o2_ok = o2_bad;
@@ -572,6 +573,10 @@ int main() {
             "except ValueError:\n"
             "    ok = True\n"
             "assert ok, 'from_qasm3 did not reject post-measurement gate'\n"
+            "q2_ol = from_qasm3('OPENQASM 3.0; include \\\"stdgates.inc\\\"; qubit[1] q; bit[1] c; x q[0]; c[0] = measure q[0];')\n"
+            "assert 'x q[0];' in q2_ol and 'measure q[0] -> c[0];' in q2_ol, q2_ol\n"
+            "q2_qs = from_qasm3('include \\\"a;b.inc\\\"; qubit[1] q; bit[1] c; x q[0]; // cmt; x\\nc[0] = measure q[0];')\n"
+            "assert 'x q[0];' in q2_qs, q2_qs\n"
             "ok = False\n"
             "try:\n"
             "    from_stim('T 0\\nM 0\\nX 0\\n')\n"

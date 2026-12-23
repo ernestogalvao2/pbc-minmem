@@ -29,7 +29,7 @@ Read `Histogram` as counts for the requested classical outputs. **Histogram bit-
 | `--target-arch ARCH` / `--hw-profile FILE` | Wrap any `LiveBackend` in `RoutedLiveBackend` with declarative topology/calibration JSON (`ion-qccd`, `neutral-atom`, `sc-heavyhex`, `ftqc-lattice` presets in `profiles/`). Zero-SWAP slot recycling and KMB 2-approx Steiner-tree routing accounting with exact 4-pass parity fan-in; prints applied defaults without overriding explicit CLI flags. |
 | `--hw-report` | Single-pass 5-platform timing and `MaxAge/T2` scorecard (implies `--profile-latency`). |
 | `--noisy-backend` / `--blast-radius` | Modular opt-in Pauli/Kraus noisy trajectory simulator behind `LiveBackend` (`<=26` live, `--noise-preset`, `--noise-only`) and per-read feedback blast-radius profiling (optional diagnostic hooks: `--mitigate rem\|protect-k\|zne\|pec`). |
-| `--dummy` | **Dummy-outcome structural probe:** replaces statevector probabilities with coin flips. Its histogram has no Born-probability interpretation, but its structural counts (`live_probe`, measured Paulis, compiled depth/CX, and scaling) remain informative even for circuits far beyond the 26-qubit dense CPU statevector ceiling. |
+| `--dummy` | **Dummy-outcome structural probe:** replaces statevector probabilities with coin flips. Its histogram has no Born-probability interpretation. Remaining magic qubits and peak live register (`live_probe`) remain exact invariants on discrete Clifford+T/CS/CCZ schedules; `compiled_depth`, `compiled_cx`, and `num_measured` are sampled-branch counters along the coin-flip trajectory. |
 | `--null-backend` | Mock (no-op) `LiveBackend` that skips quantum statevector simulation, validates/tallies gate masks, and returns synthetic coin-flip bits in nanoseconds (up to **63** live qubits via `uint64_t` masks). Isolates pure classical controller latency and routing overhead while exercising the real hardware-callback loop; omits physical histograms/probabilities. |
 | `--profile-latency` | Measures offline compilation time, per-step in-shot classical decision latency (`p50`/`p95`/`p99`/`max` in µs, strictly excluding backend simulation), post-shot reconstruction time, feedback-gating vs. frame-only reads, causal feedback depth, and per-qubit lifetime statistics. |
 | `--trace-shot FILE` | Writes shot 0's exact sequence of `prepare` and `measure_release` operations as JSONL. |
@@ -38,7 +38,7 @@ Read `Histogram` as counts for the requested classical outputs. **Histogram bit-
 
 The postprocessing summary can include auxiliary wires. The historical Scheme 1 resource estimate uses a different measurement construction from the adapter. Use `peak_live` and `parity_cx` in the final reference JSON for the operations the adapter actually processed. Neither resource count is a full device layout.
 
-For non-dyadic rotations, `--rus-cap` (`1..52`, default `20`) bounds a repeat-until-success ladder (angles within relative $10^{-9}$ of a dyadic multiple of $\pi$ snap to exact short ladders). Monitor the reported failures (`rus_failures`, `rus_failure_prob_bound`, `rus_sys_error_bound`); physical CLI runs exit with code `2` on Task 1 failures or invalid Task 2 error budgets unless `--allow-rus-failure` is passed.
+For non-dyadic rotations, `--rus-cap` (`1..52`, default `20`) bounds a repeat-until-success ladder (angles within relative $10^{-9}$ of a dyadic multiple of $\pi$ snap to exact short ladders). Monitor the reported failures (`rus_failures`, `rus_failure_prob_bound`, `rus_sys_error_bound`). Unless `--allow-rus-failure` is passed, physical CLI runs exit with code `2` on **Task 1** when `rus_failures > 0`, and on **Task 2** (`--cap`, `--observables`) only when `!rus_guarantee_valid` ($\varepsilon_{\mathrm{sys}} \ge \varepsilon$), not when individual shots fail inside a valid bound. Task 2 JSON also emits `static_samples_ref_status` (`"ok"`, `"infeasible"`, `"overflow"`, or `"not_computed"`) alongside `static_samples_ref`.
 
 ### Try a joint basis
 
@@ -75,15 +75,16 @@ done
 | --- | --- | --- | --- |
 | `sample(..., group_mode=...)` | `"reorder"` | `"none"` | Supports `"none"`, `"merge-commuting"`, `"free-groups"`, `"two-sided"`, `"reorder"` |
 | `sample(..., pivot_policy=...)` | `"newest"` | `"newest"` | Supports all 6 policies: `newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware` |
+| `profile(..., group_mode=..., pivot_policy=...)` | `"reorder"`, `"oldest"` | `"none"`, `"newest"` | Also defaults `shots=20`, `complete_readouts="off"`, `rus_cap=20`, `hw_report=True` (with `threads=1`, `null_backend=True`, `profile_latency=True`) |
 | `hybrid_cap(..., precision=...)` | `0.05` | `0.01` | Probability tolerance $\varepsilon \in (0,1)$ |
 | `hybrid_cap(..., adaptive=..., opt_sampling=...)` | `True`, `True` | `False`, `False` | Adaptive tree + binomial bound enabled by default |
 | `hybrid_cap(..., seed=...)` / `profile(..., seed=...)` | `7` | `0` (random) | Deterministic default seed in Python API |
-| `allow_rus_failure` | `False` | `False` | Consistent across ctypes and CLI fallback (raises `RuntimeError` when False and RUS fails/invalid) |
+| `allow_rus_failure` | `False` | `False` | Consistent across ctypes and CLI (raises `RuntimeError` when `False` on Task 1 `rus_failures > 0` or Task 2 `!rus_guarantee_valid`) |
 | `from_qasm3()` / `from_stim()` | — | — | Reject unsupported mid-circuit measurements followed by gates rather than reordering them |
 
 ## Reproducing a run
 
-Use a fixed positive seed and one thread for checks. Zero draws a random seed and prints the effective seed in both stdout and JSON. Task 1 hashes `(seed, shot)` with SplitMix64 so adjacent seeds produce independent shot streams. Monte Carlo streams may differ between C++ standard libraries (`libc++` on macOS vs. `libstdc++` on Linux); compare distributions across platforms. Use fresh working paths (`--work-dir`) for parallel runs. Consult the [full options](cli.md) for filenames and tuning controls.
+Use a fixed positive seed and one thread for checks. Zero draws a random seed and prints the effective seed in both stdout and JSON. Standard Task 1 hashes `(seed, shot)` with SplitMix64 so adjacent seeds produce independent shot streams; Task 1's custom `--readout-only-m1` sampler advances a single `mt19937_64` stream seeded from `seed`; Task 2 `--cap --readout-only-m1` uses multi-word SplitMix64 `ro_shot_seed(base_seed, stream_id, shot)` with distinct stream IDs for direct sampling, tree traversal, and leaf sampling (adjacent-seed independent and thread-invariant). Monte Carlo streams may differ between C++ standard libraries (`libc++` on macOS vs. `libstdc++` on Linux); compare distributions across platforms. Use fresh working paths (`--work-dir`) for parallel runs. Consult the [full options](cli.md) for filenames and tuning controls.
 
 ## Funding and Infrastructure Acknowledgement
 

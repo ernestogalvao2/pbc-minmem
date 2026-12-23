@@ -456,6 +456,7 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
            << ",\"n_compiled\":" << r.n_compiled
            << ",\"samples\":" << r.nr_samples
            << ",\"static_samples_ref\":" << r.static_samples_ref
+           << ",\"static_samples_ref_status\":\"" << json_escape(r.static_samples_ref_status) << "\""
            << ",\"l1_norm\":" << r.l1_norm
            << ",\"rus_cap\":" << r.rus_cap_used
            << ",\"rus_max_ladders\":" << r.rus_max_ladders

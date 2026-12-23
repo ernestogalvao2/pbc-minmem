@@ -3806,7 +3806,7 @@ static RusBudget compute_rus_budget(int max_ladders, int rus_cap,
     b.stat_precision = requested_precision;
     if (b.max_ladders <= 0) return b;
     const double p_fail = rus_per_shot_failure_bound(b.max_ladders, rus_cap);
-    b.sys_error_bound = std::min(1.0, std::max(0.0, lambda_abs) * p_fail);
+    b.sys_error_bound = std::max(0.0, lambda_abs) * p_fail;
     if (b.sys_error_bound >= requested_precision) {
         b.guarantee_valid = false;
         b.stat_precision = requested_precision;
@@ -3829,6 +3829,12 @@ inline uint64_t ro_splitmix64(uint64_t x) {
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
     return x ^ (x >> 31);
+}
+
+inline uint64_t ro_shot_seed(uint64_t base_seed, uint64_t stream_id, uint64_t shot_idx) {
+    uint64_t h = ro_splitmix64(base_seed ^ (stream_id * 0x9e3779b97f4a7c15ULL));
+    h = ro_splitmix64(h ^ (shot_idx + 0xbf58476d1ce4e5b9ULL));
+    return ro_splitmix64(h ^ (base_seed * 0x94d049bb133111ebULL) ^ stream_id);
 }
 
 inline void copy_ro_telemetry(CapResult& dst, const CapResult& src) {
@@ -3962,6 +3968,11 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         res.l1_norm = 1.0;
         res.nr_samples = N64;
         res.n_compiled = (ro_root->method == "triv0" ? 0 : 1);
+        res.rus_cap_used = opt.rus_cap;
+        res.rus_max_ladders = 0;
+        res.rus_sys_error_bound = 0.0;
+        res.rus_stat_precision = opt.precision;
+        res.rus_guarantee_valid = true;
         res.plan_time_s = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - wall0).count();
         res.xi.resize(static_cast<size_t>(N), 1.0);
@@ -3978,7 +3989,7 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
             int ov = 0;
             for (int64_t s = lo; s < hi; ++s) {
                 const auto sr = sample_readout_only_m1_shot(
-                    sampler, base_seed + static_cast<uint64_t>(s), root_opts);
+                    sampler, ro_shot_seed(base_seed, 1ULL, static_cast<uint64_t>(s)), root_opts);
                 if (sr.outcome) ++c1;
                 res.xi[static_cast<size_t>(s)] = sr.outcome ? -1.0 : 1.0;
                 if (sr.w_sim > mx) mx = sr.w_sim;
@@ -4317,6 +4328,11 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
     res.worst_reg = root_node->w_sim_max;
     res.exact = true;
     res.n_compiled = static_cast<int>(leaf_results.size());
+    res.rus_cap_used = opt.rus_cap;
+    res.rus_max_ladders = 0;
+    res.rus_sys_error_bound = 0.0;
+    res.rus_stat_precision = opt.precision;
+    res.rus_guarantee_valid = true;
     res.plan_time_s = std::chrono::duration<double>(
         std::chrono::steady_clock::now() - wall0).count();
     res.xi.resize(static_cast<size_t>(N), 0.0);
@@ -4333,8 +4349,8 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         int mx = 0;
         int ov = 0;
         for (int64_t s = lo; s < hi; ++s) {
-            const uint64_t shot_seed = ro_splitmix64(base_seed + static_cast<uint64_t>(s));
-            std::mt19937_64 prng(shot_seed);
+            const uint64_t tree_seed = ro_shot_seed(base_seed, 2ULL, static_cast<uint64_t>(s));
+            std::mt19937_64 prng(tree_seed);
             int node = 0;
             int sg = 1;
             while (!flat[static_cast<size_t>(node)].is_leaf) {
@@ -4360,7 +4376,7 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
             const int lid = flat[static_cast<size_t>(node)].leaf_id;
             const auto sr = sample_readout_only_m1_shot(
                 leaf_samplers[static_cast<size_t>(lid)],
-                shot_seed ^ 0xa5a5a5a5a5a5a5a5ULL, node_opts);
+                ro_shot_seed(base_seed, 3ULL, static_cast<uint64_t>(s)), node_opts);
             const double xi_val = static_cast<double>(sg) * z_eff * (sr.outcome ? -1.0 : 1.0);
             res.xi[static_cast<size_t>(s)] = xi_val;
             sum_xi += static_cast<long double>(xi_val);
@@ -4569,6 +4585,7 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
             }
             int64_t static_N = 0;
             bool static_valid = (sel.reg <= opt.cap);
+            std::string static_status = static_valid ? "ok" : "infeasible";
             if (static_valid) {
                 try {
                     const double l1sq_r = static_l1sq_r(sel.V);
@@ -4578,9 +4595,11 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
                 } catch (const std::overflow_error&) {
                     if (!opt.adaptive) throw;
                     static_N = 0;
+                    static_status = "overflow";
                 }
             }
             res.static_samples_ref = static_N;
+            res.static_samples_ref_status = static_status;
             if (use_adapt && !opt.ctrl_reject_leaves && static_valid && static_N > 0 && adapt_N >= static_N)
                 use_adapt = false;
             if (!use_adapt && !static_valid)
@@ -5136,6 +5155,7 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
 
     int64_t static_N = 0;
     bool static_valid = (opt.ctrl_identity_select || sel.reg <= opt.cap);
+    std::string static_status = static_valid ? "ok" : "infeasible";
     if (static_valid) {
         const double l1sq_s = static_l1sq(sel.V);
         try {
@@ -5145,9 +5165,11 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
         } catch (const std::overflow_error&) {
             if (!opt.adaptive) throw;
             static_N = 0;
+            static_status = "overflow";
         }
     }
     res.static_samples_ref = static_N;
+    res.static_samples_ref_status = static_status;
 
     // Also try pruning the static robust tree if static succeeded within exact range
     if (opt.adaptive && !opt.ctrl_identity_select && res.reg_base > opt.cap &&

@@ -207,16 +207,51 @@ class RoutedLiveBackend final : public LiveBackend {
     double mean_t2_us_ = 150.0;
     std::vector<double> centrality_; // mean err_dist from p to all others
 
+    struct AgeTerm {
+        double base_val = 0.0;
+        double ctrl_coeff = 0.0;
+    };
+    struct ShotErrTerm {
+        double err_base = 0.0;
+        double idle_ctrl_coeff = 0.0;
+    };
+    static constexpr size_t MAX_STORED_SHOTS = 250000;
+
+    static void update_frontier(std::vector<AgeTerm>& frontier, double base_val, double ctrl_coeff) {
+        for (const auto& p : frontier) {
+            if (p.base_val >= base_val && p.ctrl_coeff >= ctrl_coeff) return;
+        }
+        frontier.erase(
+            std::remove_if(frontier.begin(), frontier.end(),
+                           [&](const AgeTerm& p) {
+                               return p.base_val <= base_val && p.ctrl_coeff <= ctrl_coeff;
+                           }),
+            frontier.end());
+        frontier.push_back({base_val, ctrl_coeff});
+    }
+
+    static double eval_frontier(const std::vector<AgeTerm>& frontier, double ctrl_us) {
+        double best = 0.0;
+        for (const auto& p : frontier) {
+            best = std::max(best, p.base_val + p.ctrl_coeff * ctrl_us);
+        }
+        return best;
+    }
+
     // Per-shot fixed logical-to-physical mapping
     bool in_shot_ = false;
+    std::string effective_pivot_policy_ = "unspecified";
     std::vector<int> slot_to_phys_;
     std::vector<int> phys_to_slot_;
     std::vector<double> phys_birth_us_;
+    std::vector<int> phys_birth_ctrl_steps_;
     double shot_clock_us_ = 0.0;
+    int shot_ctrl_steps_ = 0;
     double shot_err_1q_ = 0.0;
     double shot_err_2q_ = 0.0;
     double shot_err_ro_ = 0.0;
     double shot_err_idle_ = 0.0;
+    double shot_idle_ctrl_coeff_ = 0.0;
 
     // Aggregated metrics
     uint64_t shots_ = 0;
@@ -226,15 +261,21 @@ class RoutedLiveBackend final : public LiveBackend {
     uint64_t routed_2q_depth_ = 0;
     uint64_t live_bystander_passes_ = 0;
     double sum_shot_time_us_ = 0.0;
+    uint64_t sum_shot_ctrl_steps_ = 0;
     double max_age_us_ = 0.0;
     double sum_age_us_ = 0.0;
+    uint64_t sum_age_ctrl_steps_ = 0;
     uint64_t retired_qubits_ = 0;
     double max_age_over_t2_ = 0.0;
+    std::vector<AgeTerm> max_age_us_frontier_;
+    std::vector<AgeTerm> max_age_t2_frontier_;
     double est_err_1q_ = 0.0;
     double est_err_2q_ = 0.0;
     double est_err_ro_ = 0.0;
     double est_err_idle_ = 0.0;
+    double sum_idle_ctrl_coeff_ = 0.0;
     double sum_shot_fidelity_ = 0.0;
+    std::vector<ShotErrTerm> shot_err_terms_;
     double routing_ctrl_ns_ = 0.0;
     uint64_t routing_calls_ = 0;
     std::vector<uint64_t> phys_use_count_;
@@ -285,10 +326,13 @@ public:
         }
         phys_to_slot_.assign(static_cast<size_t>(n), -1);
         phys_birth_us_.assign(static_cast<size_t>(n), -1.0);
+        phys_birth_ctrl_steps_.assign(static_cast<size_t>(n), -1);
         phys_use_count_.assign(static_cast<size_t>(n), 0);
     }
 
     const hw::DeviceProfile& profile() const { return profile_; }
+    void set_pivot_policy(std::string policy) { effective_pivot_policy_ = std::move(policy); }
+    const std::string& pivot_policy() const { return effective_pivot_policy_; }
 
     int max_live_qubits() const override {
         return std::min(inner_.max_live_qubits(), std::min(63, profile_.n_qubits));
@@ -301,8 +345,11 @@ public:
         slot_to_phys_.clear();
         phys_to_slot_.assign(static_cast<size_t>(profile_.n_qubits), -1);
         phys_birth_us_.assign(static_cast<size_t>(profile_.n_qubits), -1.0);
+        phys_birth_ctrl_steps_.assign(static_cast<size_t>(profile_.n_qubits), -1);
         shot_clock_us_ = 0.0;
+        shot_ctrl_steps_ = 0;
         shot_err_1q_ = shot_err_2q_ = shot_err_ro_ = shot_err_idle_ = 0.0;
+        shot_idle_ctrl_coeff_ = 0.0;
     }
 
     void prepare(const MagicBlock& block) override {
@@ -317,6 +364,7 @@ public:
             slot_to_phys_.push_back(p);
             phys_to_slot_[static_cast<size_t>(p)] = slot;
             phys_birth_us_[static_cast<size_t>(p)] = shot_clock_us_;
+            phys_birth_ctrl_steps_[static_cast<size_t>(p)] = shot_ctrl_steps_;
             ++phys_use_count_[static_cast<size_t>(p)];
             block_phys.push_back(p);
         }
@@ -424,19 +472,27 @@ public:
         shot_clock_us_ += qr.t_ro_us;
         // Every adaptive PBC read is consumed by the classical controller.
         shot_clock_us_ += profile_.t_link_us;
+        ++shot_ctrl_steps_;
 
         const double birth = phys_birth_us_[static_cast<size_t>(root)];
+        const int birth_steps = phys_birth_ctrl_steps_[static_cast<size_t>(root)];
         const double age_us = (birth >= 0.0) ? (shot_clock_us_ - birth) : 0.0;
+        const int age_ctrl_steps = (birth >= 0.0 && birth_steps >= 0) ? (shot_ctrl_steps_ - birth_steps) : 0;
         const double t2_ratio = (qr.t2_us > 0.0) ? (age_us / qr.t2_us) : 0.0;
+        const double t2_ctrl_coeff = (qr.t2_us > 0.0) ? (static_cast<double>(age_ctrl_steps) / qr.t2_us) : 0.0;
         if (age_us > max_age_us_) max_age_us_ = age_us;
         if (t2_ratio > max_age_over_t2_) max_age_over_t2_ = t2_ratio;
+        update_frontier(max_age_us_frontier_, age_us, static_cast<double>(age_ctrl_steps));
+        update_frontier(max_age_t2_frontier_, t2_ratio, t2_ctrl_coeff);
         sum_age_us_ += age_us;
+        sum_age_ctrl_steps_ += static_cast<uint64_t>(age_ctrl_steps);
         ++retired_qubits_;
 
         shot_err_1q_ += read_err_1q;
         shot_err_2q_ += read_err_2q;
         shot_err_ro_ += qr.err_ro;
         shot_err_idle_ += t2_ratio;
+        shot_idle_ctrl_coeff_ += t2_ctrl_coeff;
 
         all_to_all_cx_ += static_cast<uint64_t>(__builtin_popcountll(read.controls));
         routed_cx_ += static_cast<uint64_t>(routed.size());
@@ -447,6 +503,7 @@ public:
         // Release pivot with zero physical SWAPs: update classical slot->phys map.
         phys_to_slot_[static_cast<size_t>(root)] = -1;
         phys_birth_us_[static_cast<size_t>(root)] = -1.0;
+        phys_birth_ctrl_steps_[static_cast<size_t>(root)] = -1;
         slot_to_phys_.erase(slot_to_phys_.begin() + read.pivot);
         for (int s = read.pivot; s < static_cast<int>(slot_to_phys_.size()); ++s) {
             phys_to_slot_[static_cast<size_t>(slot_to_phys_[static_cast<size_t>(s)])] = s;
@@ -458,25 +515,39 @@ public:
         if (in_shot_) {
             for (int p : slot_to_phys_) {
                 const double birth = phys_birth_us_[static_cast<size_t>(p)];
+                const int birth_steps = phys_birth_ctrl_steps_[static_cast<size_t>(p)];
                 if (birth >= 0.0) {
                     const double age_us = shot_clock_us_ - birth;
+                    const int age_ctrl_steps = (birth_steps >= 0) ? (shot_ctrl_steps_ - birth_steps) : 0;
                     const auto& q = profile_.qubits[static_cast<size_t>(p)];
                     const double t2_ratio = (q.t2_us > 0.0) ? (age_us / q.t2_us) : 0.0;
+                    const double t2_ctrl_coeff = (q.t2_us > 0.0) ? (static_cast<double>(age_ctrl_steps) / q.t2_us) : 0.0;
                     if (age_us > max_age_us_) max_age_us_ = age_us;
                     if (t2_ratio > max_age_over_t2_) max_age_over_t2_ = t2_ratio;
+                    update_frontier(max_age_us_frontier_, age_us, static_cast<double>(age_ctrl_steps));
+                    update_frontier(max_age_t2_frontier_, t2_ratio, t2_ctrl_coeff);
                     sum_age_us_ += age_us;
+                    sum_age_ctrl_steps_ += static_cast<uint64_t>(age_ctrl_steps);
                     ++retired_qubits_;
                     shot_err_idle_ += t2_ratio;
+                    shot_idle_ctrl_coeff_ += t2_ctrl_coeff;
                 }
                 phys_to_slot_[static_cast<size_t>(p)] = -1;
                 phys_birth_us_[static_cast<size_t>(p)] = -1.0;
+                phys_birth_ctrl_steps_[static_cast<size_t>(p)] = -1;
             }
             sum_shot_time_us_ += shot_clock_us_;
+            sum_shot_ctrl_steps_ += static_cast<uint64_t>(shot_ctrl_steps_);
             est_err_1q_ += shot_err_1q_;
             est_err_2q_ += shot_err_2q_;
             est_err_ro_ += shot_err_ro_;
             est_err_idle_ += shot_err_idle_;
-            sum_shot_fidelity_ += std::exp(-(shot_err_1q_ + shot_err_2q_ + shot_err_ro_ + shot_err_idle_));
+            sum_idle_ctrl_coeff_ += shot_idle_ctrl_coeff_;
+            const double err_base = shot_err_1q_ + shot_err_2q_ + shot_err_ro_ + shot_err_idle_;
+            sum_shot_fidelity_ += std::exp(-err_base);
+            if (shot_err_terms_.size() < MAX_STORED_SHOTS) {
+                shot_err_terms_.push_back({err_base, shot_idle_ctrl_coeff_});
+            }
             slot_to_phys_.clear();
             in_shot_ = false;
         }
@@ -491,14 +562,33 @@ public:
         return all_to_all_cx_ ? (static_cast<double>(routed_cx_) / static_cast<double>(all_to_all_cx_))
                               : 1.0;
     }
-    double shot_ms() const {
-        return shots_ ? ((sum_shot_time_us_ / static_cast<double>(shots_)) / 1e3) : 0.0;
+    double shot_ms(double ctrl_step_us = 0.0) const {
+        const double c = std::max(0.0, ctrl_step_us);
+        return shots_
+            ? (((sum_shot_time_us_ + c * static_cast<double>(sum_shot_ctrl_steps_)) / static_cast<double>(shots_)) / 1e3)
+            : 0.0;
     }
-    double mean_age_us() const {
-        return retired_qubits_ ? (sum_age_us_ / static_cast<double>(retired_qubits_)) : 0.0;
+    double mean_age_us(double ctrl_step_us = 0.0) const {
+        const double c = std::max(0.0, ctrl_step_us);
+        return retired_qubits_
+            ? ((sum_age_us_ + c * static_cast<double>(sum_age_ctrl_steps_)) / static_cast<double>(retired_qubits_))
+            : 0.0;
     }
-    double max_age_us() const { return max_age_us_; }
-    double max_age_over_t2() const { return max_age_over_t2_; }
+    double max_age_us(double ctrl_step_us = 0.0) const {
+        const double c = std::max(0.0, ctrl_step_us);
+        if (c == 0.0) return max_age_us_;
+        return std::max(max_age_us_, eval_frontier(max_age_us_frontier_, c));
+    }
+    double max_age_over_t2(double ctrl_step_us = 0.0) const {
+        const double c = std::max(0.0, ctrl_step_us);
+        if (c == 0.0) return max_age_over_t2_;
+        return std::max(max_age_over_t2_, eval_frontier(max_age_t2_frontier_, c));
+    }
+    double est_err_idle_per_shot(double ctrl_step_us = 0.0) const {
+        const double c = std::max(0.0, ctrl_step_us);
+        const double denom = static_cast<double>(std::max<uint64_t>(1, shots_));
+        return (est_err_idle_ + c * sum_idle_ctrl_coeff_) / denom;
+    }
     static std::string esc_json_str(const std::string& s) {
         std::string out;
         out.reserve(s.size() + 8);
@@ -515,56 +605,88 @@ public:
         return out;
     }
 
-    double heuristic_error_proxy() const {
-        return shots_ ? (sum_shot_fidelity_ / static_cast<double>(shots_)) : 1.0;
+    double heuristic_error_proxy(double ctrl_step_us = 0.0) const {
+        if (!shots_) return 1.0;
+        const double c = std::max(0.0, ctrl_step_us);
+        if (c == 0.0) return sum_shot_fidelity_ / static_cast<double>(shots_);
+        if (shot_err_terms_.size() == shots_) {
+            double acc = 0.0;
+            for (const auto& t : shot_err_terms_) {
+                acc += std::exp(-(t.err_base + c * t.idle_ctrl_coeff));
+            }
+            return acc / static_cast<double>(shots_);
+        }
+        const double denom = static_cast<double>(shots_);
+        const double mean_err = (est_err_1q_ + est_err_2q_ + est_err_ro_ + est_err_idle_ + c * sum_idle_ctrl_coeff_) / denom;
+        return std::exp(-mean_err);
     }
     // Deprecated alias kept for source compatibility with earlier unit tests.
-    double est_shot_fidelity() const { return heuristic_error_proxy(); }
+    double est_shot_fidelity() const { return heuristic_error_proxy(0.0); }
     double routing_ctrl_us_mean() const {
         return routing_calls_ ? ((routing_ctrl_ns_ / static_cast<double>(routing_calls_)) / 1e3) : 0.0;
     }
     const std::vector<uint64_t>& phys_use_count() const { return phys_use_count_; }
 
-    void print_summary(std::ostream& out) const {
-        out << "\n=== Routed Hardware Report (" << profile_.name << ", " << profile_.topology << ") ===\n"
+    void print_summary(std::ostream& out, double host_ctrl_us = 0.0, bool include_routing_ctrl = false) const {
+        const double h_us = std::max(0.0, host_ctrl_us);
+        const double r_us = include_routing_ctrl ? routing_ctrl_us_mean() : 0.0;
+        const double applied_ctrl_us = h_us + r_us;
+        out << "\n=== Routed Hardware Report (" << profile_.name << ", " << profile_.topology
+            << ", pivot=" << effective_pivot_policy_ << ") ===\n"
             << std::fixed
             << "All-to-all CX: " << all_to_all_cx_
             << "  Routed CX: " << routed_cx_
             << "  Overhead: " << std::setprecision(3) << cx_overhead() << "x"
             << "  Routed 2q depth: " << routed_2q_depth_
             << "  Bystander passes: " << live_bystander_passes_ << "\n"
-            << "Shot: " << std::setprecision(3) << shot_ms() << " ms"
-            << "  MeanAge: " << std::setprecision(1) << mean_age_us() << " us"
-            << "  MaxAge: " << max_age_us() << " us"
-            << "  MaxAge/T2: " << std::setprecision(4) << max_age_over_t2()
-            << "  HeuristicErrProxy: " << std::setprecision(5) << heuristic_error_proxy() << "\n"
+            << "Shot: " << std::setprecision(3) << shot_ms(applied_ctrl_us) << " ms"
+            << "  MeanAge: " << std::setprecision(1) << mean_age_us(applied_ctrl_us) << " us"
+            << "  MaxAge: " << max_age_us(applied_ctrl_us) << " us"
+            << "  MaxAge/T2: " << std::setprecision(4) << max_age_over_t2(applied_ctrl_us)
+            << "  HeuristicErrProxy: " << std::setprecision(5) << heuristic_error_proxy(applied_ctrl_us) << "\n"
             << "Online routing compute: " << std::setprecision(3) << routing_ctrl_us_mean()
-            << " us/step  (t_link = " << profile_.t_link_us << " us)\n";
+            << " us/step  (t_link = " << profile_.t_link_us
+            << " us, host_ctrl = " << h_us
+            << " us, applied_ctrl = " << applied_ctrl_us << " us/step)\n";
     }
 
-    void write_json(std::ostream& out) const {
+    void write_json(std::ostream& out, double host_ctrl_us = 0.0, bool include_routing_ctrl = false) const {
         const double denom = static_cast<double>(std::max<uint64_t>(1, shots_));
+        const double h_us = std::max(0.0, host_ctrl_us);
+        const double r_us = include_routing_ctrl ? routing_ctrl_us_mean() : 0.0;
+        const double applied_ctrl_us = h_us + r_us;
         out << std::fixed
             << "{\"profile\":\"" << esc_json_str(profile_.name) << "\""
             << ",\"topology\":\"" << esc_json_str(profile_.topology) << "\""
+            << ",\"effective_pivot_policy\":\"" << esc_json_str(effective_pivot_policy_) << "\""
             << ",\"n_qubits\":" << profile_.n_qubits
             << ",\"mean_degree\":" << std::setprecision(3) << profile_.mean_degree()
             << ",\"t_link_us\":" << std::setprecision(3) << profile_.t_link_us
+            << ",\"host_ctrl_us\":" << std::setprecision(3) << h_us
+            << ",\"applied_ctrl_us\":" << std::setprecision(3) << applied_ctrl_us
+            << ",\"includes_host_ctrl_latency\":" << (h_us > 0.0 ? "true" : "false")
+            << ",\"includes_routing_ctrl_latency\":" << (include_routing_ctrl ? "true" : "false")
+            << ",\"timing_components\":[\"t_prep_us\",\"t_1q_us\",\"routed_2q_asap_us\",\"t_ro_us\",\"t_link_us\""
+            << (h_us > 0.0 ? ",\"host_ctrl_p50_us\"" : "")
+            << (include_routing_ctrl ? ",\"routing_ctrl_us_mean\"" : "")
+            << "]"
             << ",\"native_cs_ccz\":" << (profile_.native_cs_ccz ? "true" : "false")
             << ",\"all_to_all_cx\":" << all_to_all_cx_
             << ",\"routed_cx\":" << routed_cx_
             << ",\"cx_overhead\":" << std::setprecision(4) << cx_overhead()
             << ",\"routed_2q_depth\":" << routed_2q_depth_
             << ",\"live_bystander_passes\":" << live_bystander_passes_
-            << ",\"shot_ms\":" << std::setprecision(4) << shot_ms()
-            << ",\"mean_age_us\":" << std::setprecision(3) << mean_age_us()
-            << ",\"max_age_us\":" << std::setprecision(3) << max_age_us()
-            << ",\"max_age_over_t2\":" << std::setprecision(6) << max_age_over_t2()
+            << ",\"shot_ms\":" << std::setprecision(4) << shot_ms(applied_ctrl_us)
+            << ",\"hw_only_shot_ms\":" << std::setprecision(4) << shot_ms(0.0)
+            << ",\"mean_age_us\":" << std::setprecision(3) << mean_age_us(applied_ctrl_us)
+            << ",\"max_age_us\":" << std::setprecision(3) << max_age_us(applied_ctrl_us)
+            << ",\"max_age_over_t2\":" << std::setprecision(6) << max_age_over_t2(applied_ctrl_us)
+            << ",\"hw_only_max_age_over_t2\":" << std::setprecision(6) << max_age_over_t2(0.0)
             << ",\"est_err_1q\":" << std::setprecision(6) << (est_err_1q_ / denom)
             << ",\"est_err_2q\":" << std::setprecision(6) << (est_err_2q_ / denom)
             << ",\"est_err_ro\":" << std::setprecision(6) << (est_err_ro_ / denom)
-            << ",\"est_err_idle\":" << std::setprecision(6) << (est_err_idle_ / denom)
-            << ",\"heuristic_error_proxy\":" << std::setprecision(6) << heuristic_error_proxy()
+            << ",\"est_err_idle\":" << std::setprecision(6) << est_err_idle_per_shot(applied_ctrl_us)
+            << ",\"heuristic_error_proxy\":" << std::setprecision(6) << heuristic_error_proxy(applied_ctrl_us)
             << ",\"routing_ctrl_us_mean\":" << std::setprecision(3) << routing_ctrl_us_mean()
             << ",\"phys_use_count\":[";
         for (size_t i = 0; i < phys_use_count_.size(); ++i) {

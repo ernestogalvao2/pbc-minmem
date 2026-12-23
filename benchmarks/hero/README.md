@@ -15,7 +15,7 @@ This verifies:
 1. Exact unitaries and Clifford-point stabilizers for **IBM 127q Eagle / 156q Heron kicked Ising** ($O_{10}$, $O_{17}$), **Harvard–QuEra 48-logical-qubit hypercube IQP**, and **Google 53q Sycamore OTOC** (`generators/verify_generators.py`).
 2. Exact 2-$T$ synthesis of $\sqrt{\mathrm{iSWAP}}$, Willow $\mathrm{iSWAP}$-like($\varphi=0.35$), Quantinuum Helios $R_{ZZ}(\pi/2)$, and `PBC-MinMem` native continuous-angle RUS ladders (`generators/verify_synthesis.py`).
 3. Arbitrary-width (`W_peak > 31`) destructive profiling cross-checked against C++ `NullBackend` (`tools/wide_profiler.py --validate`).
-4. Live exact Born-rule sampling smoke tests on IBM Eagle $O_{17}$ ($W_{\mathrm{peak}}=10$ under `--complete-readouts joint`) and Google Sycamore 53q OTOC ($K=20, N_D=24, W=13$ and $K=18, N_D=50, W=17$).
+4. Live exact Born-rule sampling smoke tests (100 shots each) on IBM Eagle $O_{17}$ ($W_{\mathrm{peak}}=10$ under `--complete-readouts joint`) and Google Sycamore 53q OTOC ($K=20, N_D=24$, `seed=2028`: $W=5$ joint, $W=10$ xyz; $K=18, N_D=50$, `seed=2021`: $W=9$ joint).
 
 ## Release benchmark suite (`results/bench_*.json`)
 
@@ -25,7 +25,7 @@ The primary v1.0.0 release datasets live under `results/` and are regenerated cl
 python3 benchmarks/run_release_benchmarks.py --section all
 ```
 
-- `results/bench_latency_vs_t.json`: Inter-step controller latency vs. growing $t$ at fixed $(n, W)$.
+- `results/bench_latency_vs_t.json`: Inter-step controller latency across growing depth $d$ and $t_{\mathrm{out}}$ on 1D and 2D Ising families (note $W_{\mathrm{peak}}$ also grows with $d$).
 - `results/bench_dp_fair.json`: Fair post-reduction exact DP vs. beam-only, greedy-only, qubit-reuse-only, and combined `--reorder` on identical event DAGs (plus the 200-graph `gen_rankwidth_graph` stress suite).
 - `results/bench_hardware_inspired.json`: Hardware-inspired Task 1 `xyz` vs. `joint` widths, Task 2 `--cap` estimates, exact laptop simulations, and `wide_profiler.py` Regime-B profiles.
 - `results/bench_sycamore_transition.json`: 10-seed Sycamore-inspired $N_D = 20 \dots 40$ transition with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.

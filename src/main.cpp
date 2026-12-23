@@ -827,6 +827,7 @@ int main(int argc, char* argv[]) {
             LiveBackend* chain = &raw_base;
             if (want_routed) {
                 routed_adapter = std::make_unique<RoutedLiveBackend>(*chain, std::move(dev_profile));
+                routed_adapter->set_pivot_policy(pivot_policy_name(pivot_policy));
                 chain = routed_adapter.get();
             }
             if (want_profiler) {
@@ -854,6 +855,13 @@ int main(int argc, char* argv[]) {
                 if (!jf) throw std::runtime_error("cannot open JSON output file: " + json_out_path);
                 jf << content << "\n";
             }
+        };
+        auto routed_host_ctrl_us = [&]() -> double {
+            return (prof_adapter && prof_adapter->inter_step_count() > 0)
+                ? prof_adapter->inter_step_p50_us() : 0.0;
+        };
+        auto routed_inc_rt = [&]() -> bool {
+            return (prof_adapter != nullptr);
         };
         if (task1) {
             if (shots < 1) throw std::invalid_argument("--shots must be at least 1");
@@ -1307,7 +1315,7 @@ int main(int argc, char* argv[]) {
                 }
                 if (routed_adapter) {
                     js << ",\"routed_report\":";
-                    routed_adapter->write_json(js);
+                    routed_adapter->write_json(js, routed_host_ctrl_us(), routed_inc_rt());
                 }
                 if (noisy_adapter) {
                     js << ",\"noisy_report\":";
@@ -1354,7 +1362,7 @@ int main(int argc, char* argv[]) {
             if (!want_report_only && !allow_rus_failure && result.rus_failures > 0) {
                 if (reference) ref_adapter.report(out);
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
-                if (routed_adapter) routed_adapter->print_summary(out);
+                if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
                     const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
                         ? prof_adapter->inter_step_p50_us() : 5.0;
@@ -1503,7 +1511,7 @@ int main(int argc, char* argv[]) {
                             ? prof_adapter->inter_step_p50_us() : 5.0;
                         js << ",\"hw_report\":"; hw_adapter->write_json(js, p50);
                     }
-                    if (routed_adapter) { js << ",\"routed_report\":"; routed_adapter->write_json(js); }
+                    if (routed_adapter) { js << ",\"routed_report\":"; routed_adapter->write_json(js, routed_host_ctrl_us(), routed_inc_rt()); }
                     if (noisy_adapter) { js << ",\"noisy_report\":"; noisy_adapter->write_json(js); }
                     js << "}";
                     write_json_file(js.str());
@@ -1512,7 +1520,7 @@ int main(int argc, char* argv[]) {
                 if (null_backend && !profile_latency) null_adapter.report(out);
                 if (noisy_backend && noisy_adapter) noisy_adapter->print_summary(out);
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
-                if (routed_adapter) routed_adapter->print_summary(out);
+                if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
                     const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
                         ? prof_adapter->inter_step_p50_us() : 5.0;
@@ -1649,6 +1657,7 @@ int main(int argc, char* argv[]) {
                    << ",\"n_compiled\":" << r.n_compiled
                    << ",\"samples\":" << r.nr_samples
                    << ",\"static_samples_ref\":" << r.static_samples_ref
+                   << ",\"static_samples_ref_status\":\"" << json_escape(r.static_samples_ref_status) << "\""
                    << ",\"l1_norm\":" << r.l1_norm
                    << ",\"rus_cap\":" << r.rus_cap_used
                    << ",\"rus_max_ladders\":" << r.rus_max_ladders
@@ -1678,7 +1687,7 @@ int main(int argc, char* argv[]) {
                 }
                 if (routed_adapter) {
                     js << ",\"routed_report\":";
-                    routed_adapter->write_json(js);
+                    routed_adapter->write_json(js, routed_host_ctrl_us(), routed_inc_rt());
                 }
                 if (noisy_adapter) {
                     js << ",\"noisy_report\":";
@@ -1701,7 +1710,7 @@ int main(int argc, char* argv[]) {
             if (!null_backend && !allow_rus_failure && !r.rus_guarantee_valid) {
                 if (reference) ref_adapter.report(out);
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
-                if (routed_adapter) routed_adapter->print_summary(out);
+                if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
                     const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
                         ? prof_adapter->inter_step_p50_us() : 5.0;
@@ -1785,7 +1794,7 @@ int main(int argc, char* argv[]) {
         if (null_backend && !profile_latency) null_adapter.report(out);
         if (noisy_backend && noisy_adapter) noisy_adapter->print_summary(out);
         if (profile_latency && prof_adapter) prof_adapter->report_line(out);
-        if (routed_adapter) routed_adapter->print_summary(out);
+        if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
         if (hw_report && hw_adapter) {
             const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
                 ? prof_adapter->inter_step_p50_us() : 5.0;
