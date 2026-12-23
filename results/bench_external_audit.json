@@ -1,10 +1,10 @@
 {
   "meta": {
     "pbc_minmem_version": "PBC-MinMem 1.0.0",
-    "git_commit": "8ed3e16",
-    "git_dirty": true,
-    "binary_sha256": "1a26437ac83df3f27bcfab6af25611157d41d05a7fdd6b50c6ec703976854f2d",
-    "dp_binary_sha256": "3fc60d8dfe72b83e84af5e445d5c992dc0187eedf6c72881e35e754ae9664cd1",
+    "git_commit": "b1c4991",
+    "git_dirty": false,
+    "binary_sha256": "8014ef22b0d03dea6a71955a5045052c0ae4471305fd070c10f0d920cd7d87d8",
+    "dp_binary_sha256": "392a06f272be2ecf04f70dfaaed01ac9e2e0f483d7978467184965080e6a844b",
     "cpu": "Apple M4",
     "ncpu": 10,
     "ram_gb": 32.0,
@@ -12,7 +12,7 @@
     "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
     "python": "3.13.7",
     "power_source": "Now drawing from 'AC Power'",
-    "date": "2026-12-23 08:42:17"
+    "date": "2026-12-23 15:02:12"
   },
   "versions": {
     "qiskit_aer": "2.6.3 0.18.4",
@@ -30,40 +30,40 @@
         "w_peak": 1,
         "t_out": 1,
         "num_measured": 1.0,
-        "compile_ms": 0.22,
-        "shots_ms": 1.118,
-        "total_ms": 1.338,
-        "subproc_wall_ms": 7.285
+        "compile_ms": 0.235,
+        "shots_ms": 1.11,
+        "total_ms": 1.345,
+        "subproc_wall_ms": 7.244
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 2,
-        "transpile_ms": 31.476,
-        "run_ms": 4.055,
-        "total_ms": 35.53,
+        "transpile_ms": 26.774,
+        "run_ms": 0.82,
+        "total_ms": 27.594,
         "unique_outcomes": 2,
         "status": "ok",
-        "wall_ms": 245.41
+        "wall_ms": 238.08
       },
       "aer_extended_stabilizer": {
         "ok": true,
         "n_qubits": 2,
-        "transpile_ms": 7.804,
-        "run_ms": 12966.804,
-        "total_ms": 12974.608,
+        "transpile_ms": 7.582,
+        "run_ms": 12729.37,
+        "total_ms": 12736.952,
         "unique_outcomes": 2,
         "status": "ok",
-        "wall_ms": 13185.21
+        "wall_ms": 12945.08
       },
       "aer_mps": {
         "ok": true,
         "n_qubits": 2,
-        "transpile_ms": 17.001,
-        "run_ms": 3.783,
-        "total_ms": 20.784,
+        "transpile_ms": 16.142,
+        "run_ms": 3.874,
+        "total_ms": 20.016,
         "unique_outcomes": 2,
         "status": "ok",
-        "wall_ms": 234.82
+        "wall_ms": 224.76
       }
     },
     {
@@ -77,40 +77,40 @@
         "w_peak": 3,
         "t_out": 7,
         "num_measured": 7.0,
-        "compile_ms": 0.444,
-        "shots_ms": 2.137,
-        "total_ms": 2.581,
-        "subproc_wall_ms": 8.619
+        "compile_ms": 0.43,
+        "shots_ms": 2.32,
+        "total_ms": 2.75,
+        "subproc_wall_ms": 8.725
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 4,
-        "transpile_ms": 25.822,
-        "run_ms": 0.97,
-        "total_ms": 26.791,
+        "transpile_ms": 25.469,
+        "run_ms": 0.916,
+        "total_ms": 26.386,
         "unique_outcomes": 14,
         "status": "ok",
-        "wall_ms": 237.02
+        "wall_ms": 230.61
       },
       "aer_extended_stabilizer": {
         "ok": true,
         "n_qubits": 4,
-        "transpile_ms": 7.645,
-        "run_ms": 56455.212,
-        "total_ms": 56462.857,
+        "transpile_ms": 7.564,
+        "run_ms": 52627.261,
+        "total_ms": 52634.825,
         "unique_outcomes": 14,
         "status": "ok",
-        "wall_ms": 56676.44
+        "wall_ms": 52842.71
       },
       "aer_mps": {
         "ok": true,
         "n_qubits": 4,
-        "transpile_ms": 17.8,
-        "run_ms": 6.894,
-        "total_ms": 24.694,
+        "transpile_ms": 16.073,
+        "run_ms": 6.571,
+        "total_ms": 22.644,
         "unique_outcomes": 14,
         "status": "ok",
-        "wall_ms": 253.95
+        "wall_ms": 229.33
       }
     },
     {
@@ -124,40 +124,40 @@
         "w_peak": 0,
         "t_out": 0,
         "num_measured": 0.0,
-        "compile_ms": 0.323,
-        "shots_ms": 1.289,
-        "total_ms": 1.612,
-        "subproc_wall_ms": 8.11
+        "compile_ms": 0.333,
+        "shots_ms": 1.226,
+        "total_ms": 1.559,
+        "subproc_wall_ms": 7.508
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 3,
-        "transpile_ms": 28.242,
-        "run_ms": 0.955,
-        "total_ms": 29.197,
+        "transpile_ms": 25.515,
+        "run_ms": 0.852,
+        "total_ms": 26.368,
         "unique_outcomes": 1,
         "status": "ok",
-        "wall_ms": 252.6
+        "wall_ms": 232.21
       },
       "aer_extended_stabilizer": {
         "ok": true,
         "n_qubits": 3,
-        "transpile_ms": 8.003,
-        "run_ms": 37167.888,
-        "total_ms": 37175.891,
+        "transpile_ms": 7.535,
+        "run_ms": 31280.875,
+        "total_ms": 31288.41,
         "unique_outcomes": 1,
         "status": "ok",
-        "wall_ms": 37404.99
+        "wall_ms": 31498.83
       },
       "aer_mps": {
         "ok": true,
         "n_qubits": 3,
-        "transpile_ms": 17.315,
-        "run_ms": 1.928,
-        "total_ms": 19.243,
+        "transpile_ms": 16.794,
+        "run_ms": 1.886,
+        "total_ms": 18.679,
         "unique_outcomes": 1,
         "status": "ok",
-        "wall_ms": 246.32
+        "wall_ms": 229.64
       }
     },
     {
@@ -171,20 +171,20 @@
         "w_peak": 4,
         "t_out": 28,
         "num_measured": 28.0,
-        "compile_ms": 2.136,
-        "shots_ms": 4.874,
-        "total_ms": 7.01,
-        "subproc_wall_ms": 13.403
+        "compile_ms": 1.882,
+        "shots_ms": 4.864,
+        "total_ms": 6.746,
+        "subproc_wall_ms": 12.688
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 3,
-        "transpile_ms": 26.311,
-        "run_ms": 1.314,
-        "total_ms": 27.625,
+        "transpile_ms": 26.301,
+        "run_ms": 1.388,
+        "total_ms": 27.69,
         "unique_outcomes": 8,
         "status": "ok",
-        "wall_ms": 243.51
+        "wall_ms": 238.1
       },
       "aer_extended_stabilizer": {
         "status": "timeout",
@@ -194,12 +194,12 @@
       "aer_mps": {
         "ok": true,
         "n_qubits": 3,
-        "transpile_ms": 17.818,
-        "run_ms": 6.103,
-        "total_ms": 23.92,
+        "transpile_ms": 16.113,
+        "run_ms": 5.313,
+        "total_ms": 21.426,
         "unique_outcomes": 8,
         "status": "ok",
-        "wall_ms": 244.13
+        "wall_ms": 228.96
       }
     },
     {
@@ -213,20 +213,20 @@
         "w_peak": 2,
         "t_out": 5,
         "num_measured": 5.0,
-        "compile_ms": 2.562,
-        "shots_ms": 5.698,
-        "total_ms": 8.26,
-        "subproc_wall_ms": 15.753
+        "compile_ms": 2.512,
+        "shots_ms": 5.493,
+        "total_ms": 8.005,
+        "subproc_wall_ms": 14.83
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 25,
-        "transpile_ms": 27.191,
-        "run_ms": 3856.581,
-        "total_ms": 3883.772,
+        "transpile_ms": 25.718,
+        "run_ms": 3439.586,
+        "total_ms": 3465.304,
         "unique_outcomes": 999,
         "status": "ok",
-        "wall_ms": 4134.31
+        "wall_ms": 3678.58
       },
       "aer_extended_stabilizer": {
         "status": "timeout",
@@ -236,12 +236,12 @@
       "aer_mps": {
         "ok": true,
         "n_qubits": 25,
-        "transpile_ms": 16.592,
-        "run_ms": 37.469,
-        "total_ms": 54.062,
+        "transpile_ms": 16.464,
+        "run_ms": 37.513,
+        "total_ms": 53.978,
         "unique_outcomes": 999,
         "status": "ok",
-        "wall_ms": 271.55
+        "wall_ms": 258.82
       }
     },
     {
@@ -255,20 +255,20 @@
         "w_peak": 2,
         "t_out": 3,
         "num_measured": 3.0,
-        "compile_ms": 2.453,
-        "shots_ms": 4.626,
-        "total_ms": 7.079,
-        "subproc_wall_ms": 13.832
+        "compile_ms": 2.469,
+        "shots_ms": 4.692,
+        "total_ms": 7.161,
+        "subproc_wall_ms": 13.826
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 25,
-        "transpile_ms": 26.027,
-        "run_ms": 4935.023,
-        "total_ms": 4961.05,
+        "transpile_ms": 26.064,
+        "run_ms": 4681.47,
+        "total_ms": 4707.533,
         "unique_outcomes": 1000,
         "status": "ok",
-        "wall_ms": 5181.33
+        "wall_ms": 4914.92
       },
       "aer_extended_stabilizer": {
         "status": "timeout",
@@ -278,12 +278,12 @@
       "aer_mps": {
         "ok": true,
         "n_qubits": 25,
-        "transpile_ms": 16.723,
-        "run_ms": 29.162,
-        "total_ms": 45.885,
+        "transpile_ms": 16.094,
+        "run_ms": 28.95,
+        "total_ms": 45.044,
         "unique_outcomes": 1000,
         "status": "ok",
-        "wall_ms": 263.12
+        "wall_ms": 252.86
       }
     },
     {
@@ -297,20 +297,20 @@
         "w_peak": 3,
         "t_out": 27,
         "num_measured": 27.0,
-        "compile_ms": 1.51,
-        "shots_ms": 6.492,
-        "total_ms": 8.002,
-        "subproc_wall_ms": 14.425
+        "compile_ms": 1.699,
+        "shots_ms": 6.595,
+        "total_ms": 8.294,
+        "subproc_wall_ms": 14.971
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 12,
-        "transpile_ms": 25.822,
-        "run_ms": 2.812,
-        "total_ms": 28.634,
+        "transpile_ms": 26.29,
+        "run_ms": 2.802,
+        "total_ms": 29.092,
         "unique_outcomes": 403,
         "status": "ok",
-        "wall_ms": 243.54
+        "wall_ms": 239.17
       },
       "aer_extended_stabilizer": {
         "status": "timeout",
@@ -320,12 +320,12 @@
       "aer_mps": {
         "ok": true,
         "n_qubits": 12,
-        "transpile_ms": 16.608,
-        "run_ms": 20.465,
-        "total_ms": 37.073,
+        "transpile_ms": 16.47,
+        "run_ms": 20.671,
+        "total_ms": 37.141,
         "unique_outcomes": 387,
         "status": "ok",
-        "wall_ms": 250.36
+        "wall_ms": 244.68
       }
     },
     {
@@ -339,36 +339,36 @@
         "w_peak": 3,
         "t_out": 71,
         "num_measured": 71.0,
-        "compile_ms": 11.454,
-        "shots_ms": 13.983,
-        "total_ms": 25.437,
-        "subproc_wall_ms": 32.606
+        "compile_ms": 11.052,
+        "shots_ms": 13.655,
+        "total_ms": 24.707,
+        "subproc_wall_ms": 31.3
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 24,
-        "transpile_ms": 26.36,
-        "run_ms": 4170.574,
-        "total_ms": 4196.934,
+        "transpile_ms": 25.682,
+        "run_ms": 4194.626,
+        "total_ms": 4220.308,
         "unique_outcomes": 1000,
         "status": "ok",
-        "wall_ms": 4415.62
+        "wall_ms": 4427.43
       },
       "aer_extended_stabilizer": {
         "status": "measured_oom",
         "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 1398158M, max memory: 32768M'",
-        "wall_ms": 224.21,
+        "wall_ms": 221.65,
         "n_qubits": 24
       },
       "aer_mps": {
         "ok": true,
         "n_qubits": 24,
-        "transpile_ms": 16.556,
-        "run_ms": 39.448,
-        "total_ms": 56.004,
+        "transpile_ms": 16.466,
+        "run_ms": 39.566,
+        "total_ms": 56.031,
         "unique_outcomes": 998,
         "status": "ok",
-        "wall_ms": 267.71
+        "wall_ms": 268.14
       }
     },
     {
@@ -382,10 +382,10 @@
         "w_peak": 4,
         "t_out": 498,
         "num_measured": 498.0,
-        "compile_ms": 362.476,
-        "shots_ms": 182.077,
-        "total_ms": 544.553,
-        "subproc_wall_ms": 552.432
+        "compile_ms": 364.888,
+        "shots_ms": 181.454,
+        "total_ms": 546.342,
+        "subproc_wall_ms": 553.772
       },
       "aer_statevector": {
         "status": "predicted_infeasible",
@@ -395,13 +395,13 @@
       "aer_extended_stabilizer": {
         "status": "error",
         "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
-        "wall_ms": 217.39,
+        "wall_ms": 210.43,
         "n_qubits": 100
       },
       "aer_mps": {
         "status": "error",
         "error": "ython3.13/site-packages/qiskit/compiler/transpiler.py\", line 351, in _check_circuits_coupling_map\n    raise CircuitTooWideForTarget(\n    ...<2 lines>...\n    )\nqiskit.transpiler.exceptions.CircuitTooWideForTarget: 'Number of qubits (100) in circuit-46 is greater than maximum (63) in the coupling_map'",
-        "wall_ms": 223.32,
+        "wall_ms": 205.5,
         "n_qubits": 100
       }
     },
@@ -416,20 +416,20 @@
         "w_peak": 5,
         "t_out": 28,
         "num_measured": 28.0,
-        "compile_ms": 16.038,
-        "shots_ms": 10.199,
-        "total_ms": 26.237,
-        "subproc_wall_ms": 32.639
+        "compile_ms": 15.785,
+        "shots_ms": 10.058,
+        "total_ms": 25.843,
+        "subproc_wall_ms": 31.901
       },
       "aer_statevector": {
         "ok": true,
         "n_qubits": 19,
-        "transpile_ms": 26.625,
-        "run_ms": 65.569,
-        "total_ms": 92.193,
+        "transpile_ms": 25.775,
+        "run_ms": 61.343,
+        "total_ms": 87.117,
         "unique_outcomes": 2,
         "status": "ok",
-        "wall_ms": 305.93
+        "wall_ms": 289.9
       },
       "aer_extended_stabilizer": {
         "status": "timeout",
@@ -453,10 +453,10 @@
         "w_peak": 8,
         "t_out": 61,
         "num_measured": 61.0,
-        "compile_ms": 50.889,
-        "shots_ms": 28.25,
-        "total_ms": 79.139,
-        "subproc_wall_ms": 86.648
+        "compile_ms": 43.73,
+        "shots_ms": 23.96,
+        "total_ms": 67.69,
+        "subproc_wall_ms": 73.764
       },
       "aer_statevector": {
         "status": "predicted_infeasible",
@@ -466,7 +466,7 @@
       "aer_extended_stabilizer": {
         "status": "measured_oom",
         "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 9975361M, max memory: 32768M'",
-        "wall_ms": 256.22,
+        "wall_ms": 215.98,
         "n_qubits": 30
       },
       "aer_mps": {
@@ -486,10 +486,10 @@
         "w_peak": 10,
         "t_out": 108,
         "num_measured": 108.0,
-        "compile_ms": 318.345,
-        "shots_ms": 69.237,
-        "total_ms": 387.582,
-        "subproc_wall_ms": 398.547
+        "compile_ms": 258.718,
+        "shots_ms": 59.96,
+        "total_ms": 318.678,
+        "subproc_wall_ms": 324.951
       },
       "aer_statevector": {
         "status": "predicted_infeasible",
@@ -499,7 +499,7 @@
       "aer_extended_stabilizer": {
         "status": "measured_oom",
         "error": "riment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 66948929778448M, max memory: 32768M'",
-        "wall_ms": 252.84,
+        "wall_ms": 225.84,
         "n_qubits": 59
       },
       "aer_mps": {
@@ -519,10 +519,10 @@
         "w_peak": 5,
         "t_out": 33,
         "num_measured": 33.0,
-        "compile_ms": 42.171,
-        "shots_ms": 104.671,
-        "total_ms": 146.842,
-        "subproc_wall_ms": 154.044
+        "compile_ms": 38.633,
+        "shots_ms": 97.518,
+        "total_ms": 136.151,
+        "subproc_wall_ms": 142.335
       },
       "aer_statevector": {
         "status": "predicted_infeasible",
@@ -532,7 +532,7 @@
       "aer_extended_stabilizer": {
         "status": "measured_oom",
         "error": "'ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 4237986M, max memory: 32768M'",
-        "wall_ms": 266.66,
+        "wall_ms": 250.17,
         "n_qubits": 53
       },
       "aer_mps": {
@@ -552,10 +552,10 @@
         "w_peak": 8,
         "t_out": 62,
         "num_measured": 62.0,
-        "compile_ms": 66.033,
-        "shots_ms": 146.167,
-        "total_ms": 212.2,
-        "subproc_wall_ms": 220.023
+        "compile_ms": 61.036,
+        "shots_ms": 135.133,
+        "total_ms": 196.169,
+        "subproc_wall_ms": 202.617
       },
       "aer_statevector": {
         "status": "predicted_infeasible",
@@ -565,7 +565,7 @@
       "aer_extended_stabilizer": {
         "status": "measured_oom",
         "error": "Experiment 0] Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M ,  ERROR: Insufficient memory to run circuit circuit-46 using the extended_stabilizer simulator. Required memory: 106756707349M, max memory: 32768M'",
-        "wall_ms": 266.12,
+        "wall_ms": 235.53,
         "n_qubits": 53
       },
       "aer_mps": {
@@ -585,19 +585,19 @@
         "w_peak": 3,
         "t_out": 7,
         "num_measured": 7.0,
-        "compile_ms": 0.448,
-        "shots_ms": 2.218,
-        "total_ms": 2.666,
-        "subproc_wall_ms": 8.899
+        "compile_ms": 0.494,
+        "shots_ms": 2.166,
+        "total_ms": 2.66,
+        "subproc_wall_ms": 8.768
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 3.88,
-        "sample_ms": 1.14,
-        "total_ms": 5.02,
+        "compile_ms": 3.65,
+        "sample_ms": 1.05,
+        "total_ms": 4.71,
         "active_width_max": 2,
         "n_shots": 1000,
-        "wall_ms": 62.56
+        "wall_ms": 60.44
       }
     },
     {
@@ -609,19 +609,19 @@
         "w_peak": 3,
         "t_out": 27,
         "num_measured": 27.0,
-        "compile_ms": 1.627,
-        "shots_ms": 6.725,
-        "total_ms": 8.352,
-        "subproc_wall_ms": 14.566
+        "compile_ms": 1.783,
+        "shots_ms": 6.56,
+        "total_ms": 8.343,
+        "subproc_wall_ms": 14.489
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 0.77,
-        "sample_ms": 0.66,
-        "total_ms": 1.43,
+        "compile_ms": 0.74,
+        "sample_ms": 0.61,
+        "total_ms": 1.35,
         "active_width_max": 2,
         "n_shots": 1000,
-        "wall_ms": 58.0
+        "wall_ms": 57.25
       }
     },
     {
@@ -633,19 +633,19 @@
         "w_peak": 5,
         "t_out": 28,
         "num_measured": 28.0,
-        "compile_ms": 16.027,
-        "shots_ms": 10.617,
-        "total_ms": 26.644,
-        "subproc_wall_ms": 32.534
+        "compile_ms": 15.886,
+        "shots_ms": 9.988,
+        "total_ms": 25.874,
+        "subproc_wall_ms": 31.521
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 0.65,
-        "sample_ms": 164.56,
-        "total_ms": 165.2,
+        "compile_ms": 0.62,
+        "sample_ms": 150.79,
+        "total_ms": 151.41,
         "active_width_max": 14,
         "n_shots": 1000,
-        "wall_ms": 223.5
+        "wall_ms": 207.25
       }
     },
     {
@@ -657,19 +657,19 @@
         "w_peak": 3,
         "t_out": 71,
         "num_measured": 71.0,
-        "compile_ms": 12.22,
-        "shots_ms": 15.108,
-        "total_ms": 27.328,
-        "subproc_wall_ms": 34.67
+        "compile_ms": 10.884,
+        "shots_ms": 13.775,
+        "total_ms": 24.659,
+        "subproc_wall_ms": 31.627
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 1.28,
-        "sample_ms": 0.8,
-        "total_ms": 2.08,
+        "compile_ms": 1.18,
+        "sample_ms": 0.74,
+        "total_ms": 1.91,
         "active_width_max": 2,
         "n_shots": 1000,
-        "wall_ms": 63.85
+        "wall_ms": 58.47
       }
     },
     {
@@ -681,19 +681,19 @@
         "w_peak": 2,
         "t_out": 5,
         "num_measured": 5.0,
-        "compile_ms": 2.737,
-        "shots_ms": 6.053,
-        "total_ms": 8.79,
-        "subproc_wall_ms": 15.725
+        "compile_ms": 2.529,
+        "shots_ms": 5.44,
+        "total_ms": 7.969,
+        "subproc_wall_ms": 14.27
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 0.54,
-        "sample_ms": 0.55,
-        "total_ms": 1.09,
+        "compile_ms": 0.56,
+        "sample_ms": 0.59,
+        "total_ms": 1.16,
         "active_width_max": 1,
         "n_shots": 1000,
-        "wall_ms": 61.67
+        "wall_ms": 57.43
       }
     },
     {
@@ -705,19 +705,19 @@
         "w_peak": 2,
         "t_out": 3,
         "num_measured": 3.0,
-        "compile_ms": 2.755,
-        "shots_ms": 4.946,
-        "total_ms": 7.701,
-        "subproc_wall_ms": 14.409
+        "compile_ms": 2.617,
+        "shots_ms": 4.643,
+        "total_ms": 7.26,
+        "subproc_wall_ms": 13.57
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 0.44,
-        "sample_ms": 0.5,
-        "total_ms": 0.94,
+        "compile_ms": 0.43,
+        "sample_ms": 0.46,
+        "total_ms": 0.89,
         "active_width_max": 1,
         "n_shots": 1000,
-        "wall_ms": 59.52
+        "wall_ms": 55.94
       }
     },
     {
@@ -729,10 +729,10 @@
         "w_peak": 8,
         "t_out": 61,
         "num_measured": 61.0,
-        "compile_ms": 45.225,
-        "shots_ms": 26.029,
-        "total_ms": 71.254,
-        "subproc_wall_ms": 77.482
+        "compile_ms": 45.901,
+        "shots_ms": 24.213,
+        "total_ms": 70.114,
+        "subproc_wall_ms": 76.32
       },
       "clifft": {
         "status": "timeout",
@@ -749,10 +749,10 @@
         "w_peak": 20,
         "t_out": 132,
         "num_measured": 132.0,
-        "compile_ms": 57.879,
-        "shots_ms": 15987.714,
-        "total_ms": 16045.593,
-        "subproc_wall_ms": 16057.567
+        "compile_ms": 39.684,
+        "shots_ms": 12272.428,
+        "total_ms": 12312.112,
+        "subproc_wall_ms": 12321.163
       },
       "clifft": {
         "status": "timeout",
@@ -769,19 +769,19 @@
         "w_peak": 5,
         "t_out": 33,
         "num_measured": 33.0,
-        "compile_ms": 46.375,
-        "shots_ms": 114.477,
-        "total_ms": 160.852,
-        "subproc_wall_ms": 169.929
+        "compile_ms": 38.738,
+        "shots_ms": 97.842,
+        "total_ms": 136.58,
+        "subproc_wall_ms": 143.093
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 2.74,
-        "sample_ms": 2803.44,
-        "total_ms": 2806.18,
+        "compile_ms": 2.27,
+        "sample_ms": 2365.58,
+        "total_ms": 2367.85,
         "active_width_max": 18,
         "n_shots": 1000,
-        "wall_ms": 2873.14
+        "wall_ms": 2423.24
       }
     },
     {
@@ -793,10 +793,10 @@
         "w_peak": 8,
         "t_out": 62,
         "num_measured": 62.0,
-        "compile_ms": 69.09,
-        "shots_ms": 155.723,
-        "total_ms": 224.813,
-        "subproc_wall_ms": 232.161
+        "compile_ms": 59.645,
+        "shots_ms": 135.023,
+        "total_ms": 194.668,
+        "subproc_wall_ms": 200.998
       },
       "clifft": {
         "status": "timeout",
@@ -813,10 +813,10 @@
         "w_peak": 9,
         "t_out": 52,
         "num_measured": 52.0,
-        "compile_ms": 92.135,
-        "shots_ms": 137.384,
-        "total_ms": 229.519,
-        "subproc_wall_ms": 319.257
+        "compile_ms": 76.492,
+        "shots_ms": 136.397,
+        "total_ms": 212.889,
+        "subproc_wall_ms": 235.873
       },
       "clifft": {
         "status": "timeout",
@@ -833,15 +833,15 @@
         "w_peak": 10,
         "t_out": 108,
         "num_measured": 108.0,
-        "compile_ms": 611.759,
-        "shots_ms": 126.38,
-        "total_ms": 738.139,
-        "subproc_wall_ms": 748.889
+        "compile_ms": 276.217,
+        "shots_ms": 62.412,
+        "total_ms": 338.629,
+        "subproc_wall_ms": 345.038
       },
       "clifft": {
         "status": "measured_oom",
         "error": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\n    res = clifft.sample(prog, shots=shots, seed=7, threads=1)\nMemoryError: std::bad_alloc",
-        "wall_ms": 122.84
+        "wall_ms": 61.35
       }
     },
     {
@@ -853,19 +853,19 @@
         "w_peak": 4,
         "t_out": 498,
         "num_measured": 498.0,
-        "compile_ms": 598.102,
-        "shots_ms": 295.313,
-        "total_ms": 893.415,
-        "subproc_wall_ms": 904.7
+        "compile_ms": 362.961,
+        "shots_ms": 193.503,
+        "total_ms": 556.464,
+        "subproc_wall_ms": 562.192
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 23.8,
-        "sample_ms": 3.29,
-        "total_ms": 27.09,
+        "compile_ms": 16.25,
+        "sample_ms": 2.25,
+        "total_ms": 18.5,
         "active_width_max": 3,
         "n_shots": 1000,
-        "wall_ms": 109.4
+        "wall_ms": 73.09
       }
     },
     {
@@ -877,19 +877,19 @@
         "w_peak": 23,
         "t_out": 635,
         "num_measured": 635.0,
-        "compile_ms": 532.839,
-        "shots_ms": 1989.589,
-        "total_ms": 2522.428,
-        "subproc_wall_ms": 2531.116
+        "compile_ms": 411.246,
+        "shots_ms": 1158.285,
+        "total_ms": 1569.531,
+        "subproc_wall_ms": 1575.342
       },
       "clifft": {
         "status": "ok",
-        "compile_ms": 36.75,
-        "sample_ms": 548.22,
-        "total_ms": 584.97,
+        "compile_ms": 24.14,
+        "sample_ms": 327.12,
+        "total_ms": 351.26,
         "active_width_max": 22,
         "n_shots": 1,
-        "wall_ms": 672.9
+        "wall_ms": 407.27
       }
     }
   ]

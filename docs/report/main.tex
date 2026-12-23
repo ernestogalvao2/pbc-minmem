@@ -104,7 +104,7 @@ $^{2}$International Iberian Nanotechnology Laboratory (INL), Av.~Mestre Jos\'e V
 \noindent
 \tool{} is a standalone, zero-dependency C++17 compiler, simulator, and controller-profiling suite for adaptive Pauli-based computation (PBC), compiling Clifford+$T$, native $\CS$/$\CCZ$, and continuous-angle circuits into adaptive circuits doing Pauli measurements driven by a real-time classical controller.
 It supports two core workflows. \textbf{Task~1} consists of exact output sampling with qubit reuse and optional optimal \code{joint} readout completion with provable upper bound on the required number of live qubits $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ ($t>0$, $m\ge 1$ commuting readouts; $0$ qubits for empty $m=0$ output-only sampling), plus an opt-in single-readout ($m=1$) Clifford+$T$ readout-only compiler (\flag{readout-only-m1}). \textbf{Task~2} allows estimation of observables of interest, given a smaller quantum memory insufficient to exactly run the full quantum computation, using signed Clifford mixtures (and integrating \flag{readout-only-m1} pre-discards and leaf stopping for $m=1$ Clifford+$T$ \flag{cap} runs).
-On an Apple~M4 computer, the simulator executes $127$-qubit IBM Eagle~$d=5$ circuits in $1.80\;\mathrm{s}$ on one thread with a $t$-independent factorized online inverse Clifford tableau (\code{CompactTableau}, achieving sub-microsecond inter-step controller latency) and guarded iterated \code{aux\_free} pre-closure, and hardware-inspired benchmarks (Sycamore-inspired $53$-qubit OTOC, IBM Eagle/Heron kicked-Ising, and Harvard--QuEra-inspired $48$-logical-qubit hIQP) quantify the width, gate-count, and latency tradeoffs of adaptive PBC.
+On an Apple~M4 computer, the simulator executes $127$-qubit IBM Eagle~$d=5$ circuits in $1.57\;\mathrm{s}$ on one thread with a $t$-independent factorized online inverse Clifford tableau (\code{CompactTableau}, achieving sub-microsecond inter-step controller latency) and guarded iterated \code{aux\_free} pre-closure, and hardware-inspired benchmarks (Sycamore-inspired $53$-qubit OTOC, IBM Eagle/Heron kicked-Ising, and Harvard--QuEra-inspired $48$-logical-qubit hIQP) quantify the width, gate-count, and latency tradeoffs of adaptive PBC.
 For HPC--QPU co-design, \tool{} offers a \code{LiveBackend} interface, controller-latency and qubit-lifetime profiling (cutting worst-case qubit dwell time up to $50\times$), topology-aware routing and noise diagnostics, a C/Python API, and optional MPI/MPS plug-ins (plus an untested CUDA source sketch).
 Live comparisons against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer, and \code{Clifft} appear in Appendix~\ref{app:ext-bench}.
 This manual accompanies \href{https://github.com/ernestogalvao2/pbc-minmem}{\code{github.com/ernestogalvao2/pbc-minmem}} (v1.0.0) and the companion theory paper~\cite{paper}.
@@ -635,7 +635,7 @@ For development, circuit-structure exploration, and resource sizing on much larg
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Dummy-outcome structural probe (\flag{dummy}):} Sets \code{"synthetic": true}, \code{"result\_kind": "synthetic\_dummy"} and replaces statevector outcome draws with unbiased coin flips without allocating any amplitude vector or enforcing a $26$-qubit width cap.
   Although its output histogram has \emph{no} Born-probability meaning, every structural metric—remaining magic qubits, peak live register (\code{live\_probe}), measured Pauli count, and compiled depth/$\CX$—remains exact for discrete Clifford+$T$/$\CS$/$\CCZ$ circuits (Theorem~3.1, Proposition~3.3, and Appendix~A of~\cite{paper}).
-  For example, a $100$-qubit, $4$-step $10\times 10$ Ising grid ($1{,}120$ input $T$ gates, $940$ remaining, peak live width $32$) cannot be simulated by any $26$-qubit dense statevector, yet \flag{dummy} probes $100$ shots in $0.72\;\mathrm{s}$ (Section~\ref{sec:large}).
+  For example, a $100$-qubit, $4$-step $10\times 10$ Ising grid ($1{,}120$ input $T$ gates, $940$ remaining, peak live width $32$) cannot be simulated by any $26$-qubit dense statevector, yet \flag{dummy} probes $100$ shots in $0.65\;\mathrm{s}$ (Section~\ref{sec:large}).
   \item \textbf{Zero-statevector controller backend (\flag{null-backend}):} Plugs a lightweight mock (no-op) backend into the real \code{LiveBackend} hardware interface so the \emph{entire} classical PBC controller---Pauli-frame updates, adaptive basis selection, pivot retirement, routing, and callback dispatch---runs unmodified while skipping the expensive $2^W$-amplitude quantum statevector simulation. On each \code{measure\_release} call, the mock backend simply validates the emitted gate masks, tallies gate counts ($H$, $S$, $\CX$), and immediately returns a synthetic coin-flip bit in nanoseconds. This lets HPC staff measure pure classical inter-step controller latency and gate/routing counts on full-chip $50$--$156$-qubit circuits up to $63$ live qubits (the width of the controller's \code{uint64\_t} bitmasks; wider circuits exit with a clear message directing users to \flag{dummy}, which bypasses \code{LiveBackend} altogether). Because the returned bits are synthetic coin flips rather than physical Born-rule outcomes, JSON reports set \code{"synthetic": true} and \code{"result\_kind": "synthetic\_profile"}, and omit physical result fields (\code{"histogram"} in Task~1; \code{"probability"}, \code{"expectation\_z"}, \code{"precision"}, and \code{"confidence"} in Task~2) so profiling runs cannot be mistaken for physical simulations (Section~\ref{sec:latency}).
   \item \textbf{Structured JSON and single-shot tracing (\flag{json}, \flag{trace-shot}):} Passing \flag{json FILE} (or \flag{json -} to emit pure JSON on \code{stdout} with human logs redirected to \code{stderr}) writes one self-contained JSON report (compilation time, memory counts, provenance tags, histogram or Task~2 estimate, RUS failure counters, and latency/lifetime quantiles) without fragile stdout parsing. Passing \flag{trace-shot FILE} exports shot~0's exact sequence of \code{prepare} and \code{measure\_release} calls as JSONL so hardware engineers can inspect every dynamic gate emitted by the controller.
 \end{enumerate}
@@ -688,7 +688,7 @@ Throughout tables, $W_{\mathrm{pk}}\equiv W_{\mathrm{peak}}$ denotes peak live m
 Finding a legal permutation of $K$ commuting non-Clifford events that minimizes peak live magic qubits takes exponential time in~$K$ in the worst case, so \tool{}'s \flag{reorder} pass relies on fast heuristics (beam search, greedy selection, and qubit-reuse scheduling) that scale to hundreds of gates.
 To evaluate how close these heuristics come to the true global optimum without confounding reduction differences, \code{bench\_dp\_fair.cpp} under \code{benchmarks/} (built via \code{make bench-dp-fair}; dataset \code{results/bench\_dp\_fair.json} generated by \code{run\_release\_benchmarks.py} \flag{section dp}) compares \flag{reorder}'s heuristics against an exact \emph{dynamic-programming} (DP) solver (Appendix~B.3 of~\cite{paper}) that evaluates every precedence-respecting partial schedule (``prefix'') to certify the provably minimum peak live width on the \emph{identical} post-reduction event DAG (same precedence constraints, block sizes~$b_j$, and event count~$K$, using exact $L(D\setminus\{j\})+b_j$ or exact $L_*$ under \code{joint}).
 Across $35$ curated circuits---including \code{five\_t} and multi-block \code{mixed} ($\CS+\CCZ$) in both \code{off} and \code{joint} modes, 1D Ising/Heisenberg chains, $2\times 3$/$2\times 4$/$3\times 3$ Ising grids, IBM Eagle $Z_{62}$ $d=3$ in \code{xyz}/\code{joint}, $5\times 5$ random quantum circuits, and $G(n,\tfrac{1}{2})$ random graph states (plus the three hardest stress graphs from the sweep below)---beam-only ($B=30$) and combined \flag{reorder} match the exact optimum on all $32/32$ standard curated cases (of which $14$ are nontrivial reordering instances with $\mathrm{Input} > \mathrm{DP}$).
-To stress-test the heuristic beyond easy instances, \code{results/bench\_dp\_fair.json} also runs an exhaustive $200$-graph sweep of $G(n,\tfrac{1}{2})$ random graph states ($n\in\{9,10,11,12\}$, seeds $7001$--$7050$, $50$ graphs per size; $193/200$ strictly improved over input order, exact DP up to $4{,}096$ prefixes in $\le 3.9\;\mathrm{ms}$): combined \flag{reorder} matches the exact dynamic program on \textbf{$197/200$} ($98.5\%$) and misses by $+1$ qubit on exactly three instances ($n=11$, seed~$7026$; $n=12$, seeds~$7014$ and~$7039$; Table~\ref{tab:dp-fair}).
+To stress-test the heuristic beyond easy instances, \code{results/bench\_dp\_fair.json} also runs an exhaustive $200$-graph sweep of $G(n,\tfrac{1}{2})$ random graph states ($n\in\{9,10,11,12\}$, seeds $7001$--$7050$, $50$ graphs per size; $193/200$ strictly improved over input order, exact DP up to $4{,}096$ prefixes in $\le 4.0\;\mathrm{ms}$): combined \flag{reorder} matches the exact dynamic program on \textbf{$197/200$} ($98.5\%$) and misses by $+1$ qubit on exactly three instances ($n=11$, seed~$7026$; $n=12$, seeds~$7014$ and~$7039$; Table~\ref{tab:dp-fair}).
 
 \begin{table}[htb]
 \centering
@@ -707,14 +707,14 @@ Mixed $\CS{+}\CCZ$ ($3$q) & \code{off} & 3 & 4 & 0.00 & 5 & 5 & \textbf{5} & 5 &
 Chain4 layers ($4$q, $7$T) & \code{off} & 7 & 34 & 0.02 & 4 & 3 & \textbf{3} & 3 & 3\\
 Eagle $Z_{62}$ $d{=}3$ LC & \code{xyz} & 8 & 44 & 0.04 & 5 & 5 & \textbf{5} & 5 & 5\\
 Eagle $Z_{62}$ $d{=}3$ LC & \code{joint} & 8 & 44 & 0.05 & 3 & 3 & \textbf{3} & 3 & 3\\
-RQC $5{\times}5$ $10$T ($s{=}17$) & \code{off} & 7 & 128 & 0.10 & 2 & 1 & \textbf{1} & 2 & 2\\
+RQC $5{\times}5$ $10$T ($s{=}17$) & \code{off} & 7 & 128 & 0.09 & 2 & 1 & \textbf{1} & 2 & 2\\
 $G(9,\tfrac{1}{2})$ ($s{=}101$) & \code{off} & 9 & 512 & 0.41 & 5 & 4 & \textbf{4} & 4 & 5\\
-$G(10,\tfrac{1}{2})$ ($s{=}201$) & \code{off} & 10 & 1,024 & 0.87 & 5 & 3 & \textbf{3} & 4 & 5\\
-$G(11,\tfrac{1}{2})$ ($s{=}302$) & \code{off} & 11 & 2,048 & 1.80 & 6 & 4 & \textbf{4} & 5 & 5\\
+$G(10,\tfrac{1}{2})$ ($s{=}201$) & \code{off} & 10 & 1,024 & 1.07 & 5 & 3 & \textbf{3} & 4 & 5\\
+$G(11,\tfrac{1}{2})$ ($s{=}302$) & \code{off} & 11 & 2,048 & 1.89 & 6 & 4 & \textbf{4} & 5 & 5\\
 \midrule
-$G(11,\tfrac{1}{2})$ ($s{=}7026$)$^*$ & \code{off} & 11 & 2,048 & 1.85 & 6 & 4 & 5 & 5 & 6\\
-$G(12,\tfrac{1}{2})$ ($s{=}7014$)$^*$ & \code{off} & 12 & 4,096 & 3.72 & 7 & 4 & 5 & 6 & 6\\
-$G(12,\tfrac{1}{2})$ ($s{=}7039$)$^*$ & \code{off} & 12 & 4,096 & 3.85 & 6 & 4 & 5 & 5 & 5\\
+$G(11,\tfrac{1}{2})$ ($s{=}7026$)$^*$ & \code{off} & 11 & 2,048 & 1.90 & 6 & 4 & 5 & 5 & 6\\
+$G(12,\tfrac{1}{2})$ ($s{=}7014$)$^*$ & \code{off} & 12 & 4,096 & 3.80 & 7 & 4 & 5 & 6 & 6\\
+$G(12,\tfrac{1}{2})$ ($s{=}7039$)$^*$ & \code{off} & 12 & 4,096 & 3.92 & 6 & 4 & 5 & 5 & 5\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -722,7 +722,7 @@ $G(12,\tfrac{1}{2})$ ($s{=}7039$)$^*$ & \code{off} & 12 & 4,096 & 3.85 & 6 & 4 &
 \paragraph{CPU kernel performance and multi-core scaling.}
 \tool{} uses auto-selected SIMD kernels (ARM64 NEON, runtime-dispatched x86-64 AVX2+FMA, or GCC/Clang C++17 scalar fallback), L1/L2 cache-blocked butterflies, \emph{deferred-top fusion} (halving peak dense RAM from $2^W$ to $2^{W-1}$ on transient prepare/shrink boundaries under default \code{newest} single-qubit blocks), and dynamic chunked shot scheduling via a shared atomic counter.
 Table~\ref{tab:cpu-scaling} summarizes median shot-loop and total (compile + sampling) wall times across $1$, $4$, and $8$ threads on Apple~M4 (\code{results/bench\_release\_suite.json}, AC power, seed~7).
-Cache-resident workloads ($W_{\mathrm{peak}}\le 8$) achieve $3.2\times$--$6.1\times$ shot-loop scaling on $8$ threads, whereas memory-bandwidth-bound wide registers ($W_{\mathrm{peak}}=20\text{--}23$) see modest multi-thread gains ($1.3\times$--$1.4\times$).
+Cache-resident workloads ($W_{\mathrm{peak}}\le 8$) achieve $4.6\times$--$5.7\times$ shot-loop scaling on $8$ threads, whereas memory-bandwidth-bound wide registers ($W_{\mathrm{peak}}=20\text{--}23$) see modest multi-thread gains ($1.5\times$--$2.3\times$).
 Because dedicated HPC compute nodes avoid Apple~M4's asymmetric performance/efficiency cores, launching independent processes via Slurm arrays (Section~\ref{sec:hpc}) delivers linear shot throughput at scale.
 
 \begin{table}[htb]
@@ -736,11 +736,11 @@ Because dedicated HPC compute nodes avoid Apple~M4's asymmetric performance/effi
 \cmidrule(lr){4-6}\cmidrule(lr){7-9}
 \textbf{Workload} & \textbf{Shots} & $W_{\mathrm{pk}}$ & \textbf{1T} & \textbf{4T} & \textbf{8T} & \textbf{1T} & \textbf{4T} & \textbf{8T} & \textbf{scaling}\\
 \midrule
-Eagle full $d{=}5$ ($127$q) & 1 & 23 & 1.37\,s & 1.01\,s & 0.99\,s & 1.80\,s & 1.71\,s & 1.72\,s & 1.39$\times$\\
-Harvard hIQP ($48$q, in-blk $\CX$) & 100 & 20 & 1.48\,s & 1.19\,s & 1.18\,s & 1.52\,s & 1.27\,s & 1.28\,s & 1.26$\times$\\
-Sycamore $K{=}18, N_D{=}40$ ($53$q) & 1,000 & 8 & 197.1\,ms & 47.7\,ms & 32.4\,ms & 294.7\,ms & 133.0\,ms & 118.5\,ms & \textbf{6.09$\times$}\\
-Ising-1D $3$-step ($100$q) & 1,000 & 4 & 191.1\,ms & 53.2\,ms & 41.4\,ms & 567.6\,ms & 453.2\,ms & 477.1\,ms & \textbf{4.61$\times$}\\
-Ising-1D $3$-step ($100$q) & 10,000 & 4 & 1.82\,s & 0.81\,s & 0.56\,s & 2.18\,s & 1.27\,s & 1.09\,s & \textbf{3.23$\times$}\\
+Eagle full $d{=}5$ ($127$q) & 1 & 23 & 1.15\,s & 0.82\,s & 0.76\,s & 1.57\,s & 1.27\,s & 1.21\,s & 1.52$\times$\\
+Harvard hIQP ($48$q, in-blk $\CX$) & 100 & 20 & 1.23\,s & 0.57\,s & 0.53\,s & 1.27\,s & 0.61\,s & 0.58\,s & 2.31$\times$\\
+Sycamore $K{=}18, N_D{=}40$ ($53$q) & 1,000 & 8 & 157.9\,ms & 39.2\,ms & 28.0\,ms & 219.6\,ms & 104.6\,ms & 94.9\,ms & \textbf{5.65$\times$}\\
+Ising-1D $3$-step ($100$q) & 1,000 & 4 & 191.3\,ms & 52.9\,ms & 39.1\,ms & 562.2\,ms & 419.4\,ms & 401.9\,ms & \textbf{4.89$\times$}\\
+Ising-1D $3$-step ($100$q) & 10,000 & 4 & 1.93\,s & 0.58\,s & 0.42\,s & 2.31\,s & 0.95\,s & 0.80\,s & \textbf{4.57$\times$}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -752,11 +752,11 @@ Table~\ref{tab:hybrid} evaluates the live-register cap (\flag{cap}) planner (wit
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{Static Hoeffding (\textbf{Static H} / \textbf{Stat.\ H}, default \flag{cap}):} chooses a fixed subset of non-Clifford gates up front to virtualize uniformly across all branches and sizes the Monte Carlo shot count~$N$ using Hoeffding's inequality.
   \item \textbf{Static Optimal (\textbf{Static Opt.} / \textbf{Stat.\ O}, \flag{opt-sampling}):} retains the exact same fixed gate subset and $D$ compiled circuits, but replaces Hoeffding with the tighter Alfers--Dinges / Zubkov--Serov binomial sample bound~\cite{ad84,zs13,paper}, uniformly reducing sample budgets by $1.51\times$--$1.58\times$.
-  \item \textbf{Adaptive Optimal (\textbf{Adaptive Opt.} / \textbf{Adap.\ O}, \flag{adaptive} \flag{opt-sampling}):} builds an adaptive decision tree that stops virtualizing each branch as soon as its live width fits within~$C$, paired with subtree-$\ell_1$ importance sampling and the tight binomial bound, yielding a further $1.37\times$ to $5.61\times$ sample reduction and shrinking the number of distinct compiled sample circuits dramatically (e.g., from $243$ to $15$ on $6$-spin Ising at cap~$2$, cutting wall time from $161.1\;\mathrm{ms}$ to $29.0\;\mathrm{ms}$; and from $243$ to $57$ on $T$-synthesized mixed parity at cap~$2$, cutting wall time from $117.4\;\mathrm{ms}$ to $46.1\;\mathrm{ms}$).
+  \item \textbf{Adaptive Optimal (\textbf{Adaptive Opt.} / \textbf{Adap.\ O}, \flag{adaptive} \flag{opt-sampling}):} builds an adaptive decision tree that stops virtualizing each branch as soon as its live width fits within~$C$, paired with subtree-$\ell_1$ importance sampling and the tight binomial bound, yielding a further $1.37\times$ to $5.61\times$ sample reduction and shrinking the number of distinct compiled sample circuits dramatically (e.g., from $243$ to $15$ on $6$-spin Ising at cap~$2$, cutting wall time from $164.6\;\mathrm{ms}$ to $29.3\;\mathrm{ms}$; and from $243$ to $57$ on $T$-synthesized mixed parity at cap~$2$, cutting wall time from $118.2\;\mathrm{ms}$ to $46.7\;\mathrm{ms}$).
 \end{itemize}
 Notice that when the cap already accommodates the reduced circuit ($C=3$ on $6$-spin Ising in Table~\ref{tab:hybrid}; likewise $C=2$ on $8$-spin Ising and $C=5$ on $8$-spin Heisenberg, archived in \code{results/software-paper-bench.json}), the planner automatically selects zero substitutions ($1$ compiled circuit, $703$ samples).
-Conversely, tightening the cap to $C=1$ on $6$-spin Ising raises the budget $30.6\times$ ($3{,}826 \to 117{,}047$ samples across $2{,}743$ circuits, $1{,}004.4\;\mathrm{ms}$), quantifying the steep classical sampling price of giving up one live quantum slot.
-For hardware-inspired Task~2 live-cap sweeps under default \code{joint} completion (\code{results/bench\_hardware\_inspired.json}, summarized alongside the theory paper~\cite{paper}), adaptive planning runs Sycamore-inspired 53q OTOC ($K=20,N_D=24$, seed~2028) down to $C=4$ in $0.62\;\mathrm{s}$ (4 threads; $7{,}216$ samples, $\Lambda=3.268$), Eagle $O_{10}$ ($d=5$) at $C=7$ in $0.52\;\mathrm{s}$ (1 thread; $4{,}505$ adaptive vs.\ $21{,}458$ static samples), Eagle $O_{17}$ ($d=5$) at $C=9$ in $0.49\;\mathrm{s}$ (1 thread; $1{,}383$ samples), and Eagle $Z_{62}$ ($d=5$) down to $C=4$ in $0.10\;\mathrm{s}$ (1 thread; $2{,}734$ samples).
+Conversely, tightening the cap to $C=1$ on $6$-spin Ising raises the budget $30.6\times$ ($3{,}826 \to 117{,}047$ samples across $2{,}743$ circuits, $1{,}001.1\;\mathrm{ms}$), quantifying the steep classical sampling price of giving up one live quantum slot.
+For hardware-inspired Task~2 live-cap sweeps under default \code{joint} completion (\code{results/bench\_hardware\_inspired.json}, summarized alongside the theory paper~\cite{paper}), adaptive planning runs Sycamore-inspired 53q OTOC ($K=20,N_D=24$, seed~2028) down to $C=4$ in $0.61\;\mathrm{s}$ (4 threads; $7{,}216$ samples, $\Lambda=3.268$), Eagle $O_{10}$ ($d=5$) at $C=7$ in $0.52\;\mathrm{s}$ (1 thread; $4{,}505$ adaptive vs.\ $21{,}458$ static samples), Eagle $O_{17}$ ($d=5$) at $C=9$ in $0.49\;\mathrm{s}$ (1 thread; $1{,}383$ samples), and Eagle $Z_{62}$ ($d=5$) down to $C=4$ in $0.10\;\mathrm{s}$ (1 thread; $2{,}734$ samples).
 
 \begin{table}[htb]
 \centering
@@ -769,16 +769,16 @@ For hardware-inspired Task~2 live-cap sweeps under default \code{joint} completi
 \cmidrule(lr){3-5}\cmidrule(lr){6-8}
 \textbf{Circuit} & $W_{\mathrm{pk}}{\to}C$ & Static H & Static Opt. & Adaptive Opt. & Stat.\ H & Stat.\ O & Adap.\ O & $\hat{p}_{\mathrm{adap}}$\\
 \midrule
-Ising 6 spins & $3{\to}3$ & 1,060 (1) & 703 (1) & 703 (1) & 11.5 & 9.0 & 8.9 & 0.3912\\
-Ising 6 spins & $3{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{3,826 (15)} & 250.4 & 161.1 & \textbf{29.0} & 0.4008\\
-Ising 6 spins & $3{\to}1$ & --- & --- & 117,047 (2,743) & --- & --- & 1,004.4 & 0.3685\\
-Ising 8 spins & $2{\to}1$ & 8,478 (27) & 5,421 (27) & \textbf{2,508 (7)} & 38.0 & 26.7 & \textbf{13.9} & 0.3435\\
-Heisenberg 8 spins & $5{\to}4$ & 8,478 (27) & 5,421 (27) & \textbf{3,964 (21)} & 151.4 & 110.5 & \textbf{87.5} & 0.3423\\
-Ising $3\times 3$ & $2{\to}1$ & 33,910 (243) & 21,458 (243) & \textbf{4,664 (31)} & 199.2 & 142.3 & \textbf{30.9} & 0.1094\\
-Mixed $\CS+\CCZ$ (native) & $4{\to}3$ & 6,623 (7) & 4,247 (7) & 4,247 (7) & 24.3 & 16.9 & 16.6 & 0.6239\\
-Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}3$ & 2,120 (3) & 1,383 (3) & 1,383 (3) & 14.0 & 10.7 & 10.9 & 0.5936\\
-Mixed $\CS+\CCZ$ (native) & $4{\to}2$ & 8,014 (15) & 5,128 (15) & 5,128 (15) & 27.0 & 18.7 & 18.7 & 0.5772\\
-Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{7,871 (57)} & 167.1 & 117.4 & \textbf{46.1} & 0.5701\\
+Ising 6 spins & $3{\to}3$ & 1,060 (1) & 703 (1) & 703 (1) & 11.9 & 9.3 & 9.3 & 0.3912\\
+Ising 6 spins & $3{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{3,826 (15)} & 230.8 & 164.6 & \textbf{29.3} & 0.4008\\
+Ising 6 spins & $3{\to}1$ & --- & --- & 117,047 (2,743) & --- & --- & 1,001.1 & 0.3685\\
+Ising 8 spins & $2{\to}1$ & 8,478 (27) & 5,421 (27) & \textbf{2,508 (7)} & 37.2 & 26.3 & \textbf{13.6} & 0.3435\\
+Heisenberg 8 spins & $5{\to}4$ & 8,478 (27) & 5,421 (27) & \textbf{3,964 (21)} & 150.1 & 110.0 & \textbf{88.2} & 0.3423\\
+Ising $3\times 3$ & $2{\to}1$ & 33,910 (243) & 21,458 (243) & \textbf{4,664 (31)} & 201.4 & 139.7 & \textbf{30.9} & 0.1094\\
+Mixed $\CS+\CCZ$ (native) & $4{\to}3$ & 6,623 (7) & 4,247 (7) & 4,247 (7) & 24.3 & 17.0 & 16.7 & 0.6239\\
+Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}3$ & 2,120 (3) & 1,383 (3) & 1,383 (3) & 14.4 & 10.8 & 11.5 & 0.5936\\
+Mixed $\CS+\CCZ$ (native) & $4{\to}2$ & 8,014 (15) & 5,128 (15) & 5,128 (15) & 27.0 & 18.9 & 18.8 & 0.5772\\
+Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf{7,871 (57)} & 167.1 & 118.2 & \textbf{46.7} & 0.5701\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
@@ -789,8 +789,8 @@ Mixed $\CS+\CCZ$ ($T$-synth) & $4{\to}2$ & 33,910 (243) & 21,458 (243) & \textbf
 \paragraph{Sub-circuit deduplication and caching in Task~2.}
 Whereas Task~1 compiles a single circuit once before the shot loop, Task~2 draws $N$ quasiprobability-substituted sub-circuits.
 To avoid recompiling the same sub-circuit per shot, \code{hybrid\_cap} (\code{src/hybrid\_cap.cpp}) draws all $N$ branch keys upfront, deduplicates them to the $D\le N$ unique sub-circuits actually sampled, and compiles each distinct branch once into a cached \code{MbqcPattern} and pre-propagated \code{MbqcPrefix} (while evaluating $0$-magic-state Clifford leaves analytically).
-Because compiling one reduced sub-circuit takes $0.15$--$90\;\mathrm{ms}$ of tableau and reduction work whereas executing a single low-cap shot takes $4$--$150\,\mu\mathrm{s}$, caching is essential: on $6$-spin Ising at cap~$2$ ($N=3{,}826$, $D=15$, $255\times$ reuse), planning plus compilation takes $6.3\;\mathrm{ms}$ vs.\ $18.6\;\mathrm{ms}$ for shots ($24.9\;\mathrm{ms}$ in-process vs.\ $29.0\;\mathrm{ms}$ subprocess wall in Table~\ref{tab:hybrid}); on $53$-qubit Sycamore at cap~$4$ ($N=7{,}216$, $D=35$, $206\times$ reuse) and $59$-qubit Eagle~$O_{17}$ at cap~$9$ ($N=1{,}383$, $D=3$, $461\times$ reuse), caching cuts total wall time by more than $35\times$--$100\times$ relative to per-shot recompilation---and on physical QPUs it similarly amortizes control-electronics waveform compilation and upload.
-Conversely, as the memory deficit $W_{\mathrm{peak}}-\mathrm{cap}$ widens, $D$ grows rapidly (e.g., $D=2{,}743$ on $6$-spin Ising at cap~$1$, where compilation already accounts for $418\;\mathrm{ms}$, or $47\%$ of the $880.8\;\mathrm{ms}$ in-process wall time), diminishing cache reuse alongside the exponential $\Lambda^2$ shot overhead.
+Because compiling one reduced sub-circuit takes $0.15$--$90\;\mathrm{ms}$ of tableau and reduction work whereas executing a single low-cap shot takes $4$--$150\,\mu\mathrm{s}$, caching is essential: on $6$-spin Ising at cap~$2$ ($N=3{,}826$, $D=15$, $255\times$ reuse), planning plus compilation takes $7.6\;\mathrm{ms}$ vs.\ $18.7\;\mathrm{ms}$ for shots ($26.3\;\mathrm{ms}$ in-process vs.\ $29.3\;\mathrm{ms}$ subprocess wall in Table~\ref{tab:hybrid}); on $53$-qubit Sycamore at cap~$4$ ($N=7{,}216$, $D=35$, $206\times$ reuse) and $59$-qubit Eagle~$O_{17}$ at cap~$9$ ($N=1{,}383$, $D=3$, $461\times$ reuse), caching cuts total wall time by more than $35\times$--$100\times$ relative to per-shot recompilation---and on physical QPUs it similarly amortizes control-electronics waveform compilation and upload.
+Conversely, as the memory deficit $W_{\mathrm{peak}}-\mathrm{cap}$ widens, $D$ grows rapidly (e.g., $D=2{,}743$ on $6$-spin Ising at cap~$1$, where compilation already accounts for $529.6\;\mathrm{ms}$, or $53\%$ of the $992.0\;\mathrm{ms}$ in-process wall time), diminishing cache reuse alongside the exponential $\Lambda^2$ shot overhead.
 
 \subsection{Hardware-inspired ensembles and structured lattice probes}\label{sec:large}
 
@@ -807,29 +807,29 @@ Ten-seed ensemble medians for the Sycamore-inspired $53$-qubit OTOC sweep ($K=20
 \toprule
 \textbf{Circuit (completion)} & \textbf{Mode / shots / thr} & $n$ & $M_{\mathrm{in}}{\to}M_{\mathrm{out}}$ & $W_{\mathrm{peak}}$ & \textbf{Samp. (s)} & \textbf{Tot. (s)}\\
 \midrule
-Sycamore-insp.\ $K{=}20,N_D{=}24$ s2028 (\code{joint}) & Exact, 100k, 8T & 53 & $96{\to}33$ & \textbf{5} & 2.59 & 2.63\\
-Sycamore-insp.\ $K{=}18,N_D{=}40$ s2021 (\code{joint}) & Exact, 100k, 8T & 53 & $156{\to}62$ & \textbf{8} & 4.26 & 4.37\\
-IBM Eagle $O_{17}$ $d{=}5$ $\pi/4$ LC (\code{joint})$^\dagger$ & Exact, 1k, 1T & 59 & $200{\to}108$ & \textbf{10} & 0.07 & 0.39\\
-IBM Eagle full $d{=}5$ $\pi/4$ (\code{joint}) & Exact, 16, 4T & 127 & $635{\to}635$ & \textbf{23} & 14.99 & 15.42\\
-IBM Heron ext.\ full $d{=}5$ $\pi/4$ (\code{joint}) & Exact, 16, 4T & 156 & $780{\to}780$ & \textbf{24} & 41.80 & 42.37\\
-Harvard hIQP in-block $\CX$ (\code{joint})$^\ddagger$~\cite{Hangleiter2025} & Exact, 1k, 4T & 48 & $132{\to}132$ & \textbf{20} & 8.07 & 8.12\\
+Sycamore-insp.\ $K{=}20,N_D{=}24$ s2028 (\code{joint}) & Exact, 100k, 8T & 53 & $96{\to}33$ & \textbf{5} & 2.25 & 2.29\\
+Sycamore-insp.\ $K{=}18,N_D{=}40$ s2021 (\code{joint}) & Exact, 100k, 8T & 53 & $156{\to}62$ & \textbf{8} & 3.06 & 3.13\\
+IBM Eagle $O_{17}$ $d{=}5$ $\pi/4$ LC (\code{joint})$^\dagger$ & Exact, 1k, 1T & 59 & $200{\to}108$ & \textbf{10} & 0.06 & 0.34\\
+IBM Eagle full $d{=}5$ $\pi/4$ (\code{joint}) & Exact, 16, 4T & 127 & $635{\to}635$ & \textbf{23} & 14.32 & 14.74\\
+IBM Heron ext.\ full $d{=}5$ $\pi/4$ (\code{joint}) & Exact, 16, 4T & 156 & $780{\to}780$ & \textbf{24} & 40.81 & 41.37\\
+Harvard hIQP in-block $\CX$ (\code{joint})$^\ddagger$~\cite{Hangleiter2025} & Exact, 1k, 4T & 48 & $132{\to}132$ & \textbf{20} & 5.79 & 5.84\\
 Harvard hIQP in-block $\CZ$ (\code{joint})~\cite{Bluvstein2024} & \flag{dummy}, 50, 4T & 48 & $144{\to}144$ & \textbf{27} & --- & 0.04\\
 \midrule
-Ising chain, 3 steps (\code{off}) & Exact, 1k, 1T & 100 & $597{\to}498$ & 4 & 0.18 & 0.54\\
-Ising $8\times 8$ grid, 2 steps (\code{off}) & Exact, 1k, 1T & 64 & $352{\to}240$ & 10 & 0.10 & 0.25\\
+Ising chain, 3 steps (\code{off}) & Exact, 1k, 1T & 100 & $597{\to}498$ & 4 & 0.18 & 0.55\\
+Ising $8\times 8$ grid, 2 steps (\code{off}) & Exact, 1k, 1T & 64 & $352{\to}240$ & 10 & 0.10 & 0.23\\
 Native $\CS+\CCZ$ chain (\code{off}) & Exact, 1k, 1T & 64 & $312{\to}312$ & 5 & 0.13 & 0.31\\
 \midrule
-Ising $8\times 8$ grid, 4 steps (\code{off}) & \flag{dummy}, 100, 1T & 64 & $704{\to}592$ & 26 & --- & 0.39\\
-Ising $10\times 10$ grid, 4 steps (\code{off}) & \flag{dummy}, 100, 1T & 100 & $1{,}120{\to}940$ & 32 & --- & 0.72\\
+Ising $8\times 8$ grid, 4 steps (\code{off}) & \flag{dummy}, 100, 1T & 64 & $704{\to}592$ & 26 & --- & 0.36\\
+Ising $10\times 10$ grid, 4 steps (\code{off}) & \flag{dummy}, 100, 1T & 100 & $1{,}120{\to}940$ & 32 & --- & 0.65\\
 Harvard hIQP $d_h{=}2$ in-blk $\CX$ (\code{joint}) & \flag{null-backend}, 10, 1T & 48 & $219{\to}213$ & 36 & --- & 0.11\\
-IBM Heron ext.\ full $d{=}8$ (\code{joint}) & \flag{null-backend}, 10, 1T & 156 & $1{,}248{\to}1{,}248$ & 41 & --- & 1.12\\
-IBM Eagle $Z_{62}$ $d{=}20$ LC (\code{joint})$^\S$ & \flag{null-backend}, 10, 1T & 127 & $1{,}511{\to}1{,}415$ & \textbf{62} & --- & 1.73\\
+IBM Heron ext.\ full $d{=}8$ (\code{joint}) & \flag{null-backend}, 10, 1T & 156 & $1{,}248{\to}1{,}248$ & 41 & --- & 1.11\\
+IBM Eagle $Z_{62}$ $d{=}20$ LC (\code{joint})$^\S$ & \flag{null-backend}, 10, 1T & 127 & $1{,}511{\to}1{,}415$ & \textbf{62} & --- & 2.35\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
 {\scriptsize $^\dagger$59-qubit lightcone of the 127-qubit Eagle chip (SHA-256 \code{a490c486574effde}); local \code{xyz} yields $W_{\mathrm{peak}}=13$ ($M_{\mathrm{out}}=108$, compile $0.35\;\mathrm{s}$).
 $^\ddagger$44 native $\CCZ$ ($132$ magic qubits, $340$ other $2$q gates); see Table~\ref{tab:cpu-scaling} for multi-repeat thread scaling.
-$^\S$Post-reduction reordering over $1{,}415$ rotations completes in $1.72\;\mathrm{s}$ compile / $1.73\;\mathrm{s}$ total under native \flag{null-backend} \code{joint} ($W=62$; local \code{xyz} via \code{wide\_profiler.py}: $130.11\;\mathrm{s}$ compile, $W=67>63$). All \flag{dummy} and \flag{null-backend} rows carry \code{"synthetic": true} and no Born-rule histogram.}
+$^\S$Post-reduction reordering over $1{,}415$ rotations completes in $2.34\;\mathrm{s}$ compile / $2.35\;\mathrm{s}$ total under native \flag{null-backend} \code{joint} ($W=62$; local \code{xyz} via \code{wide\_profiler.py}: $129.13\;\mathrm{s}$ compile, $W=67>63$). All \flag{dummy} and \flag{null-backend} rows carry \code{"synthetic": true} and no Born-rule histogram.}
 \end{flushleft}
 \end{table}
 
@@ -847,7 +847,7 @@ When paired with \code{NullBackend} (\flag{null-backend}), all $O(2^L)$ statevec
 \begin{enumerate}[leftmargin=*,nosep]
   \item \textbf{Offline compile/plan time (\code{offline\_compile\_ms}):} QASM parsing, reductions, reordering, and pattern setup before any qubit is prepared.
   \item \textbf{In-shot inter-step classical latency (\code{inter\_step\_ctrl\_us}):} Elapsed classical compute time from the return of \code{measure\_release}$(k-1)$ to the dispatch of \code{measure\_release}$(k)$ (excluding backend execution) on every step where at least one magic qubit remained live across the window. The profiler also reports \code{feedback\_step\_ctrl\_us}---the subset immediately following an \emph{explicit conditional-Clifford readout} (\code{gates\_feedback=true}, whose bit controls an explicit conditional Clifford in the compiled pattern), as distinct from a \emph{frame-only} readout (\code{gates\_feedback=false}). \emph{Important architectural distinction:} as the \flag{blast-radius} experiments in Section~\ref{sec:hero-case} confirm, flipping a bit marked \code{gates\_feedback=false} can still steer downstream adaptive Pauli bases via Pauli-frame updates after compilation. Accordingly, all hardware timing models in \tool{} (\code{HwReportBackend}, \code{RoutedLiveBackend}, and \code{demo\_adapter}) charge controller and communication-link latency on \emph{every} adaptive read, and \code{causal\_depth} specifically counts the longest chain of explicit conditional-Clifford dependencies (not an unconditional parallel-time lower bound).
-  \item \textbf{Post-shot classical reconstruction (\code{post\_shot\_ctrl\_us}):} Output assembly and optional resource statistics (\code{compute\_stats}, skipped in Task~2 \flag{cap}) after the final qubit release (zero coherence pressure; $0.00$--$0.42\,\mu\mathrm{s}$ median on $10/11$ rows of Table~\ref{tab:latency}, rising to $4.0\,\mu\mathrm{s}$, $p95=4.5\,\mu\mathrm{s}$, on the $592$-measurement $8\times 8$ $4$-step grid).
+  \item \textbf{Post-shot classical reconstruction (\code{post\_shot\_ctrl\_us}):} Output assembly and optional resource statistics (\code{compute\_stats}, skipped in Task~2 \flag{cap}) after the final qubit release (zero coherence pressure; $0.00$--$0.71\,\mu\mathrm{s}$ median on $10/11$ rows of Table~\ref{tab:latency}, rising to $1.71\,\mu\mathrm{s}$, $p95=1.96\,\mu\mathrm{s}$, on the $592$-measurement $8\times 8$ $4$-step grid).
 \end{enumerate}
 A planted-sleep unit test (\code{tests/test\_latency\_and\_pivot.cpp}) injects a $2\;\mathrm{ms}$ delay inside every mock \code{measure\_release} call and verifies that the sleep is captured solely in \code{backend\_sim\_ms} and excluded from \code{inter\_step\_ctrl\_us}.
 
@@ -866,13 +866,13 @@ Thus the sub-microsecond medians in Table~\ref{tab:latency} reflect genuinely $t
 \toprule
 \textbf{Family} & $n$ & \textbf{Depth $d$} & $t_{\mathrm{out}}$ & $W_{\mathrm{pk}}$ & \textbf{p50 ($\mu$s)} & \textbf{p95 ($\mu$s)} & \textbf{p99 ($\mu$s)}\\
 \midrule
-1D Ising & 24 & 2 & 71 & 3 & 0.12 & 0.25 & 1.67\\
+1D Ising & 24 & 2 & 71 & 3 & 0.12 & 0.25 & 1.63\\
 1D Ising & 24 & 4 & 165 & 5 & 0.12 & 0.25 & 0.29\\
 1D Ising & 24 & 6 & 259 & 7 & 0.12 & 0.21 & 0.29\\
-1D Ising & 24 & 8 & 353 & 9 & 0.13 & 0.21 & 0.29\\
+1D Ising & 24 & 8 & 353 & 9 & 0.12 & 0.21 & 0.29\\
 \midrule
-2D $4\times 4$ grid & 16 & 2 & 56 & 6 & 0.12 & 0.25 & 1.42\\
-2D $4\times 4$ grid & 16 & 3 & 96 & 10 & 0.12 & 0.25 & 1.75\\
+2D $4\times 4$ grid & 16 & 2 & 56 & 6 & 0.12 & 0.25 & 1.38\\
+2D $4\times 4$ grid & 16 & 3 & 96 & 10 & 0.12 & 0.25 & 1.71\\
 2D $4\times 4$ grid & 16 & 4 & 136 & 13 & 0.13 & 0.25 & 0.29\\
 \midrule
 2D $8\times 8$ grid & 64 & 2 & 240 & 10 & 0.21 & 0.42 & 0.50\\
@@ -912,16 +912,16 @@ Eq.~\eqref{eq:little} immediately exposes two orthogonal engineering levers in \
 \midrule
 Chain 4q (sweep) & 3 & 4 / 3 & 0.08 & 0.17 & 2.14 & 7 & \textbf{3} ($2.3\times$) & 7.0 & 6.0\\
 Ising 24q, 2 steps & 3 & 47 / 24 & 0.12 & 0.25 & 2.63 & 18 & \textbf{3} ($6.0\times$) & 87.0 & 93.0\\
-Heisenberg 80q, 1 step & 3 & 41 / 79 & 0.62 & 0.96 & 2.63 & 39 & \textbf{3} ($13\times$) & 138.9 & 176.9\\
+Heisenberg 80q, 1 step & 3 & 43 / 79 & 0.62 & 0.96 & 2.64 & 41 & \textbf{5} ($8.2\times$) & 142.1 & 179.9\\
 QAOA ring 100q, 1 layer & 4 & 101 / 99 & 0.33 & 0.71 & 3.46 & 200 & \textbf{4} ($50\times$) & 248.4 & 297.0\\
 Ising 100q, 2 steps & 3 & 199 / 100 & 0.25 & 0.67 & 2.66 & 45 & \textbf{3} ($15\times$) & 372.3 & 397.0\\
 Ising 100q, 3 steps & 4 & 398 / 100 & 0.25 & 0.62 & 3.78 & 50 & \textbf{5} ($10\times$) & 810.3 & 901.0\\
 Ising $8\times 8$ grid, 2 steps & 10 & 176 / 64 & 0.21 & 0.42 & 7.83 & 197 & \textbf{84} ($2.3\times$) & 394.9 & 600.2\\
-Random Clifford+$T$ 64q & 7 & 40 / 36 & 0.33 & 0.75 & 3.33 & 30 & \textbf{21} ($1.4\times$) & 87.1 & 98.0\\
-Native $\CS+\CCZ$ chain 64q & 5 & 248 / 64 & 0.38 & 0.46 & 3.79 & 183 & \textbf{5} ($37\times$) & 367.3 & \textbf{310.3}\\
-Ising $8\times 8$ grid, 4 steps & 26 & 528 / 64 & 0.25 & 0.50 & 18.78 & 590 & \textbf{163} ($3.6\times$) & 1,904 & 3,004\\
+Random Clifford+$T$ 64q & 5 & 29 / 31 & 0.33 & 1.08 & 2.67 & 25 & \textbf{14} ($1.8\times$) & 65.8 & 68.7\\
+Native $\CS+\CCZ$ chain 64q & 5 & 248 / 64 & 0.38 & 0.50 & 3.79 & 183 & \textbf{5} ($37\times$) & 367.3 & \textbf{310.3}\\
+Ising $8\times 8$ grid, 4 steps & 26 & 528 / 64 & 0.29 & 0.54 & 18.59 & 592 & \textbf{123} ($4.8\times$) & 1,929 & 3,400\\
 \midrule
-Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.37 & 0.62 & 1.53 & 7 & \textbf{3} ($2.3\times$) & 4.4 & 4.4\\
+Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.38 & 0.67 & 1.53 & 7 & \textbf{3} ($2.3\times$) & 4.4 & 4.4\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -946,9 +946,9 @@ Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.37 & 0.62 & 1.53 & 7 & \textbf{3} (
     4.55/{QAOA ring 100q}/2.301/0.602/200/4,
     3.85/{Native CS+CCZ 64q}/2.262/0.699/183/5,
     3.15/{Ising 100q, 3 steps}/1.699/0.699/50/5,
-    2.45/{Heisenberg 80q}/1.591/0.477/39/3,
+    2.45/{Heisenberg 80q}/1.613/0.699/41/5,
     1.75/{Ising 8x8, 2 steps}/2.294/1.924/197/84,
-    1.05/{Ising 8x8, 4 steps}/2.771/2.212/590/163,
+    1.05/{Ising 8x8, 4 steps}/2.772/2.090/592/123,
     0.30/{Task 2 Ising 6q (cap 2)}/0.845/0.477/7/3
   }{
     \node[anchor=east,font=\sffamily\scriptsize,color=qnavy] at (-0.12,\y+0.08) {\lab};
@@ -963,9 +963,9 @@ Task~2: Ising 6q (cap 2) & 2 & 3.7 / 4.9 & 0.37 & 0.62 & 1.53 & 7 & \textbf{3} (
 
 Table~\ref{tab:latency} and Figure~\ref{fig:lifetime} reveal three practical lessons:
 \begin{enumerate}[leftmargin=*]
-  \item \textbf{Sub-microsecond classical controller compute:} Across the workloads in Tables~\ref{tab:latency} and~\ref{tab:pareto}---up to a $100$-qubit $498$-$T$ Ising chain, a $26$-live-qubit $4$-step 2D grid, and full $127$-qubit Eagle~$d=5$---median in-shot classical step latency under LIFO, FIFO, and \code{deadline} pivot policies ranges from $0.08\;\mu\mathrm{s}$ to $0.63\;\mu\mathrm{s}$ ($p95 \le 1.04\;\mu\mathrm{s}$, remaining flat in circuit length~$t$ via \code{CompactTableau}, Table~\ref{tab:lat-vs-t}; rising to $1.46\;\mu\mathrm{s}$ median under \code{weighted} scoring on Eagle full $d=5$). On a modern CPU core, the PBC Pauli-frame update itself is rarely the latency bottleneck on ion, neutral-atom, or logical platforms---physical readout time and controller--QPU communication round-trip dominate.
+  \item \textbf{Sub-microsecond classical controller compute:} Across the workloads in Tables~\ref{tab:latency} and~\ref{tab:pareto}---up to a $100$-qubit $498$-$T$ Ising chain, a $26$-live-qubit $4$-step 2D grid, and full $127$-qubit Eagle~$d=5$---median in-shot classical step latency under LIFO, FIFO, and \code{deadline} pivot policies ranges from $0.08\;\mu\mathrm{s}$ to $0.63\;\mu\mathrm{s}$ ($p95 \le 1.08\;\mu\mathrm{s}$, remaining flat in circuit length~$t$ via \code{CompactTableau}, Table~\ref{tab:lat-vs-t}; rising to $1.46\;\mu\mathrm{s}$ median under \code{weighted} scoring on Eagle full $d=5$). On a modern CPU core, the PBC Pauli-frame update itself is rarely the latency bottleneck on ion, neutral-atom, or logical platforms---physical readout time and controller--QPU communication round-trip dominate.
   \item \textbf{Large worst-case dwell-time reductions via FIFO retirement:} Under LIFO (\code{newest}), a single qubit in \code{qaoa\_ring\_100\_1} stays live for all $200$ measurement steps; FIFO retirement (\code{oldest}) collapses $\max\tau_q$ to $4$ steps (matching $W_{\mathrm{peak}}=4$). On the $64$-qubit native $\CS+\CCZ$ chain, FIFO simultaneously cuts $\max\tau_q$ by $37\times$ ($183\to 5$) \emph{and} reduces parity $\CX$ gates by $15.5\%$ ($367.3\to 310.3$/shot). In Task~2 (\code{e2e\_ising6x3}, cap~$2$), FIFO cuts $\max\tau_q$ from $7\to 3$ with zero extra $\CX$ gates.
-  \item \textbf{Honest parity-$\CX$ trade-off on 2D grids:} Choosing a different pivot changes the Clifford frame conjugation of subsequent Paulis. While 1D chains pay $7\%$--$27\%$ extra $\CX$ gates (or save $14\%$--$16\%$ on \code{Chain 4q} [$14.3\%$] and native $\CS+\CCZ$ [$15.5\%$]), 2D grids pay $+52\%$--$58\%$ parity $\CX$ gates ($394.9\to 600.2$ on $8\times 8$ 2-step) in exchange for cutting max dwell time by $2.3\times$--$3.6\times$ and $p95$ dwell time nearly in half. Both policies should therefore be evaluated against a device's specific two-qubit gate error vs.\ $T_2$ idle-error balance.
+  \item \textbf{Honest parity-$\CX$ trade-off on 2D grids:} Choosing a different pivot changes the Clifford frame conjugation of subsequent Paulis. While 1D chains pay $4\%$--$27\%$ extra $\CX$ gates (or save $14\%$--$16\%$ on \code{Chain 4q} [$14.3\%$] and native $\CS+\CCZ$ [$15.5\%$]), 2D grids pay $+52\%$--$76\%$ parity $\CX$ gates ($394.9\to 600.2$ on $8\times 8$ 2-step) in exchange for cutting max dwell time by $2.3\times$--$4.8\times$ and $p95$ dwell time nearly in half. Both policies should therefore be evaluated against a device's specific two-qubit gate error vs.\ $T_2$ idle-error balance.
 \end{enumerate}
 
 \paragraph{Lifetime--$\CX$ Pareto frontier and explicit feedback depth.}
@@ -1050,7 +1050,7 @@ The platform message is concrete and actionable, with mid-circuit measurement an
 Beyond abstract all-to-all gate counts, \tool{} provides a validated zero-dependency JSON device-profile loader (\code{src/hw\_profile.h}; four presets in \code{profiles/}, with \code{sc-heavyhex} matching the $0.2\,\mu\mathrm{s}$ SC-FPGA link; schema checks documented in \code{docs/backend.md}) and \code{RoutedLiveBackend} (\code{src/routed\_backend.h}), which wraps any \code{LiveBackend} to map logical magic slots onto a physical coupling graph with \textbf{zero-SWAP classical slot recycling}, calibration-aware birth placement, and an exact $4$-pass parity fan-in constructed from a Kou--Markowsky--Berman (KMB) $2$-approximation metric-closure Steiner-tree heuristic (\code{kmb\_steiner\_tree()}: the emitted parity unitary is exact and leaves live bystander and idle ancilla qubits unentangled, though the tree need not be minimum-weight).
 Importantly, \code{RoutedLiveBackend::measure\_release()} forwards the \emph{logical} read to \code{inner\_.measure\_release(read)} before computing the route, so it performs \textbf{resource accounting} (gate counts, ASAP depth, and online routing compute time \code{routing\_ctrl\_us\_mean} in CLI JSON, archived as \code{routing\_us\_per\_step} in \code{results/bench\_release\_suite.json}, timed separately from \code{inter\_step\_ctrl\_us} because \code{RoutedLiveBackend} sits inside \code{ProfilingBackend}) rather than executing routed gates on the inner simulator.
 Table~\ref{tab:routing} reports the resulting routing overhead and online compute time across all four preset architectures (\code{results/bench\_release\_suite.json}, $50$ shots on 1D/$8\times 8$, $20$ shots on Eagle).
-All-to-all \code{ion-qccd} incurs exactly $1.00\times$ $\CX$ overhead ($0.13\text{--}0.22\,\mu\mathrm{s}$/step), whereas constrained connectivity raises parity $\CX$ by $1.40\times$--$1.75\times$ on 1D chains and $2.98\times$--$5.32\times$ on 2D/heavy-hex grids---all computed online in $0.5\text{--}2.3\,\mu\mathrm{s}$/step.
+All-to-all \code{ion-qccd} incurs exactly $1.00\times$ $\CX$ overhead ($0.13\text{--}0.20\,\mu\mathrm{s}$/step), whereas constrained connectivity raises parity $\CX$ by $1.40\times$--$1.75\times$ on 1D chains and $2.98\times$--$5.32\times$ on 2D/heavy-hex grids---all computed online in $0.5\text{--}2.2\,\mu\mathrm{s}$/step.
 
 \begin{table}[htb]
 \centering
@@ -1061,20 +1061,20 @@ All-to-all \code{ion-qccd} incurs exactly $1.00\times$ $\CX$ overhead ($0.13\tex
 \toprule
 \textbf{Workload} & \textbf{Preset} & \textbf{Topology} & \textbf{Policy} & $W_{\mathrm{pk}}$ & \textbf{Log.\,$\CX$} & \textbf{Rout.\,$\CX$} & \textbf{Overh.} & \textbf{Rt.\,($\mu$s/st)}\\
 \midrule
-Ising 100q, 3s & \code{ion-qccd} & \code{qccd:4$\times$16} & \code{weighted} & 4 & 891.0 & 891.0 & \textbf{1.00$\times$} & 0.14\\
+Ising 100q, 3s & \code{ion-qccd} & \code{qccd:4$\times$16} & \code{weighted} & 4 & 891.0 & 891.0 & \textbf{1.00$\times$} & 0.13\\
  & \code{ftqc-lattice} & \code{grid:8$\times$8} & \code{lookahead} & 4 & 891.0 & 1,246.0 & 1.40$\times$ & 0.49\\
- & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 4 & 861.7 & 1,452.8 & 1.69$\times$ & 0.56\\
- & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 4 & 901.0 & 1,580.2 & 1.75$\times$ & 0.57\\
+ & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 4 & 861.7 & 1,452.8 & 1.69$\times$ & 0.57\\
+ & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 4 & 901.0 & 1,580.2 & 1.75$\times$ & 0.55\\
 \midrule
 Ising $8\times 8$, 2s & \code{ion-qccd} & \code{qccd:4$\times$16} & \code{weighted} & 10 & 480.6 & 480.6 & \textbf{1.00$\times$} & 0.17\\
  & \code{ftqc-lattice} & \code{grid:8$\times$8} & \code{lookahead} & 10 & 459.3 & 1,414.0 & 3.08$\times$ & 0.86\\
- & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 10 & 510.8 & 1,524.2 & 2.98$\times$ & 0.91\\
- & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 10 & 612.9 & 2,521.7 & 4.11$\times$ & 1.19\\
+ & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 10 & 510.8 & 1,524.2 & 2.98$\times$ & 0.95\\
+ & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 10 & 612.9 & 2,521.7 & 4.11$\times$ & 1.16\\
 \midrule
 Eagle full $d{=}5$ & \code{ion-qccd} & \code{qccd:4$\times$16} & \code{weighted} & 23 & 1,587.3 & 1,587.3 & \textbf{1.00$\times$} & 0.20\\
- & \code{ftqc-lattice} & \code{grid:8$\times$8} & \code{lookahead} & 23 & 1,570.1 & 8,348.2 & 5.32$\times$ & 1.27\\
- & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 23 & 3,027.1 & 11,835.5 & 3.91$\times$ & 1.95\\
- & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 23 & 3,238.8 & 16,825.1 & 5.19$\times$ & 2.24\\
+ & \code{ftqc-lattice} & \code{grid:8$\times$8} & \code{lookahead} & 23 & 1,570.1 & 8,348.2 & 5.32$\times$ & 1.30\\
+ & \code{neutral-atom} & \code{grid:8$\times$8} & \code{deadline} & 23 & 3,027.1 & 11,835.5 & 3.91$\times$ & 1.94\\
+ & \code{sc-heavyhex} & \code{heavy-hex:65} & \code{hw-aware} & 23 & 3,238.8 & 16,825.1 & 5.19$\times$ & 2.20\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
@@ -1086,9 +1086,9 @@ Eagle full $d{=}5$ & \code{ion-qccd} & \code{qccd:4$\times$16} & \code{weighted}
 
 Using explicit \flag{null-backend} \flag{profile-latency} (and exact Born-rule shots wherever $W_{\mathrm{peak}}\le 24$), we profiled the three hardware-inspired ensembles introduced in Section~\ref{sec:bench}:
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Sycamore-inspired $53$-qubit OTOC ensemble}~\cite{Mi2021}: Table~\ref{tab:sycamore-transition} reports the $K=20, N_D\in\{20,24,28,32,36,40\}$ transition ($10$ seeds each, \code{joint} completion, \code{results/\allowbreak bench\_sycamore\_transition.json}) under the unified single-clock \code{sc-heavyhex} ($0.2\,\mu\mathrm{s}$ link) model, separating total shot duration from worst-case single-qubit dwell time (\code{MaxDwell} $<$ \code{Shot} on every row). With the guarded iterated \code{aux\_free} pre-closure active, \code{joint} completion keeps logical parity $\CX$ below $395$ on $10/10$ seeds across all $N_D=20\text{--}40$ (median $16.0\text{--}58.1$), collapses $4/10$ seeds at $N_D=24$ (and $1/10$ at $N_D=20,28,36,40$) completely to Clifford ($W_{\mathrm{peak}}=0$), and keeps even heavy-hex \emph{routed} parity $\CX$ below $395$ on $7/10$--$10/10$ seeds through $N_D=40$ (median $131.4$ at $N_D=40$). Under superconducting timing, however, shot duration ($26.5\text{--}63.6\,\mu\mathrm{s}$) and maximum dwell time ($10.7\text{--}31.4\,\mu\mathrm{s}$) still exceed the fixed circuit's $\sim 6.5\,\mu\mathrm{s}$ execution time on non-Clifford seeds---illustrating a genuine width--vs.-latency tradeoff rather than a simultaneous win across metrics.
+  \item \textbf{Sycamore-inspired $53$-qubit OTOC ensemble}~\cite{Mi2021}: Table~\ref{tab:sycamore-transition} reports the $K=20, N_D\in\{20,24,28,32,36,40\}$ transition ($10$ seeds each, \code{joint} completion, \code{results/\allowbreak bench\_sycamore\_transition.json}) under the unified single-clock \code{sc-heavyhex} ($0.2\,\mu\mathrm{s}$ link) model, separating total shot duration from worst-case single-qubit dwell time (\code{MaxDwell} $<$ \code{Shot} on every row). With the guarded iterated \code{aux\_free} pre-closure active, \code{joint} completion keeps logical parity $\CX$ below $395$ on $10/10$ seeds across all $N_D=20\text{--}40$ (median $16.0\text{--}58.6$), collapses $4/10$ seeds at $N_D=24$ (and $1/10$ at $N_D=20,28,36,40$) completely to Clifford ($W_{\mathrm{peak}}=0$), and keeps even heavy-hex \emph{routed} parity $\CX$ below $395$ on $7/10$--$10/10$ seeds through $N_D=40$ (median $129.6$ at $N_D=40$). Under superconducting timing, however, shot duration ($26.1\text{--}63.5\,\mu\mathrm{s}$) and maximum dwell time ($11.2\text{--}31.4\,\mu\mathrm{s}$) still exceed the fixed circuit's $\sim 6.5\,\mu\mathrm{s}$ execution time on non-Clifford seeds---illustrating a genuine width--vs.-latency tradeoff rather than a simultaneous win across metrics.
   \item \textbf{IBM Eagle ($127$q) and Heron-extension ($156$q) kicked Ising}~\cite{Kim2023}: at $\theta_h=\pi/4$ and tested continuous angles $\theta_h\in(0,\pi/2]$ via native RUS \code{rz($\theta_h$)} ($0$ observed failures across all eight angles on $Z_{62}$, $O_{10}$, $O_{17}$ in \code{results/bench\_hardware\_inspired.json}, with $W_{\mathrm{peak}}=5$ on $Z_{62}$, $8$ on $O_{10}$, and $9$--$10$ on $O_{17}$), full-chip $5$-step sampling compiles in $0.42$--$0.53\;\mathrm{s}$, and $O_{17}$ at $\pi/4$ drops to $W_{\mathrm{peak}}=10$ under \code{joint} ($13$ under \code{xyz}, $M_{\mathrm{out}}=108$). Note that the alternating-gate $k$-$T$ generator (\code{benchmarks/hero/generators/gen\_synthesis\_bench.py}) produces pseudorandom strings rather than verified Ross--Selinger approximants; we retain it strictly as a scheduling stress test.
-  \item \textbf{Harvard--QuEra-inspired $48$-logical-qubit hIQP}~\cite{Bluvstein2024,Hangleiter2025}: the Hangleiter-style in-block-$\CX$ instance runs exactly at $W_{\mathrm{peak}}=20$ ($8.07\;\mathrm{s}$ sampling / $8.12\;\mathrm{s}$ total, $1{,}000$ shots, $4$ threads; $10.76\;\mathrm{s}$ / $10.81\;\mathrm{s}$ $3$-repeat median in \code{results/bench\_release\_suite.json}), while the Bluvstein-style in-block-$\CZ$ instance peaks at $W_{\mathrm{peak}}=27$ (structural \flag{dummy} profile; Table~\ref{tab:large}).
+  \item \textbf{Harvard--QuEra-inspired $48$-logical-qubit hIQP}~\cite{Bluvstein2024,Hangleiter2025}: the Hangleiter-style in-block-$\CX$ instance runs exactly at $W_{\mathrm{peak}}=20$ ($5.79\;\mathrm{s}$ sampling / $5.84\;\mathrm{s}$ total, $1{,}000$ shots, $4$ threads; $5.62\;\mathrm{s}$ / $5.66\;\mathrm{s}$ $3$-repeat median in \code{results/bench\_release\_suite.json}), while the Bluvstein-style in-block-$\CZ$ instance peaks at $W_{\mathrm{peak}}=27$ (structural \flag{dummy} profile; Table~\ref{tab:large}).
 \end{itemize}
 
 \begin{table}[htb]
@@ -1102,12 +1102,12 @@ Using explicit \flag{null-backend} \flag{profile-latency} (and exact Born-rule s
 \cmidrule(lr){3-4}\cmidrule(l){6-8}
 $N_D$ & med [min,max] & \textbf{Log.} & \textbf{Rout.} & \textbf{(Log.\ / Rout.)} & \textbf{Shot ($\mu$s)} & \textbf{MaxDwell ($\mu$s)} & \textbf{Max/$T_2$}\\
 \midrule
-20 & 4.5 [0,11] & 16.0 & 19.4 & 10/10 \,/\, 9/10 & 26.5 & 10.7 & 0.071\\
+20 & 4.0 [0,11] & 16.0 & 17.9 & 10/10 \,/\, 10/10 & 26.1 & 11.2 & 0.075\\
 24 & 5.0 [0,9] & 24.4 & 44.9 & 10/10 \,/\, 10/10 & 38.8 & 17.8 & 0.118\\
-28 & 6.0 [0,14] & 35.5 & 78.1 & 10/10 \,/\, 10/10 & 46.9 & 23.7 & 0.158\\
-32 & 7.0 [3,15] & 54.0 & 128.0 & 10/10 \,/\, 8/10 & 52.4 & 27.1 & 0.180\\
-36 & 6.5 [0,16] & 39.8 & 75.2 & 10/10 \,/\, 8/10 & 48.3 & 21.8 & 0.145\\
-40 & 7.5 [0,18] & 58.1 & 131.4 & \textbf{10/10} \,/\, 7/10$^\dagger$ & 63.6 & 31.4 & 0.209\\
+28 & 6.0 [0,14] & 35.8 & 68.9 & 10/10 \,/\, 10/10 & 46.1 & 22.5 & 0.150\\
+32 & 7.0 [3,15] & 52.0 & 141.4 & 10/10 \,/\, 8/10 & 53.8 & 28.6 & 0.191\\
+36 & 6.5 [0,16] & 39.8 & 81.0 & 10/10 \,/\, 8/10 & 48.8 & 23.9 & 0.159\\
+40 & 7.5 [0,18] & 58.6 & 129.6 & \textbf{10/10} \,/\, 7/10$^\dagger$ & 63.5 & 31.4 & 0.209\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
@@ -1117,7 +1117,7 @@ $N_D$ & med [min,max] & \textbf{Log.} & \textbf{Rout.} & \textbf{(Log.\ / Rout.)
 
 \paragraph{Continuous-angle RUS structural boundaries.}
 Native RUS ladders also map the scaling limits of continuous-gate hardware-inspired families (\code{results/bench\_continuous\_boundaries.json}, generated by \code{run\_release\_benchmarks.py --section boundaries}):
-on 64-qubit Willow-inspired $\mathrm{iSWAP}$-like($\varphi=0.35$) OTOCs~\cite{WillowOTOC2025} ($0$ observed RUS failures at \flag{rus-cap 20}), same-axis continuous \code{rz($\theta$)} merging compresses moderate-depth instances sharply ($64\to 7$ at $c=6$ with a $36$-qubit lightcone, compiling in $34.8\;\mathrm{ms}$, and $64\to 22$ at $c=8$ with a $60$-qubit lightcone, compiling in $264.9\;\mathrm{ms}$, versus $4$ and $8$ at $\varphi=0$) before the parasitic $\mathrm{CPHASE}(0.35)$ drives width upward at deeper cycles. On Quantinuum-inspired 98-qubit Haar-1Q RCS~\cite{Helios2025}, native RUS matches Clifford+$T$ closely across shallow-to-moderate depths ($W_{\mathrm{peak}} = 3, 13, 32, 53$ vs.\ $3, 11\text{--}13, 31, 53$ for $l=1,2,3,4$, and $94$ vs.\ $89$ at $l=6$ after reordering), isolating expander-graph pathwidth as the scaling limit rather than the continuous gate set.
+on 64-qubit Willow-inspired $\mathrm{iSWAP}$-like($\varphi=0.35$) OTOCs~\cite{WillowOTOC2025} ($0$ observed RUS failures at \flag{rus-cap 20}), same-axis continuous \code{rz($\theta$)} merging compresses moderate-depth instances sharply ($64\to 7$ at $c=6$ with a $36$-qubit lightcone, compiling in $34.3\;\mathrm{ms}$, and $64\to 22$ at $c=8$ with a $60$-qubit lightcone, compiling in $269.4\;\mathrm{ms}$, versus $4$ and $8$ at $\varphi=0$) before the parasitic $\mathrm{CPHASE}(0.35)$ drives width upward at deeper cycles. On Quantinuum-inspired 98-qubit Haar-1Q RCS~\cite{Helios2025}, native RUS matches Clifford+$T$ closely across shallow-to-moderate depths ($W_{\mathrm{peak}} = 3, 13, 32, 53$ vs.\ $3, 13, 31, 53$ for $l=1,2,3,4$, and $94$ vs.\ $89$ at $l=6$ after reordering), isolating expander-graph pathwidth as the scaling limit rather than the continuous gate set.
 
 \paragraph{Hard-instance stress suite (\code{benchmarks/hard\_suite/}).}
 To track worst-case regimes where \tool{} provides little or no width compression, \code{benchmarks/hard\_suite/run\_hard\_suite.py} ships $14$ OpenQASM~2.0 circuits (\code{hard\_suite\_results.json}) spanning four structural barriers (Table~\ref{tab:hard-suite-sw}).
@@ -1125,7 +1125,7 @@ To track worst-case regimes where \tool{} provides little or no width compressio
 \centering
 \caption{\textbf{When \tool{} does not compress: \code{benchmarks/hard\_suite/} summary (\flag{reorder}~\flag{complete-readouts joint}, \flag{dummy}, \code{seed=7}).} $M$ lists magic qubits ($M_{\mathrm{in}}\!\to\!M_{\mathrm{out}}$) or surviving continuous \code{rz} gates (r); $W_{\mathrm{ceil}}=\min\{n+b_{\max},\lfloor g_{\mathrm{eff}}/2\rfloor+b_{\max},\lfloor(g_{\mathrm{eff}}+m)/3\rfloor+b_{\max}\}$.}\label{tab:hard-suite-sw}
 \smallskip
-\scriptsize\setlength{\tabcolsep}{3.0pt}
+\scriptsize\setlength{\tabcolsep}{1.4pt}
 \begin{tabular}{@{}l l rrr rrr@{}}
 \toprule
 Circuit & Barrier & $n,m$ & $b_{\max}$ & $M$ & $W_{\mathrm{none}}$ & $W_{\mathrm{re}}$ & $W_{\mathrm{ceil}}$ (sat)\\
@@ -1153,9 +1153,9 @@ A multiplicative product of gate survival factors and an idle exponential $\exp(
 To evaluate noise directly inside adaptive PBC execution, \tool{} provides a modular closed-loop Pauli/Kraus trajectory simulator behind \code{LiveBackend} (\flag{noisy-backend}, \code{src/noisy\_backend.h}) applying $2\mathrm{q}$ depolarizing ($\epsilon_{2\mathrm{q}}=0.20\%$), $1\mathrm{q}$ depolarizing ($\epsilon_{1\mathrm{q}}=0.005\%$), per-step $T_2=2\;\mathrm{s}$ dephasing, and physical MCMR bit-flips ($\epsilon_M=0.18\%$) fed directly into the classical controller (note: \code{proj\_faults}=0 verifies numerical stability, not absence of feedback error amplification).
 Running $50{,}000$ closed-loop trajectories per completion mode on IBM Eagle~$Z_{62}$ ($d=5$, normalized against the exact $19$-qubit statevector expectation $\langle Z_{62}\rangle=+0.519411$, \code{results/bench\_release\_suite.json}) directly measures how memory compression affects simulated observable retention under identical Helios-preset noise parameters:
 \begin{itemize}[leftmargin=*,nosep]
-  \item \flag{complete-readouts off} ($W_{\mathrm{peak}}=12$, $58.9$ $\CX$, $20.1$ explicit FB reads, $4.76\;\mathrm{s}$): $\langle Z_{62}\rangle = 0.4714 \pm 0.0039$ ($90.8\% \pm 0.8\%$ retention).
+  \item \flag{complete-readouts off} ($W_{\mathrm{peak}}=12$, $58.9$ $\CX$, $20.1$ explicit FB reads, $4.75\;\mathrm{s}$): $\langle Z_{62}\rangle = 0.4714 \pm 0.0039$ ($90.8\% \pm 0.8\%$ retention).
   \item \flag{complete-readouts xyz} ($W_{\mathrm{peak}}=7$, $38.4$ $\CX$, $17.9$ explicit FB reads, $0.64\;\mathrm{s}$): $\langle Z_{62}\rangle = 0.4795 \pm 0.0039$ ($92.3\% \pm 0.8\%$ retention).
-  \item \flag{complete-readouts joint} ($W_{\mathrm{peak}}=5$, $34.5$ $\CX$, $14.6$ explicit FB reads, $0.60\;\mathrm{s}$): $\langle Z_{62}\rangle = \mathbf{0.4862 \pm 0.0039}$ (\textbf{$93.6\% \pm 0.8\%$} retention---cutting $W$ from $12\to 5$ lowers $\CX$ by $41\%$, drops explicit feedback reads by $27\%$, lifts retention by $+2.8 \pm 1.1$ percentage points [$2.7\sigma$] over \code{off}, and runs $8.0\times$ faster).
+  \item \flag{complete-readouts joint} ($W_{\mathrm{peak}}=5$, $34.5$ $\CX$, $14.6$ explicit FB reads, $0.59\;\mathrm{s}$): $\langle Z_{62}\rangle = \mathbf{0.4862 \pm 0.0039}$ (\textbf{$93.6\% \pm 0.8\%$} retention---cutting $W$ from $12\to 5$ lowers $\CX$ by $41\%$, drops explicit feedback reads by $27\%$, lifts retention by $+2.8 \pm 1.1$ percentage points [$2.7\sigma$] over \code{off}, and runs $8.0\times$ faster).
 \end{itemize}
 To diagnose readout-error sensitivity, \tool{} exposes \flag{blast-radius} alongside opt-in diagnostic hooks (\flag{mitigate rem|protect-k|zne|pec}; \flag{mitigate rem} rejects runs whose readout-flip channel is disabled).
 A key caveat revealed by \flag{blast-radius} on Eagle~$Z_{62}$ ($10{,}000$ shots, \code{results/bench\_release\_suite.json}) is that even readouts marked \code{gates\_feedback=false} can still steer downstream adaptive tableau branches when anticommuted with later measurements (\code{frame\_max\_div} $=19$ under \code{xyz}, $17$ under \code{joint}; frame-only REM shifts noisy $\langle Z_{62}\rangle$ from $0.4822\to 0.4910$ over $5$ active frame reads under \code{xyz} and $0.4862\to 0.4950$ over $5$ active frame reads under \code{joint})---meaning naive frame-only readout error mitigation is only approximate under full adaptive circuit noise.
@@ -1268,7 +1268,7 @@ Logical-architecture compiler frameworks from Table~\ref{tab:ecosystem} (such as
 Because \code{CompHybPBC}~\cite{comphyb} and \code{PACTS}~\cite{pacts} target Clifford+$T$ circuits only (and do not support native $\CS$/$\CCZ$ magic blocks, continuous-angle RUS \code{rz} ladders, live-register-capped Task~2, or hardware controller profiling), Table~\ref{tab:lineage} evaluates the shared Clifford+$T$ Task~1 subset ($1{,}000$ exact shots, $1$ thread, $60\;\mathrm{s}$ timeout; \code{results/software-paper-bench.json}).
 Note that \code{PACTS}'s driver skips Aer simulation when $t_{\mathrm{eff}}\ge 24$ as predicted infeasibility rather than executing an out-of-memory crash.
 Alongside the external Python rows, the right three columns show an internal compilation ablation of \tool{}~v1.0.0 (\flag{free-groups} $\to$ \flag{two-sided} $\to$ \flag{reorder}), demonstrating why early readouts and reordering unlock circuits (such as $24$-qubit Ising-1D) that time out even in C++ without reordering.
-On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ confidence (\code{results/software-paper-bench.json}), \tool{}~v1.0.0 similarly runs in $18.8\;\mathrm{ms}$ vs.\ $438.0\;\mathrm{ms}$ (\code{CompHybPBC}) on \code{Toy2-hybrid} ($23\times$ faster) and $139.4\;\mathrm{ms}$ vs.\ $7{,}587\;\mathrm{ms}$ ($54\times$ faster) on \code{Toffoli0-hybrid}.
+On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ confidence (\code{results/software-paper-bench.json}), \tool{}~v1.0.0 similarly runs in $19.5\;\mathrm{ms}$ vs.\ $436.3\;\mathrm{ms}$ (\code{CompHybPBC}) on \code{Toy2-hybrid} ($22\times$ faster) and $137.7\;\mathrm{ms}$ vs.\ $7{,}592\;\mathrm{ms}$ ($55\times$ faster) on \code{Toffoli0-hybrid}.
 
 \begin{table}[htb]
 \centering
@@ -1281,18 +1281,18 @@ On legacy virtual-qubit (\flag{vq}) Task~2 inputs at $\varepsilon=0.05$, $99\%$ 
 \cmidrule(l){4-6}
  & (Py, 2023) & (Py/Aer, 2026) & \texttt{--free-groups} & \texttt{--two-sided} & \texttt{--reorder}\\
 \midrule
-Toy2 ($2, 2$) & 519 & 39.4 & $4.0_{1}$ & $\mathbf{3.7_{1}}$ & $3.8_{1}$\\
-Chain4 ($4, 7$) & 3,704 & 53.2 & $5.0_{5}$ & $\mathbf{5.0_{4}}$ & $5.0_{3}$\\
-Toffoli0 ($3, 7$) & 3,498 & 44.7 & $4.4_{0}$ & $4.1_{0}$ & $\mathbf{4.0_{0}}$\\
-Grover ($3, 7$) & 3,633 & 47.5 & $4.4_{0}$ & $\mathbf{4.3_{0}}$ & $4.4_{0}$\\
-RQC $5\times 5$ ($25, 10$) & 25,040 & 71.3 & $\mathbf{7.7_{2}}$ & $9.4_{2}$ & $11.2_{2}$\\
-RQC $5\times 5$ ($25, 16$) & $>60{,}000$ & 71.6 & $\mathbf{7.6_{2}}$ & $8.8_{2}$ & $10.7_{2}$\\
-Heis-1D ($12, 33$) & Pred.\ OOM ($2^{33}$) & Skipped ($t_{\mathrm{eff}}{=}31$)$^\dagger$ & $14.0_{11}$ & $\mathbf{10.4_{3}}$ & $10.8_{3}$\\
-Ising-1D ($24, 94$) & Pred.\ OOM ($2^{94}$) & Skipped ($t_{\mathrm{eff}}{=}71$)$^\dagger$ & $>60{,}000$ & $>60{,}000$ & $\mathbf{30.5_{3}}$\\
+Toy2 ($2, 2$) & 482 & 39.3 & $\mathbf{3.8_{1}}$ & $3.9_{1}$ & $3.8_{1}$\\
+Chain4 ($4, 7$) & 3,646 & 53.0 & $5.1_{5}$ & $\mathbf{4.9_{4}}$ & $5.3_{3}$\\
+Toffoli0 ($3, 7$) & 3,473 & 47.8 & $4.4_{0}$ & $\mathbf{4.1_{0}}$ & $4.2_{0}$\\
+Grover ($3, 7$) & 3,596 & 47.1 & $4.4_{0}$ & $\mathbf{4.2_{0}}$ & $4.3_{0}$\\
+RQC $5\times 5$ ($25, 10$) & 24,947 & 71.2 & $\mathbf{7.9_{2}}$ & $9.8_{2}$ & $11.7_{2}$\\
+RQC $5\times 5$ ($25, 16$) & $>60{,}000$ & 70.8 & $\mathbf{7.2_{2}}$ & $8.8_{2}$ & $10.4_{2}$\\
+Heis-1D ($12, 33$) & Pred.\ OOM ($2^{33}$) & Skipped ($t_{\mathrm{eff}}{=}31$)$^\dagger$ & $14.1_{11}$ & $\mathbf{10.6_{3}}$ & $11.2_{3}$\\
+Ising-1D ($24, 94$) & Pred.\ OOM ($2^{94}$) & Skipped ($t_{\mathrm{eff}}{=}71$)$^\dagger$ & $>60{,}000$ & $>60{,}000$ & $\mathbf{28.1_{3}}$\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
-{\scriptsize $^\dagger$\code{PACTS} builds the normal-form tree ($14.8\;\mathrm{ms}$ on Heis-1D, $214.6\;\mathrm{ms}$ on Ising-1D), and the benchmark driver skips Aer simulation when $t_{\mathrm{eff}}\ge 24$ (predicted infeasibility, not a measured allocation crash). On \code{Toffoli0} and \code{Grover}, \flag{free-groups} reduces the entire computation to classical Clifford evaluation ($W_{\mathrm{peak}}=0$).}
+{\scriptsize $^\dagger$\code{PACTS} builds the normal-form tree ($14.5\;\mathrm{ms}$ on Heis-1D, $202.4\;\mathrm{ms}$ on Ising-1D), and the benchmark driver skips Aer simulation when $t_{\mathrm{eff}}\ge 24$ (predicted infeasibility, not a measured allocation crash). On \code{Toffoli0} and \code{Grover}, \flag{free-groups} reduces the entire computation to classical Clifford evaluation ($W_{\mathrm{peak}}=0$).}
 \end{flushleft}
 \end{table}
 
@@ -1301,8 +1301,8 @@ Ising-1D ($24, 94$) & Pred.\ OOM ($2^{94}$) & Skipped ($t_{\mathrm{eff}}{=}71$)$
 
 Tables~\ref{tab:aer} and~\ref{tab:clifft} report live single-thread comparisons of \tool{}~v1.0.0 against Qiskit~2.6.3 / Qiskit Aer~0.18.4~\cite{qiskit_aer} and \code{Clifft~0.15.0}~\cite{clifft} (\code{results/bench\_external\_audit.json}).
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Qiskit Aer~0.18.4 (Table~\ref{tab:aer}):} \tool{} completes all $14$ circuits in $1.3$--$544.6\;\mathrm{ms}$ (including beating Aer's statevector on \code{Toy2} at $1.3\;\mathrm{ms}$ vs.\ $5.8\;\mathrm{ms}$, beating Aer's exact MPS on $24$-qubit Ising-1D at $25.4\;\mathrm{ms}$ vs.\ $39.3\;\mathrm{ms}$ run / $55.7\;\mathrm{ms}$ total, and beating Aer's statevector on $19$-qubit Eagle~$Z_{62}$ at $26.2\;\mathrm{ms}$ vs.\ $61.4\;\mathrm{ms}$ run / $87.4\;\mathrm{ms}$ total), whereas Aer's \code{extended\_stabilizer}~\cite{bbcgh} hits measured memory-limit errors on $n\ge 24$ instances and exact MPS times out on all $2$D/non-local hardware-inspired circuits.
-  \item \textbf{\code{Clifft~0.15.0} (Table~\ref{tab:clifft}):} \code{Clifft}'s SIMD engine remains faster than \tool{} on equal-width full-readout circuits ($100$-qubit Ising-1D, where \tool{}'s $893.4\;\mathrm{ms}$ comprises $598.1\;\mathrm{ms}$ offline compilation plus $295.3\;\mathrm{ms}$ sampling---$41.4\;\mathrm{ms}$ on $8$ threads in Table~\ref{tab:cpu-scaling}---and full $127$-qubit Eagle, where \code{Clifft} runs in $585.0\;\mathrm{ms}$ vs.\ $2{,}522\;\mathrm{ms}$ for \tool{}): although \code{CompactTableau} has closed the tableau-scaling gap (Table~\ref{tab:lat-vs-t}), \tool{} includes offline \flag{reorder} compilation and per-shot adaptive tracking rather than shared-trajectory batching. On lightcone/OTOC benchmarks, however, \tool{}'s optimal \code{joint} partial-readout completion, reordering, and iterated \code{aux\_free} pre-closure shrink active width sharply---cutting Eagle~$Z_{62}$ from $r_{\max}=14$ to $W_{\mathrm{pk}}=5$ ($6.2\times$ faster) and Sycamore~$K{=}20,N_D{=}24$ from $r_{\max}=18$ to $W_{\mathrm{pk}}=5$ ($17.4\times$ faster)---while finishing all five circuits where \code{Clifft} times out at $60\;\mathrm{s}$ or throws \code{std::bad\_alloc}.
+  \item \textbf{Qiskit Aer~0.18.4 (Table~\ref{tab:aer}):} \tool{} completes all $14$ circuits in $1.3$--$546.3\;\mathrm{ms}$ (including beating Aer's total time on \code{Toy2} at $1.3\;\mathrm{ms}$ vs.\ $27.6\;\mathrm{ms}$, beating Aer's exact MPS on $24$-qubit Ising-1D at $24.7\;\mathrm{ms}$ vs.\ $39.6\;\mathrm{ms}$ run / $56.0\;\mathrm{ms}$ total, and beating Aer's statevector on $19$-qubit Eagle~$Z_{62}$ at $25.8\;\mathrm{ms}$ vs.\ $61.3\;\mathrm{ms}$ run / $87.1\;\mathrm{ms}$ total), whereas Aer's \code{extended\_stabilizer}~\cite{bbcgh} hits measured memory-limit errors on $n\ge 24$ instances and exact MPS times out on all $2$D/non-local hardware-inspired circuits.
+  \item \textbf{\code{Clifft~0.15.0} (Table~\ref{tab:clifft}):} \code{Clifft}'s SIMD engine remains faster than \tool{} on equal-width full-readout circuits ($100$-qubit Ising-1D, where \tool{}'s $556.5\;\mathrm{ms}$ comprises $363.0\;\mathrm{ms}$ offline compilation plus $193.5\;\mathrm{ms}$ sampling---$39.1\;\mathrm{ms}$ on $8$ threads in Table~\ref{tab:cpu-scaling}---and full $127$-qubit Eagle, where \code{Clifft} runs in $351.3\;\mathrm{ms}$ vs.\ $1{,}570\;\mathrm{ms}$ for \tool{}): although \code{CompactTableau} has closed the tableau-scaling gap (Table~\ref{tab:lat-vs-t}), \tool{} includes offline \flag{reorder} compilation and per-shot adaptive tracking rather than shared-trajectory batching. On lightcone/OTOC benchmarks, however, \tool{}'s optimal \code{joint} partial-readout completion, reordering, and iterated \code{aux\_free} pre-closure shrink active width sharply---cutting Eagle~$Z_{62}$ from $r_{\max}=14$ to $W_{\mathrm{pk}}=5$ ($5.9\times$ faster) and Sycamore~$K{=}20,N_D{=}24$ from $r_{\max}=18$ to $W_{\mathrm{pk}}=5$ ($17.3\times$ faster)---while finishing all five circuits where \code{Clifft} times out at $60\;\mathrm{s}$ or throws \code{std::bad\_alloc}.
 \end{itemize}
 
 \begin{table}[htb]
@@ -1315,21 +1315,21 @@ Tables~\ref{tab:aer} and~\ref{tab:clifft} report live single-thread comparisons 
 \textbf{Circuit ($n, t_{\mathrm{in}}$)} & \textbf{Aer SV} & \textbf{Aer ExtStab} & \textbf{Aer MPS} & \textbf{\tool{} v1.0.0}\\
  & \code{run} (\code{tot}) & (5\% approx.) & \code{run} (\code{tot}) & (exact tot., $W_{\mathrm{pk}}$)\\
 \midrule
-Toy2 ($2, 2$) & 5.79 (35.7)\,ms & 12,735\,ms & 3.2 (19.7)\,ms & $\mathbf{1.3\;\mathrm{ms}_{1}}$\\
-Chain4 ($4, 7$) & \textbf{0.94} (26.8)\,ms & 53,817\,ms & 6.6 (23.0)\,ms & $2.6\;\mathrm{ms}_{3}$\\
-Toffoli0 ($3, 7$) & \textbf{0.91} (27.4)\,ms & 31,355\,ms & 2.0 (18.7)\,ms & $1.6\;\mathrm{ms}_{0}$\\
-Grover ($3, 28$)$^\dagger$ & \textbf{1.41} (27.5)\,ms & $>60{,}000$\,ms & 5.4 (21.9)\,ms & $7.0\;\mathrm{ms}_{4}$\\
-Heis-1D ($12, 33$) & \textbf{2.79} (29.1)\,ms & $>60{,}000$\,ms & 21.1 (37.0)\,ms & $8.0\;\mathrm{ms}_{3}$\\
-Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 61.4 (87.4)\,ms & $>60{,}000$\,ms & $>60{,}000$\,ms & $\mathbf{26.2\;\mathrm{ms}_{5}}$\\
-Ising-1D ($24, 94$) & 4,166 (4,192)\,ms & Meas.\ OOM & 39.3 (55.7)\,ms & $\mathbf{25.4\;\mathrm{ms}_{3}}$\\
-RQC $5\times 5$ ($25, 10$) & 3,493 (3,519)\,ms & $>60{,}000$\,ms & 38.0 (54.2)\,ms & $\mathbf{8.3\;\mathrm{ms}_{2}}$\\
-RQC $5\times 5$ ($25, 16$) & 4,685 (4,710)\,ms & $>60{,}000$\,ms & 29.9 (46.4)\,ms & $\mathbf{7.1\;\mathrm{ms}_{2}}$\\
+Toy2 ($2, 2$) & \textbf{0.82} (27.6)\,ms & 12,729\,ms & 3.9 (20.0)\,ms & $1.3\;\mathrm{ms}_{1}$\\
+Chain4 ($4, 7$) & \textbf{0.92} (26.4)\,ms & 52,627\,ms & 6.6 (22.6)\,ms & $2.8\;\mathrm{ms}_{3}$\\
+Toffoli0 ($3, 7$) & \textbf{0.85} (26.4)\,ms & 31,281\,ms & 1.9 (18.7)\,ms & $1.6\;\mathrm{ms}_{0}$\\
+Grover ($3, 28$)$^\dagger$ & \textbf{1.39} (27.7)\,ms & $>60{,}000$\,ms & 5.3 (21.4)\,ms & $6.7\;\mathrm{ms}_{4}$\\
+Heis-1D ($12, 33$) & \textbf{2.80} (29.1)\,ms & $>60{,}000$\,ms & 20.7 (37.1)\,ms & $8.3\;\mathrm{ms}_{3}$\\
+Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 61.3 (87.1)\,ms & $>60{,}000$\,ms & $>60{,}000$\,ms & $\mathbf{25.8\;\mathrm{ms}_{5}}$\\
+Ising-1D ($24, 94$) & 4,195 (4,220)\,ms & Meas.\ OOM & 39.6 (56.0)\,ms & $\mathbf{24.7\;\mathrm{ms}_{3}}$\\
+RQC $5\times 5$ ($25, 10$) & 3,440 (3,465)\,ms & $>60{,}000$\,ms & 37.5 (54.0)\,ms & $\mathbf{8.0\;\mathrm{ms}_{2}}$\\
+RQC $5\times 5$ ($25, 16$) & 4,681 (4,708)\,ms & $>60{,}000$\,ms & 29.0 (45.0)\,ms & $\mathbf{7.2\;\mathrm{ms}_{2}}$\\
 \midrule
-Eagle $O_{10}$ $d{=}5$ ($30, 105$) & Pred.\ OOM ($2^{30}$) & Meas.\ OOM (9.98\,TB) & $>60{,}000$\,ms & $\mathbf{79.1\;\mathrm{ms}_{8}}$\\
-Sycamore $K{=}20, N_D{=}24$ ($53, 96$) & Pred.\ OOM ($2^{53}$) & Meas.\ OOM (4.24\,TB) & $>60{,}000$\,ms & $\mathbf{146.8\;\mathrm{ms}_{5}}$\\
-Sycamore $K{=}18, N_D{=}40$ ($53, 160$) & Pred.\ OOM ($2^{53}$) & Meas.\ OOM (106.8\,PB) & $>60{,}000$\,ms & $\mathbf{212.2\;\mathrm{ms}_{8}}$\\
-Eagle $O_{17}$ $d{=}5$ ($59, 200$) & Pred.\ OOM ($2^{59}$) & Meas.\ OOM (66.9\,EB) & $>60{,}000$\,ms & $\mathbf{387.6\;\mathrm{ms}_{10}}$\\
-Ising-1D ($100, 597$) & Pred.\ OOM ($2^{100}$) & Err ($>63$q map) & Err ($>63$q map) & $\mathbf{544.6\;\mathrm{ms}_{4}}$\\
+Eagle $O_{10}$ $d{=}5$ ($30, 105$) & Pred.\ OOM ($2^{30}$) & Meas.\ OOM (9.98\,TB) & $>60{,}000$\,ms & $\mathbf{67.7\;\mathrm{ms}_{8}}$\\
+Sycamore $K{=}20, N_D{=}24$ ($53, 96$) & Pred.\ OOM ($2^{53}$) & Meas.\ OOM (4.24\,TB) & $>60{,}000$\,ms & $\mathbf{136.2\;\mathrm{ms}_{5}}$\\
+Sycamore $K{=}18, N_D{=}40$ ($53, 160$) & Pred.\ OOM ($2^{53}$) & Meas.\ OOM (106.8\,PB) & $>60{,}000$\,ms & $\mathbf{196.2\;\mathrm{ms}_{8}}$\\
+Eagle $O_{17}$ $d{=}5$ ($59, 200$) & Pred.\ OOM ($2^{59}$) & Meas.\ OOM (66.9\,EB) & $>60{,}000$\,ms & $\mathbf{318.7\;\mathrm{ms}_{10}}$\\
+Ising-1D ($100, 597$) & Pred.\ OOM ($2^{100}$) & Err ($>63$q map) & Err ($>63$q map) & $\mathbf{546.3\;\mathrm{ms}_{4}}$\\
 \bottomrule
 \end{tabular}
 \begin{flushleft}
@@ -1348,20 +1348,20 @@ Ising-1D ($100, 597$) & Pred.\ OOM ($2^{100}$) & Err ($>63$q map) & Err ($>63$q 
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}
 \textbf{Circuit ($n, t_{\mathrm{in}}$)} & $r_{\max}$ & \textbf{Comp+Sim} & \textbf{Wall} & $W_{\mathrm{pk}}$ & \textbf{Total} & \textbf{Outcome / note}\\
 \midrule
-Chain4 ($4, 7$) & 2 & 5.02\,ms & 62.6\,ms & 3 & \textbf{2.7\,ms} & ok (equal $r$)\\
-Heis-1D ($12, 33$) & 2 & \textbf{1.43\,ms} & 58.0\,ms & 3 & 8.4\,ms & ok (equal $r$)\\
-Ising-1D ($24, 94$) & 2 & \textbf{2.08\,ms} & 63.9\,ms & 3 & 27.3\,ms & ok (equal $r$)\\
-RQC $5\times 5$ ($25, 10/16$) & 1/1 & \textbf{1.09/0.94\,ms} & 61.7/59.5\,ms & 2/2 & 8.8/7.7\,ms & ok (equal $r$)\\
-Ising-1D ($100, 597$) & 3 & \textbf{27.1\,ms} & 109.4\,ms & 4 & 893.4\,ms & ok (\code{Clifft} faster)\\
-Eagle full $d{=}5$ ($127$, 1\,sh) & 22 & \textbf{585.0\,ms} & 672.9\,ms & 23 & 2,522\,ms & ok (\code{Clifft} faster)\\
+Chain4 ($4, 7$) & 2 & 4.71\,ms & 60.4\,ms & 3 & \textbf{2.7\,ms} & ok (equal $r$)\\
+Heis-1D ($12, 33$) & 2 & \textbf{1.35\,ms} & 57.3\,ms & 3 & 8.3\,ms & ok (equal $r$)\\
+Ising-1D ($24, 94$) & 2 & \textbf{1.91\,ms} & 58.5\,ms & 3 & 24.7\,ms & ok (equal $r$)\\
+RQC $5\times 5$ ($25, 10/16$) & 1/1 & \textbf{1.16/0.89\,ms} & 57.4/55.9\,ms & 2/2 & 8.0/7.3\,ms & ok (equal $r$)\\
+Ising-1D ($100, 597$) & 3 & \textbf{18.5\,ms} & 73.1\,ms & 4 & 556.5\,ms & ok (\code{Clifft} faster)\\
+Eagle full $d{=}5$ ($127$, 1\,sh) & 22 & \textbf{351.3\,ms} & 407.3\,ms & 23 & 1,570\,ms & ok (\code{Clifft} faster)\\
 \midrule
-Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 14 & 165.2\,ms & 223.5\,ms & \textbf{5} & \textbf{26.6\,ms} & ok ($r$: $14{\to}4$, $10$q cut, $6.2\times$)\\
-Eagle $O_{10}$ $d{=}5$ ($30, 105$) & --- & $>60$\,s & --- & \textbf{8} & \textbf{71.3\,ms} & \code{Clifft} timed out\\
-Eagle $O_{17}$ $d{=}5$ ($59, 200$) & --- & OOM & --- & \textbf{10} & \textbf{738.1\,ms} & \code{Clifft} OOM (\code{bad\_alloc})\\
-Sycamore $K{=}20, N_D{=}24$ ($53, 96$) & 18 & 2,806\,ms & 2,873\,ms & \textbf{5} & \textbf{160.9\,ms} & ok ($r$: $18{\to}4$, $14$q cut, $17.4\times$)\\
-Sycamore $K{=}18, N_D{=}40$ ($53, 160$) & --- & $>60$\,s & --- & \textbf{8} & \textbf{224.8\,ms} & \code{Clifft} timed out\\
-Sycamore $K{=}18, N_D{=}50$ ($53, 200$) & --- & $>60$\,s & --- & \textbf{9} & \textbf{229.5\,ms} & \code{Clifft} timed out\\
-Harvard hIQP ($48, 44\CCZ/308T$) & --- & $>60$\,s & --- & \textbf{20} & \textbf{16.05\,s} & \code{Clifft} timed out (native $\CCZ$)\\
+Eagle $Z_{62}$ $d{=}5$ ($19, 44$) & 14 & 151.4\,ms & 207.3\,ms & \textbf{5} & \textbf{25.9\,ms} & ok ($r$: $14{\to}4$, $10$q cut, $5.9\times$)\\
+Eagle $O_{10}$ $d{=}5$ ($30, 105$) & --- & $>60$\,s & --- & \textbf{8} & \textbf{70.1\,ms} & \code{Clifft} timed out\\
+Eagle $O_{17}$ $d{=}5$ ($59, 200$) & --- & OOM & --- & \textbf{10} & \textbf{338.6\,ms} & \code{Clifft} OOM (\code{bad\_alloc})\\
+Sycamore $K{=}20, N_D{=}24$ ($53, 96$) & 18 & 2,368\,ms & 2,423\,ms & \textbf{5} & \textbf{136.6\,ms} & ok ($r$: $18{\to}4$, $14$q cut, $17.3\times$)\\
+Sycamore $K{=}18, N_D{=}40$ ($53, 160$) & --- & $>60$\,s & --- & \textbf{8} & \textbf{194.7\,ms} & \code{Clifft} timed out\\
+Sycamore $K{=}18, N_D{=}50$ ($53, 200$) & --- & $>60$\,s & --- & \textbf{9} & \textbf{212.9\,ms} & \code{Clifft} timed out\\
+Harvard hIQP ($48, 44\CCZ/308T$) & --- & $>60$\,s & --- & \textbf{20} & \textbf{12.31\,s} & \code{Clifft} timed out (native $\CCZ$)\\
 \bottomrule
 \end{tabularx}
 \end{table}

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "binary_sha256": "0067dd128781e34221a865a1998d8400050b4279ea99e8391d819537cb7d05e0",
+  "binary_sha256": "8014ef22b0d03dea6a71955a5045052c0ae4471305fd070c10f0d920cd7d87d8",
   "runs": [
     {
       "input": "examples/five_t.qasm",
@@ -28,12 +28,12 @@
         "prepared_qubits": 20480,
         "read_release": 12288,
         "basis_h": 28672,
-        "basis_s": 16347,
+        "basis_s": 16473,
         "parity_cx": 28672
       },
       "histogram": {
-        "0": 2566,
-        "1": 1530
+        "0": 2584,
+        "1": 1512
       }
     },
     {
@@ -62,12 +62,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 28672,
-        "basis_s": 6107,
-        "parity_cx": 18397
+        "basis_s": 6120,
+        "parity_cx": 18467
       },
       "histogram": {
-        "0": 2559,
-        "1": 1537
+        "0": 2542,
+        "1": 1554
       }
     },
     {
@@ -96,12 +96,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 16384,
-        "basis_s": 10235,
-        "parity_cx": 18430
+        "basis_s": 10268,
+        "parity_cx": 18443
       },
       "histogram": {
-        "0": 2598,
-        "1": 1498
+        "0": 2607,
+        "1": 1489
       }
     },
     {
@@ -130,12 +130,12 @@
         "prepared_qubits": 20480,
         "read_release": 20480,
         "basis_h": 16384,
-        "basis_s": 8289,
+        "basis_s": 8193,
         "parity_cx": 16384
       },
       "histogram": {
-        "0": 2583,
-        "1": 1513
+        "0": 2579,
+        "1": 1517
       }
     },
     {
@@ -163,13 +163,13 @@
         "peak_live": 6,
         "prepared_qubits": 3328,
         "read_release": 2560,
-        "basis_h": 3301,
-        "basis_s": 889,
-        "parity_cx": 4684
+        "basis_h": 3286,
+        "basis_s": 887,
+        "parity_cx": 4653
       },
       "histogram": {
-        "0": 163,
-        "1": 93
+        "0": 161,
+        "1": 95
       }
     },
     {
@@ -197,13 +197,13 @@
         "peak_live": 3,
         "prepared_qubits": 3328,
         "read_release": 3328,
-        "basis_h": 2953,
-        "basis_s": 792,
-        "parity_cx": 2930
+        "basis_h": 2955,
+        "basis_s": 797,
+        "parity_cx": 2933
       },
       "histogram": {
-        "0": 146,
-        "1": 110
+        "0": 151,
+        "1": 105
       }
     },
     {
@@ -231,13 +231,13 @@
         "peak_live": 3,
         "prepared_qubits": 3328,
         "read_release": 3328,
-        "basis_h": 2953,
-        "basis_s": 792,
-        "parity_cx": 2930
+        "basis_h": 2955,
+        "basis_s": 797,
+        "parity_cx": 2933
       },
       "histogram": {
-        "0": 146,
-        "1": 110
+        "0": 151,
+        "1": 105
       }
     },
     {

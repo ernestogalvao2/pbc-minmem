@@ -1,5 +1,5 @@
 {
-  "binary_sha256": "0067dd128781e34221a865a1998d8400050b4279ea99e8391d819537cb7d05e0",
+  "binary_sha256": "8014ef22b0d03dea6a71955a5045052c0ae4471305fd070c10f0d920cd7d87d8",
   "runs": [
     {
       "input": "heis1d_80_1.qasm",
@@ -25,15 +25,15 @@
         "backend": "cpu-reference",
         "sessions": 1000,
         "peak_live": 3,
-        "prepared_qubits": 120000,
-        "read_release": 120000,
-        "basis_h": 161326,
-        "basis_s": 95384,
-        "parity_cx": 133811
+        "prepared_qubits": 122000,
+        "read_release": 122000,
+        "basis_h": 164139,
+        "basis_s": 96644,
+        "parity_cx": 137938
       },
       "wall_s": {
-        "fused": 0.28598874993622303,
-        "reference": 0.3076845407485962
+        "fused": 0.22141325008124113,
+        "reference": 0.23258129227906466
       }
     },
     {
@@ -63,12 +63,12 @@
         "prepared_qubits": 200000,
         "read_release": 200000,
         "basis_h": 202000,
-        "basis_s": 50835,
-        "parity_cx": 250236
+        "basis_s": 50823,
+        "parity_cx": 250252
       },
       "wall_s": {
-        "fused": 0.43279283307492733,
-        "reference": 0.4529378339648247
+        "fused": 0.22765691671520472,
+        "reference": 0.23409591615200043
       }
     },
     {
@@ -98,12 +98,12 @@
         "prepared_qubits": 299000,
         "read_release": 299000,
         "basis_h": 300000,
-        "basis_s": 99718,
-        "parity_cx": 372313
+        "basis_s": 99814,
+        "parity_cx": 372342
       },
       "wall_s": {
-        "fused": 0.46781849954277277,
-        "reference": 0.4832744998857379
+        "fused": 0.35158816631883383,
+        "reference": 0.36229812540113926
       }
     },
     {
@@ -132,13 +132,13 @@
         "peak_live": 4,
         "prepared_qubits": 498000,
         "read_release": 498000,
-        "basis_h": 556683,
-        "basis_s": 231721,
-        "parity_cx": 811990
+        "basis_h": 557284,
+        "basis_s": 232423,
+        "parity_cx": 812810
       },
       "wall_s": {
-        "fused": 0.8096117498353124,
-        "reference": 0.8449568748474121
+        "fused": 0.5614163754507899,
+        "reference": 0.5663928324356675
       }
     },
     {
@@ -167,13 +167,13 @@
         "peak_live": 10,
         "prepared_qubits": 240000,
         "read_release": 240000,
-        "basis_h": 208990,
-        "basis_s": 73889,
-        "parity_cx": 395152
+        "basis_h": 208632,
+        "basis_s": 73606,
+        "parity_cx": 394625
       },
       "wall_s": {
-        "fused": 0.4008287079632282,
-        "reference": 0.5392995830625296
+        "fused": 0.2269974583759904,
+        "reference": 0.3562871254980564
       }
     },
     {
@@ -200,15 +200,15 @@
         "backend": "cpu-reference",
         "sessions": 1000,
         "peak_live": 3,
-        "prepared_qubits": 120000,
-        "read_release": 120000,
-        "basis_h": 160741,
-        "basis_s": 95082,
-        "parity_cx": 133593
+        "prepared_qubits": 122000,
+        "read_release": 122000,
+        "basis_h": 164149,
+        "basis_s": 96725,
+        "parity_cx": 137900
       },
       "wall_s": {
-        "fused": 0.2887716246768832,
-        "reference": 0.3021550001576543
+        "fused": 0.22449733410030603,
+        "reference": 0.23263329174369574
       }
     },
     {
@@ -238,12 +238,12 @@
         "prepared_qubits": 200000,
         "read_release": 200000,
         "basis_h": 202000,
-        "basis_s": 51291,
-        "parity_cx": 250533
+        "basis_s": 51341,
+        "parity_cx": 250565
       },
       "wall_s": {
-        "fused": 0.43833000026643276,
-        "reference": 0.4509307090193033
+        "fused": 0.22760316729545593,
+        "reference": 0.24145837500691414
       }
     },
     {
@@ -273,12 +273,12 @@
         "prepared_qubits": 299000,
         "read_release": 299000,
         "basis_h": 300000,
-        "basis_s": 99754,
-        "parity_cx": 372489
+        "basis_s": 99786,
+        "parity_cx": 372564
       },
       "wall_s": {
-        "fused": 0.47187620867043734,
-        "reference": 0.4842662075534463
+        "fused": 0.3518922496587038,
+        "reference": 0.37088795844465494
       }
     },
     {
@@ -307,13 +307,13 @@
         "peak_live": 4,
         "prepared_qubits": 498000,
         "read_release": 498000,
-        "basis_h": 557325,
-        "basis_s": 232020,
-        "parity_cx": 811986
+        "basis_h": 557454,
+        "basis_s": 232346,
+        "parity_cx": 812046
       },
       "wall_s": {
-        "fused": 0.8048977497965097,
-        "reference": 0.8443840844556689
+        "fused": 0.5491900406777859,
+        "reference": 0.5760214580222964
       }
     },
     {
@@ -342,13 +342,13 @@
         "peak_live": 10,
         "prepared_qubits": 240000,
         "read_release": 240000,
-        "basis_h": 208764,
-        "basis_s": 73655,
-        "parity_cx": 394978
+        "basis_h": 208783,
+        "basis_s": 73605,
+        "parity_cx": 395320
       },
       "wall_s": {
-        "fused": 0.4007804160937667,
-        "reference": 0.5379589581862092
+        "fused": 0.2304065003991127,
+        "reference": 0.36042558308690786
       }
     },
     {
@@ -375,15 +375,15 @@
         "backend": "cpu-reference",
         "sessions": 1000,
         "peak_live": 3,
-        "prepared_qubits": 120000,
-        "read_release": 120000,
-        "basis_h": 161161,
-        "basis_s": 95231,
-        "parity_cx": 133720
+        "prepared_qubits": 122000,
+        "read_release": 122000,
+        "basis_h": 164163,
+        "basis_s": 96931,
+        "parity_cx": 137987
       },
       "wall_s": {
-        "fused": 0.28881749976426363,
-        "reference": 0.2984983343631029
+        "fused": 0.22456208243966103,
+        "reference": 0.2333284169435501
       }
     },
     {
@@ -413,12 +413,12 @@
         "prepared_qubits": 200000,
         "read_release": 200000,
         "basis_h": 202000,
-        "basis_s": 51223,
-        "parity_cx": 250631
+        "basis_s": 51229,
+        "parity_cx": 250583
       },
       "wall_s": {
-        "fused": 0.44145583268254995,
-        "reference": 0.4802944175899029
+        "fused": 0.22794333472847939,
+        "reference": 0.2367992913350463
       }
     },
     {
@@ -448,12 +448,12 @@
         "prepared_qubits": 299000,
         "read_release": 299000,
         "basis_h": 300000,
-        "basis_s": 99784,
-        "parity_cx": 372195
+        "basis_s": 100058,
+        "parity_cx": 372364
       },
       "wall_s": {
-        "fused": 0.4785850830376148,
-        "reference": 0.49039258249104023
+        "fused": 0.35581479128450155,
+        "reference": 0.36284262500703335
       }
     },
     {
@@ -482,13 +482,13 @@
         "peak_live": 4,
         "prepared_qubits": 498000,
         "read_release": 498000,
-        "basis_h": 556951,
-        "basis_s": 231616,
-        "parity_cx": 812111
+        "basis_h": 557015,
+        "basis_s": 231975,
+        "parity_cx": 812398
       },
       "wall_s": {
-        "fused": 0.8376777917146683,
-        "reference": 0.8428726252168417
+        "fused": 0.5450523756444454,
+        "reference": 0.57406962569803
       }
     },
     {
@@ -517,13 +517,13 @@
         "peak_live": 10,
         "prepared_qubits": 240000,
         "read_release": 240000,
-        "basis_h": 209023,
-        "basis_s": 74056,
-        "parity_cx": 395393
+        "basis_h": 208605,
+        "basis_s": 73644,
+        "parity_cx": 394479
       },
       "wall_s": {
-        "fused": 0.39904883317649364,
-        "reference": 0.5510980831459165
+        "fused": 0.22888708300888538,
+        "reference": 0.3566927071660757
       }
     }
   ],
