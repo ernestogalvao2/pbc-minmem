@@ -1171,9 +1171,9 @@ on 64-qubit Willow-inspired $\mathrm{iSWAP}$-like($\varphi=0.35$) OTOCs~\cite{Wi
 To track worst-case regimes where \tool{} provides little or no width compression, \code{benchmarks/hard\_suite/run\_hard\_suite.py} ships $14$ OpenQASM~2.0 circuits (\code{hard\_suite\_results.json}) spanning four structural barriers (Table~\ref{tab:hard-suite-sw}).
 \begin{table}[htb]
 \centering
-\caption{\textbf{When \tool{} does not compress: \code{benchmarks/hard\_suite/} summary (\flag{reorder}~\flag{complete-readouts joint}, \flag{dummy}, \code{seed=7}).} $M$ lists magic qubits ($M_{\mathrm{in}}\!\to\!M_{\mathrm{out}}$) or surviving continuous \code{rz} gates (r); $W_{\mathrm{ceil}}=\min\{n+b_{\max},\lfloor g_{\mathrm{eff}}/2\rfloor+b_{\max},\lfloor(g_{\mathrm{eff}}+m)/3\rfloor+b_{\max}\}$.}\label{tab:hard-suite-sw}
+\caption{\textbf{When \tool{} does not compress: \code{benchmarks/hard\_suite/} summary (\flag{reorder}~\flag{complete-readouts joint}, \flag{dummy}, \code{seed=7}).} $M$ lists magic qubits ($M_{\mathrm{in}}\!\to\!M_{\mathrm{out}}$) or surviving continuous \code{rz} gates (r); $W_{\mathrm{ceil}}=\min\{n+b_{\max},\lfloor g_{\mathrm{eff}}/2\rfloor+b_{\max},\lfloor(g_{\mathrm{eff}}+m)/3\rfloor+b_{\max}\}$. The bottom two $m=1$ circuits are also evaluated under \flag{readout-only-m1} (\flag{ro-max-states 200000}); both fail to reduce peak width and fall back to $W_{\mathrm{sim}}=n+1$.}\label{tab:hard-suite-sw}
 \smallskip
-\scriptsize\setlength{\tabcolsep}{1.4pt}
+\scriptsize\setlength{\tabcolsep}{1.1pt}
 \begin{tabular}{@{}l l rrr rrr@{}}
 \toprule
 Circuit & Barrier & $n,m$ & $b_{\max}$ & $M$ & $W_{\mathrm{none}}$ & $W_{\mathrm{re}}$ & $W_{\mathrm{ceil}}$ (sat)\\
@@ -1189,12 +1189,15 @@ Circuit & Barrier & $n,m$ & $b_{\max}$ & $M$ & $W_{\mathrm{none}}$ & $W_{\mathrm
 \code{syk\_w4\_n16\_t48} & Algorithmic (non-local) & 16,16 & 1 & 48$\to$48 & 17 & \textbf{16} & 17 (0.94)\\
 \code{qaoa\_sk\_rus\_K16\_p1} & Algorithmic (RUS dense) & 16,16 & 1 & 136r & 16 & \textbf{16} & 17 (0.94)\\
 \code{cuccaro\_mix\_n14\_native} & Arithmetic ($\mathrm{CCX}$) & 14,14 & 3 & 86$\to$43 & 17 & 14 & 17 (0.82)\\
-\code{s4\_hardest\_ro\_exact\_n10\_t42} & RO \code{EXACT} ($C_{\mathrm{mix},2}{=}2.68$) & 10,1 & 1 & 40$\to$38 & 11 & \textbf{11} & 11 (1.00)\\
-\code{randpauli\_n12\_t48\_m1} & RO Fourier \code{CAPPED} & 12,1 & 1 & 46$\to$41 & 13 & \textbf{13} & 13 (1.00)\\
+\code{s4\_hardest\_ro\_exact\_n10\_t42}$^*$ & RO \code{EXACT} ($C_{\mathrm{mix},2}{=}2.68$) & 10,1 & 1 & 40$\to$38 & 11 & \textbf{11} & 11 (1.00)\\
+\code{randpauli\_n12\_t48\_m1}$^\dagger$ & RO Fourier \code{CAPPED} & 12,1 & 1 & 46$\to$41 & 13 & \textbf{13} & 13 (1.00)\\
 \bottomrule
 \end{tabular}
+\begin{flushleft}
+{\scriptsize $^*$With \flag{readout-only-m1} (\flag{ro-max-states 200000}), sparse adjoint Fourier extraction completes \code{EXACT} with $C_{\mathrm{mix},2}=2.684>1$ and $C_{\mathrm{block}}=2.683>1$ (positivity obstruction), and shallow adaptive splitting does not reach $\le 1$; it therefore achieves zero width reduction and falls back to $W_{\mathrm{sim}}=11$ ($n+1$). $^\dagger$Sparse adjoint Fourier extraction exceeds \flag{ro-max-states 200000} (\code{CAPPED}), achieving zero width reduction and falling back to $W_{\mathrm{sim}}=13$ ($n+1$).}
+\end{flushleft}
 \end{table}
-Under Task~2 \flag{cap} (\flag{adaptive}~\flag{opt-sampling}, $\varepsilon=0.05$, $99\%$, \flag{max-v 16}, \flag{null-backend}), reducing the two native $m=1$ circuits by two qubits drives $\ell_1$ from $1.414\to 7.999$ ($42{,}772$ samples, $2{,}228$ compiled circuits) on \code{n10\_t42} and $1.914\to 7.551$ ($38{,}130$ samples, $934$ circuits) on \code{n12\_t48} (static infeasible; $20\;\mathrm{s}$ timeout at $-3$ qubits). Single-qubit $Z_0$ on \code{fermi\_hubbard\_jw\_n16\_r2} ($W_{\mathrm{nat}}=6$) hits $\ell_1=3.970$ at cap~$5$ ($10{,}618$ samples), times out at cap~$4$, and exceeds \flag{max-v 16} at cap~$3$, whereas $Z_0$ on \code{syk\_w4\_n16\_t48} ($W_{\mathrm{nat}}=12$) drops to cap~$10$ at $\ell_1=2.354$ ($3{,}769$ vs.\ $5{,}421$ static samples). Note that global-parity readouts $Z^{\otimes n}$ collapse both \code{tvt\_parity\_lock\_n16} and \code{cs\_iqp\_K12\_native} to $W_{\mathrm{nat}}=0$.
+In particular, both $m=1$ stress circuits defeat \flag{readout-only-m1} completely, illustrating its two distinct failure modes: \code{s4\_hardest\_ro\_exact\_n10\_t42} hits an \code{EXACT} positivity obstruction ($C_{\mathrm{mix},2}=2.684$, $C_{\mathrm{block}}=2.683>1$), whereas \code{randpauli\_n12\_t48\_m1} hits a Fourier state-space blowup (\code{CAPPED} past $200{,}000$ states); both fall back to $W_{\mathrm{sim}}=n+1$ ($11$ and $13$). Under Task~2 \flag{cap} (\flag{adaptive}~\flag{opt-sampling}, $\varepsilon=0.05$, $99\%$, \flag{max-v 16}, \flag{null-backend}), reducing the two native $m=1$ circuits by two qubits drives $\ell_1$ from $1.414\to 7.999$ ($42{,}772$ samples, $2{,}228$ compiled circuits) on \code{n10\_t42} and $1.914\to 7.551$ ($38{,}130$ samples, $934$ circuits) on \code{n12\_t48} (static infeasible; $20\;\mathrm{s}$ timeout at $-3$ qubits). Single-qubit $Z_0$ on \code{fermi\_hubbard\_jw\_n16\_r2} ($W_{\mathrm{nat}}=6$) hits $\ell_1=3.970$ at cap~$5$ ($10{,}618$ samples), times out at cap~$4$, and exceeds \flag{max-v 16} at cap~$3$, whereas $Z_0$ on \code{syk\_w4\_n16\_t48} ($W_{\mathrm{nat}}=12$) drops to cap~$10$ at $\ell_1=2.354$ ($3{,}769$ vs.\ $5{,}421$ static samples). Note that global-parity readouts $Z^{\otimes n}$ collapse both \code{tvt\_parity\_lock\_n16} and \code{cs\_iqp\_K12\_native} to $W_{\mathrm{nat}}=0$.
 
 \paragraph{Closed-loop noisy trajectories and MCMR blast-radius diagnostics.}
 A multiplicative product of gate survival factors and an idle exponential $\exp(-\sum_q \tau_q/T_2)$ (reported as \code{heuristic\_error\_proxy} in routed JSON profiles) is an illustrative heuristic model score, not an estimate of observable accuracy or state fidelity, and cannot be extrapolated from small patches to full-chip hardware.
