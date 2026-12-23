@@ -155,15 +155,17 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --greedy-order N   Greedy optimizer order (default: -1 = off)\n"
         << "  --seed N           RNG seed (default: 0 = random)\n"
         << "  --threads N        Number of threads (default: 1)\n"
-        << "  --mbqc             Use MBQC tableau pipeline (default Task 1 runs dispatch to the\n"
-        << "                     t-independent O((q_count+b_max)^2) CompactTableau with dynamic\n"
+        << "  --mbqc             Use MBQC tableau pipeline (default in Task 1; accepted explicitly\n"
+        << "                     for compatibility; optional in Task 2 --vq; Task 1 dispatches to\n"
+        << "                     the t-independent O((q_count+b_max)^2) CompactTableau with dynamic\n"
         << "                     wide --dummy support beyond 64 live slots, falling back to\n"
         << "                     newest for weighted/lookahead/hw-aware above 64 live slots;\n"
         << "                     legacy PbcStateMbqc is kept for --greedy-order >= 0, --paths,\n"
         << "                     --sv-mode eager/lazy, and Task 2 --cap)\n"
+        << "  --legacy-string    Use legacy string-tableau pipeline in Task 1 (pre-MBQC fallback)\n"
         << "  --o1               Use O1-order tableau pipeline + Theorem 1 weight recording\n"
         << "  --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a\n"
-        << "                     non-dyadic angle (1..52, default 20; string and --mbqc pipelines)\n"
+        << "                     non-dyadic angle (1..52, default 20; --mbqc and --legacy-string)\n"
         << "  --allow-rus-failure\n"
         << "                     Exit 0 instead of 2 on physical runs when bounded RUS ladders\n"
         << "                     incur failures (Task 1) or eps_sys >= precision (Task 2)\n"
@@ -207,8 +209,8 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                     (default 200000, 1000..10000000)\n"
         << "  --nf-tree          Write the normal-form PBC tree (reference branch, types,\n"
         << "                     branchers, adaptive layers) to <dir>/output/NF_tree.txt\n"
-        << "  --sv-mode M        Statevector representation of the magic register (default and\n"
-        << "                     --mbqc pipelines): auto (= compressed, exponential in peak live width)\n"
+        << "  --sv-mode M        Statevector representation of the magic register (Task 1 --mbqc\n"
+        << "                     and --legacy-string): auto (= compressed, exponential in peak live width)\n"
         << "                     eager (2^t, <=26 total), lazy, compressed\n"
         << "  --msi-name NAME    MSI output file name (default: MSI)\n"
         << "  --output-name NAME Output file name (default: Compilation_data)\n"
@@ -245,7 +247,7 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --threads N        Number of threads (default: 1)\n"
         << "  --msi-name NAME    MSI output file name (default: MSI)\n"
         << "  --resources-name N Resources file name (default: Resources_data)\n\n"
-        << "Controller, lifetime, and profiling options (Task 1 --mbqc or Task 2 --cap):\n"
+        << "Controller, lifetime, and profiling options (default Task 1 or Task 2 --cap):\n"
         << "  --reference-backend      Gate-by-gate CPU adapter + counters (1 thread, compressed)\n"
         << "  --null-backend           No-statevector controller adapter (coin-flip bits, <=63 live)\n"
         << "  --noisy-backend          Modular Monte Carlo Pauli/Kraus noisy LiveBackend (<=26 live)\n"
@@ -277,7 +279,7 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --scratch                Copy input into an auto-cleaned temporary working directory\n"
         << "  --work-dir DIR           Copy input into DIR and write intermediate files there\n\n"
         << "Examples:\n"
-        << "  " << prog << " --task1 examples/five_t.qasm --mbqc --reorder --shots 2048\n"
+        << "  " << prog << " --task1 examples/five_t.qasm --reorder --shots 2048\n"
         << "  " << prog << " --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling\n";
 }
 
@@ -367,6 +369,8 @@ int main(int argc, char* argv[]) {
     bool allow_rus_failure = false;
     SvMode sv_mode = SvMode::Auto;
     bool use_mbqc = false;
+    bool use_mbqc_set = false;
+    bool use_legacy_string = false;
     bool free_gadgets = false;
     bool nf_tree = false;
     int group_mode = 0;
@@ -535,6 +539,9 @@ int main(int argc, char* argv[]) {
                 ro_max_states_set = true;
             } else if (match(argv[i], "--mbqc")) {
                 use_mbqc = true;
+                use_mbqc_set = true;
+            } else if (match(argv[i], "--legacy-string")) {
+                use_legacy_string = true;
             } else if (match(argv[i], "--o1")) {
                 use_o1 = true;
             } else if (match(argv[i], "--vq")) {
@@ -662,7 +669,15 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("--protect-k must be >= 0");
         if (ov_idle_scale < 0.0)
             throw std::invalid_argument("--idle-scale must be >= 0");
-        if (noisy_backend && task1 && !use_mbqc && !use_o1) {
+        if (use_legacy_string && !task1)
+            throw std::invalid_argument("--legacy-string is a Task 1 option");
+        if (use_legacy_string && (use_mbqc_set || use_o1))
+            throw std::invalid_argument("--legacy-string cannot be combined with --mbqc or --o1");
+        if (use_mbqc_set && use_o1)
+            throw std::invalid_argument("--mbqc and --o1 are alternative pipelines");
+        if (task1 && !use_o1 && !use_legacy_string)
+            use_mbqc = true;
+        if (noisy_backend && task1 && !use_mbqc && !use_o1 && !use_legacy_string) {
             use_mbqc = true;
         }
         if (min_area && (!task1 || group_mode < 4))
@@ -677,7 +692,7 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("--horizon must be between 1 and 3");
         if (hw_report) {
             profile_latency = true;
-            if (task1 && !use_mbqc && !use_o1 && !dummy) {
+            if (task1 && !use_mbqc && !use_o1 && !use_legacy_string && !dummy) {
                 use_mbqc = true;
             }
         }
@@ -727,7 +742,7 @@ int main(int argc, char* argv[]) {
                 throw std::invalid_argument(
                     "--target-arch must be ion-qccd, neutral-atom, sc-heavyhex, or ftqc-lattice");
             }
-            if (task1 && !use_mbqc && !use_o1 && !dummy) {
+            if (task1 && !use_mbqc && !use_o1 && !use_legacy_string && !dummy) {
                 use_mbqc = true;
             }
         }
@@ -741,7 +756,7 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument(
                 dummy
                     ? "use --null-backend --profile-latency (without --dummy) to profile controller latency"
-                    : "live/profiling backends need --task1 --mbqc or --task2 --cap, compressed mode, one thread");
+                    : "live/profiling backends need default Task 1 (--mbqc) or --task2 --cap, compressed mode, one thread");
 
         // Stage circuit into scratch or explicit --work-dir if requested (or single-file .qasm mode).
         if (!work_dir_arg.empty() || use_scratch) {
@@ -1349,7 +1364,7 @@ int main(int argc, char* argv[]) {
             }
 
         } else if (cap_live >= 0) {
-            if (use_mbqc || max_magic >= 0 || free_gadgets)
+            if (use_mbqc_set || max_magic >= 0 || free_gadgets)
                 throw std::runtime_error("--cap cannot be combined with --mbqc, --max-magic "
                                          "or --free-gadgets (it deletes free gadgets itself)");
             cap::CapOptions o;

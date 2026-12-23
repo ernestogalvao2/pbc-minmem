@@ -9,7 +9,7 @@ The OpenQASM 2 parser accepts `OPENQASM 2.0;`, `include`, `barrier`, `//` commen
 ## Task 1 · Sample a circuit
 
 ```sh
-./build/pbc --task1 examples/interference.qasm --mbqc --reorder --shots 1024 \
+./build/pbc --task1 examples/interference.qasm --reorder --shots 1024 \
   --threads 1 --seed 7 --reference-backend
 ```
 
@@ -17,7 +17,7 @@ Read `Histogram` as counts for the requested classical outputs. **Histogram bit-
 
 | Choice | Effect |
 | --- | --- |
-| `--mbqc` | Tableau-based measurement pipeline used by the adapter. |
+| `--mbqc` | Default Task 1 tableau-based measurement pipeline (uses `CompactTableau`; accepted explicitly for compatibility and optional in Task 2 `--vq`). Pass `--legacy-string` in Task 1 for the pre-MBQC string-tableau fallback. |
 | `--free-groups` | Merge commuting same-axis `T/T†` and `rz(θ)` rotations (snapping multiples of `π/4`), collapse commuting same-axes `CS/CS†/CCZ` Clifford pairs, and remove free parts with zero extra `c_aux` bits during iterated `aux_free` pre-closure before final group-level closure (`--group-rank-cap` default `63`, `1..63`). |
 | `--two-sided` | Include the previous reductions and measure conserved output parities early. |
 | `--reorder` | Include both previous passes and search for a lower peak by commuting compatible operations. A heuristic search can retain the original order. |

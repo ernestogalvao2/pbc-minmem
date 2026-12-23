@@ -17,7 +17,7 @@ The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://githu
 
 - Free-group reductions (default `--group-rank-cap 63`, incremental prefix/suffix GF(2) closure, and guarded iterated `aux_free` pre-closure with exact same-axis `T/T†` and continuous `rz(θ)` merging/$\pi/4$-snapping plus commuting `CS/CS†/CCZ` Clifford pair collapse), early output-parity readouts, block-aware heuristic gate reordering (with `--target-width` / `--opt` slack control and $L_*$-scored partial-readout search for $K\le 160, n\le 128$), and native `--complete-readouts joint` optimal completion (default in Task 2 `--cap`).
 - Opt-in single-readout (`m=1`) Clifford+T readout-only compiler and exact sampler (`--readout-only-m1`, `--ro-max-states N`, default `200000`) for both **Task 1** and **Task 2 `--cap`**: operates on the `c_aux`-faithful post-`--free-groups` stream with exact `n -> d_X` CNOT/SWAP spectator compression, affine-quadratic refutation (`L1`/`L1b`/`L1c`), exact `k=0`/fair-coin detection, capped two-pass adjoint second-moment pair/discard detection (`L2_fast`), peeled sparse adjoint Fourier extraction for exact dyadic `W_sim <= 1` (`stoch_k0`), non-adaptive `W_sim <= 2` (`mix2`), exact zero-LP greedy `SWITCH`+`TRI` block packing (`block_mix2`), and shallow depth-`<= 2` adaptive splitting (`adapt_block2`, zero quasiprobability overhead), plus a commuting pair-span compression + JIT Bell + adaptive $Q_k^\perp$ fallback. In Task 2 `--cap`, root-level `FAIR_COIN`/`stoch_k0`/`mix2`/`block_mix2`/`adapt_block2`/`jit_pair_contract` fast paths combine with `L1c`/`L2_fast` pre-discards, `FAIR_DROP` / RO adaptive-tree leaf stopping, and a strict no-regression fallback guard to standard `--cap` when ineligible or unimproved (e.g. `examples/paper/mixed_synth.qasm`: `W: 4 -> 2` in Task 1 and `Λ: 3.414 -> 1.000`, `703` shots at `--cap 2`).
-- Factorized $O((q_{\mathrm{count}}+b_{\max})^2)$ online inverse Clifford tableau (`CompactTableau`, with lazy wire activation, lowest-free-column packing, and dynamic wide `--dummy` support beyond 64 live slots) yielding flat sub-microsecond inter-step controller latency on default Task 1 `--mbqc` runs.
+- Factorized $O((q_{\mathrm{count}}+b_{\max})^2)$ online inverse Clifford tableau (`CompactTableau`, with lazy wire activation, lowest-free-column packing, and dynamic wide `--dummy` support beyond 64 live slots) yielding flat sub-microsecond inter-step controller latency on default Task 1 runs (`--mbqc` is now the Task 1 default; `--legacy-string` opts into the pre-MBQC fallback).
 - Native CS and CCZ resources (with the companion paper's symmetric diagonal-Clifford channel decompositions), continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / GCC-Clang scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic chunked shot scheduling.
 - Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`, shipped example `examples/observables_tfim6.txt`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and `--max-v` up to `48` (`60` internally).
 - 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware`), explicit feedback depth, unified single-clock `--hw-report` scorecards, four preset profiles (`profiles/`) with KMB 2-approx Steiner-tree routing accounting (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
@@ -29,7 +29,7 @@ Build with a C++17 compiler and Make from this directory. Pass a `.qasm` path di
 
 ```sh
 make -j4 pbc libpbc
-./build/pbc --task1 examples/interference.qasm --mbqc --reorder --shots 1024 --seed 7 --reference-backend
+./build/pbc --task1 examples/interference.qasm --reorder --shots 1024 --seed 7 --reference-backend
 ./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling \
   --precision 0.05 --confidence 0.99 --threads 1 --seed 7 --reference-backend
 python3 python/pbc_minmem.py   # optional C/Python ctypes wrapper self-test
@@ -41,16 +41,16 @@ The first command returns a two-bit histogram (keys listed left-to-right in `mea
 
 ```sh
 # 1. Pure in-shot classical latency, qubit dwell times, and 5-platform scorecard (<=63 live qubits)
-./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --shots 10 --seed 7 \
+./build/pbc --task1 examples/large/tfim1d_100_3.qasm --reorder --shots 10 --seed 7 \
   --null-backend --profile-latency --hw-report --pivot-policy weighted --age-weight 2.0 \
   --trace-shot build/shot0.jsonl --json build/summary.json
 
 # 2. Steiner-tree (KMB 2-approx) routing accounting with exact 4-pass parity fan-in
-./build/pbc --task1 examples/large/tfim2d_8x8_2.qasm --mbqc --reorder --shots 10 --seed 7 \
+./build/pbc --task1 examples/large/tfim2d_8x8_2.qasm --reorder --shots 10 --seed 7 \
   --target-arch sc-heavyhex --null-backend --profile-latency --json build/routed.json
 
 # 3. Structural scaling probe on arbitrarily wide circuits (dummy-outcome simulation)
-./build/pbc --task1 examples/large/tfim1d_100_3.qasm --mbqc --reorder --dummy --shots 10 --seed 7 --json build/dummy.json
+./build/pbc --task1 examples/large/tfim1d_100_3.qasm --reorder --dummy --shots 10 --seed 7 --json build/dummy.json
 
 # 4. Run the minimal LiveBackend hardware-budget example
 make demo-adapter

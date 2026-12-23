@@ -53,9 +53,9 @@ for fl in "--precompile o1" "--h-gadget" "--lc"; do
   { [ $rc -eq 1 ] && echo "$out" | grep -q "is not supported on the public CLI" && ! echo "$out" | grep -q "Histogram"; }
   check "$fl refused cleanly (rc=1)" $? "rc=$rc: $out"
 done
-for mode in "" "--mbqc" "--o1"; do
+for mode in "" "--mbqc" "--legacy-string" "--o1"; do
   out=$("$BIN" --task1 "$W/" aux --shots 200 --seed 5 $mode --free-groups 2>&1); rc=$?
-  { [ $rc -eq 0 ] && echo "$out" | grep -q "Histogram"; }; check "default/--mbqc/--o1 [$mode] with --free-groups still run" $? "rc=$rc"
+  { [ $rc -eq 0 ] && echo "$out" | grep -q "Histogram"; }; check "default/--mbqc/--legacy-string/--o1 [$mode] with --free-groups still run" $? "rc=$rc"
 done
 
 echo "Bug 3: Task 2 with the readout written to c[2]"
@@ -154,6 +154,21 @@ check "--task2 --cap --readout-only-m1 on aux.qasm emits JSON block" $? "rc=$rc:
 out=$("$BIN" --task2 examples/paper/mixed_synth.qasm --cap 2 --precision 0.05 --opt-sampling --readout-only-m1 --seed 42 --threads 1 --json - 2>/dev/null); rc=$?
 { [ $rc -eq 0 ] && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"method":"adapt_block2"' && echo "$out" | grep -q '"l1_norm":1.000000'; }
 check "--task2 --cap 2 --readout-only-m1 on mixed_synth.qasm achieves L1=1.000 (adapt_block2)" $? "rc=$rc: $out"
+
+echo "Default Task 1 pipeline (--mbqc) and --legacy-string fallback"
+out=$("$BIN" --task1 "$W/" aux --shots 20 --seed 7 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"pipeline":"mbqc"'; }
+check "default --task1 emits pipeline=mbqc" $? "rc=$rc: $out"
+out=$("$BIN" --task1 "$W/" aux --legacy-string --shots 20 --seed 7 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"pipeline":"string"'; }
+check "--task1 --legacy-string emits pipeline=string" $? "rc=$rc: $out"
+out=$("$BIN" --task1 "$W/" aux --reference-backend --shots 20 --seed 7 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"pipeline":"mbqc"'; }
+check "--task1 --reference-backend works without explicit --mbqc" $? "rc=$rc: $out"
+out=$(errmsg --task1 "$W/" aux --legacy-string --mbqc --shots 20); echo "$out" | grep -q "cannot be combined"
+check "--task1 --legacy-string --mbqc refused" $? "$out"
+out=$(errmsg --task1 "$W/" aux --legacy-string --reference-backend --shots 20); echo "$out" | grep -q "need default Task 1"
+check "--task1 --legacy-string --reference-backend refused" $? "$out"
 
 echo
 echo "$ok/$run tests passed"

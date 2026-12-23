@@ -29,15 +29,17 @@ Task 1 options (PBC compilation + simulation):
   --greedy-order N   Greedy optimizer order (default: -1 = off)
   --seed N           RNG seed (default: 0 = random)
   --threads N        Number of threads (default: 1)
-  --mbqc             Use MBQC tableau pipeline (default Task 1 runs dispatch to the
-                     t-independent O((q_count+b_max)^2) CompactTableau with dynamic
+  --mbqc             Use MBQC tableau pipeline (default in Task 1; accepted explicitly
+                     for compatibility; optional in Task 2 --vq; Task 1 dispatches to
+                     the t-independent O((q_count+b_max)^2) CompactTableau with dynamic
                      wide --dummy support beyond 64 live slots, falling back to
                      newest for weighted/lookahead/hw-aware above 64 live slots;
                      legacy PbcStateMbqc is kept for --greedy-order >= 0, --paths,
                      --sv-mode eager/lazy, and Task 2 --cap)
+  --legacy-string    Use legacy string-tableau pipeline in Task 1 (pre-MBQC fallback)
   --o1               Use O1-order tableau pipeline + Theorem 1 weight recording
   --rus-cap K        Max rungs of a repeat-until-success ladder for rz/p/u1 with a
-                     non-dyadic angle (1..52, default 20; string and --mbqc pipelines)
+                     non-dyadic angle (1..52, default 20; --mbqc and --legacy-string)
   --allow-rus-failure
                      Exit 0 instead of 2 on physical runs when bounded RUS ladders
                      incur failures (Task 1) or eps_sys >= precision (Task 2)
@@ -81,8 +83,8 @@ Task 1 options (PBC compilation + simulation):
                      (default 200000, 1000..10000000)
   --nf-tree          Write the normal-form PBC tree (reference branch, types,
                      branchers, adaptive layers) to <dir>/output/NF_tree.txt
-  --sv-mode M        Statevector representation of the magic register (default and
-                     --mbqc pipelines): auto (= compressed, exponential in peak live width)
+  --sv-mode M        Statevector representation of the magic register (Task 1 --mbqc
+                     and --legacy-string): auto (= compressed, exponential in peak live width)
                      eager (2^t, <=26 total), lazy, compressed
   --msi-name NAME    MSI output file name (default: MSI)
   --output-name NAME Output file name (default: Compilation_data)
@@ -121,7 +123,7 @@ Task 2 options (hybrid PBC):
   --msi-name NAME    MSI output file name (default: MSI)
   --resources-name N Resources file name (default: Resources_data)
 
-Controller, lifetime, and profiling options (Task 1 --mbqc or Task 2 --cap):
+Controller, lifetime, and profiling options (default Task 1 or Task 2 --cap):
   --reference-backend      Gate-by-gate CPU adapter + counters (1 thread, compressed)
   --null-backend           No-statevector controller adapter (coin-flip bits, <=63 live)
   --noisy-backend          Modular Monte Carlo Pauli/Kraus noisy LiveBackend (<=26 live)
@@ -154,11 +156,6 @@ Controller, lifetime, and profiling options (Task 1 --mbqc or Task 2 --cap):
   --work-dir DIR           Copy input into DIR and write intermediate files there
 
 Examples:
-  ./build/pbc --task1 examples/five_t.qasm --mbqc --reorder --shots 2048
+  ./build/pbc --task1 examples/five_t.qasm --reorder --shots 2048
   ./build/pbc --task2 tests/cap/e2e_ising6x3.qasm --cap 2 --adaptive --opt-sampling
 ```
-
-## Notes on CLI semantics and provenance fields
-
-- **`--allow-rus-failure`:** allows physical CLI runs to exit `0` instead of `2` when bounded repeat-until-success (RUS) ladders incur observed failures (Task 1) or when the systematic error bound $\varepsilon_{\mathrm{sys}} = \min\{1, \Lambda_{\mathrm{abs}} \min(1, L_{\max} 2^{-h})\}$ reaches or exceeds the target tolerance $\varepsilon$ (Task 2, where $L_{\max}$ counts only unvirtualized `rz` ladders per branch).
-- **Provenance JSON fields:** every JSON summary (including `--vq` and `--observables`) emits `"version"`, `"synthetic"` (`true`/`false`), `"result_kind"` (`"physical"`, `"synthetic_profile"`, `"synthetic_dummy"`, or `"noisy"`), and the effective non-zero `"seed"`. Passing `--json -` writes pure JSON to `stdout` and redirects human logs to `stderr`. Explicit `--null-backend` runs omit physical `"histogram"` (Task 1) and `"probability"`/`"expectation_z"`/`"precision"`/`"confidence"` (Task 2) fields. Reporting flags (`--hw-report`, `--target-arch`, `--hw-profile`) preserve the physical sampling backend unless `--null-backend` or `--dummy` is explicitly passed.
