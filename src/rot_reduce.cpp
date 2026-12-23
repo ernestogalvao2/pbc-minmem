@@ -2232,6 +2232,13 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             long area0 = 0;
         };
 
+        int min_b_all = events[0].block_size, max_b_all = events[0].block_size;
+        for (const Event& ev : events) {
+            min_b_all = std::min(min_b_all, ev.block_size);
+            max_b_all = std::max(max_b_all, ev.block_size);
+        }
+        const bool variable_block = (min_b_all != max_b_all);
+
         auto eval_order_with_outs = [&](const std::vector<SP>& outs_cand,
                                         const std::vector<int>& ord,
                                         OrderMetrics& out_m) {
@@ -2258,14 +2265,28 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                     }
             }
             Bits D(kw, 0);
-            const int l0 = use_gc ? gc.L(D) : cf.L(D);
-            out_m.mx = l0;
-            out_m.area = l0;
-            for (int step = 0; step + 1 < K; ++step) {
-                flipb(D, ord[step]);
-                const int cur = use_gc ? gc.L(D) : cf.L(D);
-                out_m.mx = std::max(out_m.mx, cur);
-                out_m.area += cur;
+            if (!variable_block) {
+                const int l0 = use_gc ? gc.L(D) : cf.L(D);
+                out_m.mx = l0;
+                out_m.area = l0;
+                for (int step = 0; step + 1 < K; ++step) {
+                    flipb(D, ord[step]);
+                    const int cur = use_gc ? gc.L(D) : cf.L(D);
+                    out_m.mx = std::max(out_m.mx, cur);
+                    out_m.area += cur;
+                }
+            } else {
+                int pk = 0;
+                out_m.area = 0;
+                for (int step = 0; step < K; ++step) {
+                    const int cur = use_gc ? gc.L(D) : cf.L(D);
+                    if (step == 0) out_m.area += cur;
+                    const int e = ord[step];
+                    pk = std::max(pk, events[e].block_size > 0 ? cur + events[e].block_size : cur);
+                    flipb(D, e);
+                    if (step + 1 < K) out_m.area += (use_gc ? gc.L(D) : cf.L(D));
+                }
+                out_m.mx = std::max(0, pk - 1);
             }
             compute_aux_metrics(ord, out_m);
         };
@@ -2295,23 +2316,37 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             };
             auto eval_order = [&](const std::vector<int>& ord, OrderMetrics& out_m) {
                 Bits D(kw, 0);
-                const int l0 = eval_L(D);
-                out_m.mx = l0;
-                out_m.area = l0;
-                if (use_gc) {
-                    for (int step = 0; step + 1 < K; ++step) {
-                        flipb(D, ord[step]);
-                        const int cur = gc.L(D);
-                        out_m.mx = std::max(out_m.mx, cur);
-                        out_m.area += cur;
+                if (!variable_block) {
+                    const int l0 = eval_L(D);
+                    out_m.mx = l0;
+                    out_m.area = l0;
+                    if (use_gc) {
+                        for (int step = 0; step + 1 < K; ++step) {
+                            flipb(D, ord[step]);
+                            const int cur = gc.L(D);
+                            out_m.mx = std::max(out_m.mx, cur);
+                            out_m.area += cur;
+                        }
+                    } else {
+                        for (int step = 0; step + 1 < K; ++step) {
+                            flipb(D, ord[step]);
+                            const int cur = cf.L(D);
+                            out_m.mx = std::max(out_m.mx, cur);
+                            out_m.area += cur;
+                        }
                     }
                 } else {
-                    for (int step = 0; step + 1 < K; ++step) {
-                        flipb(D, ord[step]);
-                        const int cur = cf.L(D);
-                        out_m.mx = std::max(out_m.mx, cur);
-                        out_m.area += cur;
+                    int pk = 0;
+                    out_m.area = 0;
+                    for (int step = 0; step < K; ++step) {
+                        const int cur = use_gc ? gc.L(D) : cf.L(D);
+                        if (step == 0) out_m.area += cur;
+                        const int e = ord[step];
+                        pk = std::max(pk, events[e].block_size > 0 ? cur + events[e].block_size : cur);
+                        flipb(D, e);
+                        if (step + 1 < K) out_m.area += (use_gc ? gc.L(D) : cf.L(D));
                     }
+                    out_m.mx = std::max(0, pk - 1);
                 }
                 compute_aux_metrics(ord, out_m);
             };
@@ -2359,12 +2394,6 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             const int B = use_gc
                 ? (K <= 400 ? 30 : std::max(4, static_cast<int>(30.0 * 400 * 400 / (1.0 * K * K))))
                 : (K <= 200 ? 30 : std::max(2, static_cast<int>(30.0 * 200 * 200 / (1.0 * K * K))));
-            int min_b = events[0].block_size, max_b = events[0].block_size;
-            for (const Event& ev : events) {
-                min_b = std::min(min_b, ev.block_size);
-                max_b = std::max(max_b, ev.block_size);
-            }
-            const bool variable_block = (min_b != max_b);
             const int L0 = eval_L(empty);
             std::vector<Cand> front{{empty, -1, variable_block ? 0 : L0, L0, L0, 0, -1, 0}};
             std::vector<Bits> ker;
@@ -2794,7 +2823,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 const int B_ls = (K <= 60) ? 20 : 8;
                 ls_beam_width = B_ls;
                 const int L0 = lsc.L(empty);
-                std::vector<Cand> front{{empty, -1, L0, L0, L0, 0, -1, 0}};
+                std::vector<Cand> front{{empty, -1, variable_block ? 0 : L0, L0, L0, 0, -1, 0}};
                 std::vector<int> lex_idx;
                 for (int step = 0; step < K; ++step) {
                     std::map<Bits, Cand> nxt;
@@ -2804,7 +2833,9 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                             Bits D2 = c.D;
                             flipb(D2, j);
                             const int cur_l = (step + 1 < K) ? lsc.L(D2) : 0;
-                            const int mx_l = std::max(c.mx, cur_l);
+                            const int mx_l = variable_block
+                                ? std::max(c.mx, events[j].block_size > 0 ? c.cur + events[j].block_size : c.cur)
+                                : std::max(c.mx, cur_l);
                             const long area_l = c.area + cur_l;
                             Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
                             auto it = nxt.find(d.D);

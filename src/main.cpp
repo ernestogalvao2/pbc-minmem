@@ -901,6 +901,9 @@ int main(int argc, char* argv[]) {
                 }
                 js << "}";
             };
+            MsiResult pre_msi;
+            const MsiResult* prebuilt = nullptr;
+            double pre_msi_time_s = 0.0;
             if (readout_only_m1) {
                 QuCirc qc_ro(dir, circuit);
                 ReadoutOnlyM1Options ro_opts;
@@ -908,6 +911,24 @@ int main(int argc, char* argv[]) {
                 ro_opts.max_states_fourier = ro_max_states;
                 ro_res = compile_readout_only_m1_qasm(qc_ro, ro_opts);
                 ro_ran = true;
+                // No-regression guard: if a custom RO sampler (e.g. jit_pair_contract) has
+                // w_sim > 2 and standard --two-sided/--reorder predicts a strictly smaller peak,
+                // fall back to standard Task 1 reusing pre_msi.
+                if (ro_res.uses_custom_sampler() && ro_res.w_sim > 2 && group_mode >= 3) {
+                    const auto t_msi0 = std::chrono::steady_clock::now();
+                    QuCirc qc_chk(dir, circuit);
+                    qc_chk.set_rus_cap(rus_cap);
+                    pre_msi = qc_chk.msi_circuit(dir, msi_name, false);
+                    pre_msi_time_s = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t_msi0).count();
+                    prebuilt = &pre_msi;
+                    if (pre_msi.group.ran && pre_msi.group.cut_after + 1 < ro_res.w_sim) {
+                        ro_res.method = "fallback";
+                        ro_res.w_sim = pre_msi.group.cut_after + 1;
+                        ro_res.w_ret = std::max(0, ro_res.w_sim - 1);
+                        ro_res.w_phys_held = ro_res.w_sim;
+                    }
+                }
                 out << "Readout-only m=1 (--readout-only-m1): method=" << ro_res.method;
                 if (!ro_res.eligible) {
                     out << " (skipped: " << ro_res.skip_reason << ")\n\n";
@@ -974,17 +995,16 @@ int main(int argc, char* argv[]) {
                     return 0;
                 }
             }
-            MsiResult pre_msi;
-            const MsiResult* prebuilt = nullptr;
-            double pre_msi_time_s = 0.0;
             if (free_gadgets || nf_tree || group_mode) {
-                const auto t_msi0 = std::chrono::steady_clock::now();
-                QuCirc qc(dir, circuit);
-                qc.set_rus_cap(rus_cap);
-                pre_msi = qc.msi_circuit(dir, msi_name, false);
-                pre_msi_time_s = std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t_msi0).count();
-                prebuilt = &pre_msi;
+                if (!prebuilt) {
+                    const auto t_msi0 = std::chrono::steady_clock::now();
+                    QuCirc qc(dir, circuit);
+                    qc.set_rus_cap(rus_cap);
+                    pre_msi = qc.msi_circuit(dir, msi_name, false);
+                    pre_msi_time_s = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t_msi0).count();
+                    prebuilt = &pre_msi;
+                }
                 const MsiResult& msi = pre_msi;
                 if (group_mode) {
                     const GroupPassStats& g = msi.group;
@@ -1306,6 +1326,11 @@ int main(int argc, char* argv[]) {
                            << ",\"mean_abs_weight\":" << pec_res.mean_abs_weight;
                     }
                     js << "}";
+                }
+                if (ro_ran && ro_res.method == "fallback" && result.live_probe >= 0) {
+                    ro_res.w_sim = result.live_probe;
+                    ro_res.w_ret = std::max(0, result.live_probe - 1);
+                    ro_res.w_phys_held = result.live_probe;
                 }
                 append_ro_json(js);
                 js << "}";

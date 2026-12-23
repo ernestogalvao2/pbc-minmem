@@ -39,6 +39,14 @@ python3 benchmarks/hero/reproduce_hero.py --quick
 
 Archived JSON files from the initial multi-circuit sweeps (`probe_816d8a5_unification.json`, `block1_hero_scaling.json`, `block2_6way_lineage.json`, `block3_paper1_closure.json`, `item3_stability_and_partial.json`) are retained under `benchmarks/data/` as frozen reference artifacts.
 
+## Hard-instance stress suite (`benchmarks/hard_suite/`)
+
+Fourteen curated high-saturation OpenQASM 2.0 circuits spanning causal locking, pure-commuting matroids/hypergraphs, non-Clifford 2Q entanglers, algorithmic regimes, and single-readout (`m=1`) `--readout-only-m1` barriers live in [benchmarks/hard_suite/](hard_suite/README.md). Run Task 1 and Task 2 (`--cap`) checks via:
+
+```sh
+python3 benchmarks/hard_suite/run_hard_suite.py
+```
+
 ## External Comparison Baselines (Not Bundled)
 
 - **CompHybPBC (Peres & Galvão, *Quantum* 7, 1126, 2023):** `https://github.com/fcrperes/CompHybPBC`
