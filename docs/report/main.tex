@@ -103,9 +103,10 @@ $^{2}$International Iberian Nanotechnology Laboratory (INL), Av.~Mestre Jos\'e V
 \begin{abstract}
 \noindent
 \tool{} is a zero-dependency C++17 compiler, simulator, and profiling suite for adaptive Pauli-based computation (PBC), converting Clifford+$T$, native $\CS$/$\CCZ$, and continuous-angle circuits into adaptive Pauli measurements driven by a real-time classical controller.
-\textbf{Task~1} performs exact output sampling with qubit reuse and readout-aware simplifications—achieving the live-qubit bound $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ for $n$-qubit circuits with $t>0$ $T$-gates and $m\ge 1$ commuting readouts (proved in the companion theory manuscript), plus an opt-in single-readout ($m=1$) mode that shrinks width further.
+\textbf{Task~1} performs exact output sampling with qubit reuse and readout-aware simplifications—achieving the live-qubit bound $\min\{n+1,\lfloor t/2\rfloor+1,\lfloor(t+m)/3\rfloor+1\}$ for $n$-qubit circuits with $t>0$ $T$-gates and $m\ge 1$ commuting readouts (proved in the companion theory manuscript), an opt-in single-readout ($m=1$) mode that shrinks width further, and a cost-guarded \flag{prepass auto} portfolio (Clean-Ancilla static single assignment plus Pauli-frame subspace pre-closure and $\mathbb{Z}_8$ phase-polynomial resynthesis) with strict zero-regression guarantees.
 \textbf{Task~2} estimates observables under an explicit live-qubit cap via signed Clifford mixtures.
 On an Apple~M4 workstation, \tool{} compresses $100$-qubit Ising chains to $4$ live qubits ($1{,}000$ shots in $0.40\;\mathrm{s}$ on $8$ threads), $53$-qubit Sycamore-inspired out-of-time-order correlator (OTOC) circuits to $5\text{--}8$ live qubits ($100{,}000$ shots in $2.3\text{--}3.1\;\mathrm{s}$ on $8$ threads), and $127$-qubit $5$-step IBM Eagle circuits to $23$ live qubits ($1$ shot in $1.57\;\mathrm{s}$ on one core), with $0.08\text{--}0.63\,\mu\mathrm{s}$ median classical control steps.
+Across scalable structured families (\code{examples/structured/}), the same pipeline achieves $W = O(\log(n/\varepsilon))$ live qubits on catalytic phase-gradient approximate QFTs at $O(n\log(n/\varepsilon))$ $T$-count ($32$-qubit AQFT in $21$ live qubits; $24$-qubit brickwork sandwich in $16$), constant-width exact laptop sampling across non-local Clifford encodings ($32$-qubit Bravyi--Kitaev Hubbard in $W=7$, $70$-qubit Steane $[[7,1,3]]$ Ising in $W=4$, $64$-qubit volume-law Clifford-dressed Ising in $W=6$), and strong algebraic compression on smooth QROM ($120\times$), physical $15$-to-$1$ magic-state distillation ($W:5\to 1$), LCU/QSVT, and structured all-to-all $\CS$ cost layers ($W:17\to 2$).
 For HPC--QPU co-design, it provides a hardware backend interface, latency and lifetime profiling (cutting worst-case qubit dwell time up to $50\times$), routing and noise diagnostics, a C/Python API, and optional Message Passing Interface (MPI) and matrix-product-state (MPS) plug-ins.
 Benchmarks against \code{CompHybPBC}, \code{PACTS}, Qiskit Aer, and \code{Clifft} appear in Appendix~\ref{app:ext-bench}.
 \end{abstract}
@@ -529,6 +530,7 @@ From the repository root, build the executable and verify the shared paper examp
 \begin{Cmd}
 make -j4 pbc
 make paper-check
+make structured-check
 \end{Cmd}
 The binary is built at \code{build/pbc} (pass \flag{help}/\code{-h} or \flag{version} in any position for the full option list and version string; add \code{libpbc} to build the shared C ABI library used by the zero-dependency \code{python/pbc\_minmem.py} wrapper).
 Both tasks accept a single circuit path directly (automatically staging intermediates in a cleaned temporary directory while recording the user's input path in reports) as well as the legacy \code{<dir> <circuit>} form (with optional \flag{scratch} or \flag{work-dir DIR}; legacy mode refuses to overwrite an input file named \code{msi.qasm}).
@@ -550,6 +552,7 @@ Users control the compilation pipeline through a clean monotonic ladder of flags
   \item \flag{free-groups}: merges commuting $T/T^\dagger$ rotations on equal axes, deletes free $T$, continuous \code{rz($\theta$)}, and $\CS$/$\CCZ$ gadgets whose axes are classically determined, and restricts partially free multi-qubit blocks (commuting $T$-group rank is capped by \flag{group-rank-cap}, default~$63$; closure maintains incremental prefix and suffix $\mathrm{GF}(2)$ constraint bases across sweeps). Before final group-level closure, a guarded iterated auxiliary-free (\code{aux\_free}) pre-closure alternates single-axis free deletions, exact commuting same-axis $T/T^\dagger$ and continuous \code{rz($\theta$)} merges (snapping $\pi/4$ multiples to Clifford/$T$ gates), and exact commuting same-axes $\CS/\CS^\dagger/\CCZ$ Clifford-collapsing pair merges with regrouping to a fixed point (zero auxiliary measurement (\code{c\_aux}) bits, reusing sweep-1 reductions when sweep~2 stalls and guarding multi-sweep cascades lexicographically on $(\text{rot\_out},\text{magic\_out},\text{cut\_after})$ against single-pass closure), unlocking multi-sweep cancellation in conjugated $UOU^\dagger$ circuits such as OTOCs.
   \item \flag{two-sided}: adds early measurements of conserved output parities to enforce Eq.~\eqref{eq:bound} (attaining the full $\lfloor(t+m)/3\rfloor+1$ envelope when $m=n$ or when paired with \flag{complete-readouts joint}).
   \item \flag{reorder}: searches over legal permutations of commuting magic gates using block-aware peak scoring ($L(D_{j-1})+b_j$): beam search ($B\le 30$) plus greedy, qubit-reuse, and (under \flag{opt}/\flag{target-width}) layer-packing/locality-first candidates; add \flag{min-area} to accept equal-peak schedules with strictly smaller retained qubit-step area. Without \flag{target-width}, \flag{reorder} never accepts a larger predicted peak than the input (exact dynamic-programming (DP) benchmark in Section~\ref{sec:cpu-bench}).
+  \item \flag{prepass} \code{auto|\allowbreak off|\allowbreak ssa|\allowbreak resynth|\allowbreak full} (Task~1 only; default \code{auto} when \flag{free-groups}, \flag{two-sided}, or \flag{reorder} is active on the CLI or C/Python API, \code{off} in raw C++ unit-test calls): runs a cost-guarded pre-compilation portfolio (\code{src/\allowbreak circuit\_prepass.\{h,cpp\}}) before free-group reduction. Candidate passes include Clean-Ancilla static single assignment (\code{ssa}, fine and coarse splitting of reset-free uncomputed ancillas to break false Pauli-frame dependencies), iterated Pauli-frame subspace pre-closure paired with $\mathbb{Z}_8$ phase-polynomial resynthesis (\code{resynth}: cubic-radical linear compression, collective-parity clique factorization, and time-budgeted exact TODD~\cite{heyfron2019}), and their composition (\code{full} / \code{ssa+resynth}). A two-stage strict no-regression guard screens candidates and accepts a rewrite only when it strictly improves post-reduction magic count, peak width, or $\CX$ cost---incurring $<4\%$ compile overhead on $100$-qubit lattices with zero regressions across all shipped examples while automatically collapsing existing \code{circuits/\allowbreak bench/\allowbreak cascade} fixtures to $W=0$ and trimming \code{cuccaro\_ccz} by $6$ magic qubits and $2$ live slots. Pass \flag{prepass off} to disable pre-compilation. Emits a \code{"prepass"} summary block under \flag{json} (benchmarks in Section~\ref{sec:structured-alg}).
   \item \flag{complete-readouts off|z|xyz|joint}: when only a subset of qubits is measured ($m < n$), completes the unread wires with auxiliary commuting readouts (discarding their outcomes) to unlock earlier slot releases. Local \code{xyz} searches single-qubit bases, whereas \textbf{\code{joint}} implements the polynomial-time joint stabilizer completion theorem of~\cite{paper} \emph{after} \flag{free-groups} closure, achieving the universal $\lfloor(t+m)/3\rfloor+1$ (whole-block $\lfloor(g+m)/3\rfloor+b_{\max}$) bound for outcome-complete protocols (paired with $L_*(D)$-scored beam search under \flag{reorder} on eligible sizes, where $L_*(D)$ is the minimum partial-readout cut memory under optimal completion; see \code{docs/usage.md}). Task~1 defaults to \code{off}; Task~2 \flag{cap} defaults to \code{joint} (results in Sections~\ref{sec:large} and~\ref{sec:hero-case}).
   \item \flag{readout-only-m1} (with \flag{ro-max-states N}, default $200{,}000$, range $10^3\text{--}10^7$): opt-in single-readout ($m=1$) Clifford+$T$ readout-only compiler and exact sampler (\code{src/\allowbreak readout\_only\_m1.\{h,cpp\}}), supported in both Task~1 and Task~2 \flag{cap} (Section~\ref{sec:task2}). Operating on the post-\flag{free-groups} stream, it applies spectator compression ($n\to d_X$), low-width affine and sparse adjoint Fourier decomposition targeting simulation width $W_{\mathrm{sim}}\le 2$ (plus an adaptive pair-contraction fallback), and falls back transparently whenever a circuit is ineligible or unimproved, emitting a structured \code{"readout\_only\_m1"} JSON summary. Full flag incompatibilities and JSON schema keys are documented in \code{docs/usage.md}, and benchmarks appear in Section~\ref{sec:ro-m1-bench} (Table~\ref{tab:ro-m1}).
   \item \flag{pivot-policy} \code{POLICY}: selects which live qubit in a Pauli measurement's support is measured and released, accepting \code{newest} (alias \code{lifo} / LIFO, default), \code{oldest} (alias \code{fifo} / FIFO, oldest-first), \code{deadline} (with \flag{max-age K}), \code{weighted} (with \flag{age-weight $\lambda$}), \code{lookahead} (with \flag{horizon H}), or \code{hw-aware} (topology/calibration-assisted via \code{LiveBackend::\allowbreak choose\_pivot}; see Section~\ref{sec:lifetime}). Pair \flag{reorder} with \flag{target-width W} (compared against the block-aware peak, warning if unreachable) and \flag{opt} \code{width}, \code{area}, \code{max-age}, \code{cx}, or \code{feedback-depth} to trade controlled width slack against dwell time, parity $\CX$, or explicit feedback depth.
@@ -893,6 +896,62 @@ For the Harvard--QuEra-inspired $48$-logical-qubit hIQP family~\cite{Bluvstein20
 Native RUS ladders also map the scaling limits of continuous-gate hardware-inspired families (\code{results/bench\_continuous\_boundaries.json}, generated by \code{run\_release\_benchmarks.py --section boundaries}):
 on 64-qubit Willow-inspired $\mathrm{iSWAP}$-like($\varphi=0.35$) OTOCs~\cite{WillowOTOC2025} ($0$ observed RUS failures at \flag{rus-cap 20}), same-axis continuous \code{rz($\theta$)} merging compresses moderate-depth instances sharply ($64\to 7$ at $c=6$ with a $36$-qubit lightcone, compiling in $34.3\;\mathrm{ms}$, and $64\to 22$ at $c=8$ with a $60$-qubit lightcone, compiling in $269.4\;\mathrm{ms}$, versus $4$ and $8$ at $\varphi=0$) before the parasitic $\mathrm{CPHASE}(0.35)$ drives width upward at deeper cycles. On Quantinuum-inspired 98-qubit Haar-1Q random circuit sampling (RCS)~\cite{Helios2025}, native RUS matches Clifford+$T$ closely across shallow-to-moderate depths ($W_{\mathrm{peak}} = 3, 13, 32, 53$ vs.\ $3, 13, 31, 53$ for $l=1,2,3,4$, and $94$ vs.\ $89$ at $l=6$ after reordering), isolating expander-graph pathwidth as the scaling limit rather than the continuous gate set.
 
+\subsection{Structured quantum algorithms, non-local encodings, and pre-compilation}\label{sec:structured-alg}
+
+Beyond random and hardware-inspired ensembles, structured quantum algorithms expose how adaptive PBC's Clifford invariance interacts with algebraic pre-compilation (\flag{prepass auto}).
+Table~\ref{tab:structured-alg} summarizes all $14$ self-contained fixtures shipped in \code{examples/structured/} and verified end-to-end by \code{make structured-check} (\code{examples/structured\_checks.py}, comparing \flag{prepass off} against \flag{prepass auto} under \flag{reorder} on Apple~M4, $1$ thread, \code{seed=7}).
+The results organize into three distinct regimes alongside explicit structural-barrier contrasts:
+
+\begin{enumerate}[leftmargin=*,nosep]
+  \item \textbf{Approximate QFT in $W = O(\log(n/\varepsilon))$ live qubits at FTQC-SOTA $T$-count.}
+  Fault-tolerant approximate QFTs based on catalytic phase-gradient kickback~\cite{nam2020,gidney2018} achieve $O(n\log(n/\varepsilon))$ $T$-count using $n + O(\log(n/\varepsilon))$ qubits, while recent brickwork constructions~\cite{kmb2025} reach $O(\log n)$ depth at width~$n$ and linear-gate Choi-teleportation protocols~\cite{meb2026} trade large ancilla registers for $\Theta(n)$ gates.
+  When ancillas are reused in place, false dependencies couple distant arithmetic blocks; \flag{prepass auto}'s Clean-Ancilla SSA pass splits uncomputed ancilla lifetimes automatically, unlocking sub-linear live quantum memory: on \code{aqft\_cop\_pg\_n32\_b5} ($n=32$ data qubits, $b=5$ phase-gradient bits, $47$ raw qubits), SSA lowers surviving magic qubits from $1{,}532\to 794$ ($1.93\times$), cuts $\CX$ from $17{,}598\to 5{,}160$ ($3.41\times$), and compresses live width to $W_{\mathrm{peak}}=21 < n=32$ (scaling as $W = 4b + O(1) = O(\log(n/\varepsilon))$ independently of~$n$).
+  Similarly, on the $24$-qubit KMB-2025 coherent brickwork sandwich (\code{aqft\_kmb\_pg\_n24\_b2}, $33$ raw qubits), SSA achieves constant $W_{\mathrm{peak}}=16 < n=24$ while cutting magic $1.80\times$ and $\CX$ $3.10\times$.
+  This provides a fault-tolerant quantum-execution counterpart to the classical MPS contraction of the core QFT~\cite{chen2023}.
+
+  \item \textbf{Constant-width exact execution through non-local Clifford encodings.}
+  Because \tool{} absorbs arbitrary Clifford layers into the classical frame, non-local fermionic encodings, QEC encoders, and deep post-Clifford scramblers add \emph{zero} live-memory overhead to local non-Clifford dynamics: $32$-qubit Bravyi--Kitaev 1D Fermi--Hubbard (\code{bk\_hubbard\_1d\_L16\_d2}, $O(\log n)$-weight Fenwick strings) executes in constant $W_{\mathrm{peak}}=7$ ($256$ exact shots in $16.5\;\mathrm{ms}$); $70$-qubit Steane $[[7,1,3]]$ QEC-encoded 1D Ising (\code{steane7\_ising1d\_k10}) executes in constant $W_{\mathrm{peak}}=4$ ($256$ shots in $13.2\;\mathrm{ms}$); and $64$-qubit, $381$-$T$ volume-law Clifford-dressed 1D Ising with $m=2$ readouts (\code{vollaw\_clif\_ising1d\_n64\_m2}, \code{joint}) executes in constant $W_{\mathrm{peak}}=6$ ($256$ shots in $43.8\;\mathrm{ms}$).
+  All three simultaneously defeat dense statevector simulation, standard MPS, naive stabilizer-rank decomposition, and circuit-model qubit reuse~\cite{decross}; unlike approximate classical-only Clifford-augmented MPS (CAMPS)~\cite{camps2024}, PBC yields optimization-free exact sampling and compiles directly into constant-width quantum executions.
+
+  \item \textbf{Algebraic phase-polynomial compression, emergent synergy, and complexity barriers.}
+  In the Pauli frame, \code{resynth}'s collective-parity clique pass collapses uniform complete-graph $K_{16}$ $\CS$-IQP (\code{cs\_iqp\_k16}) from $240\to 17$ magic qubits, $W_{\mathrm{peak}}: 17\to 2$, and $825\to 33$ $\CX$ ($25\times$; $51.8\times$ at $K_{24}$).
+  Crucially, this does \emph{not} contradict IQP sampling hardness~\cite{bms16,bms17}: uniform $K_n$ has full permutation symmetry (Hamming-weight phase $w(w-1)\bmod 8$), whereas the generic Erd\H{o}s--R\'enyi contrast \code{cs\_iqp\_g16\_rand} remains at $W_{\mathrm{peak}}=10$ (growing as $\Theta(n)$, as does random-sign $\pm\CS$ on $K_n$, whose random $\CZ$ residue recovers the hard BMS16 ensemble).
+  The same pass cuts all-to-all $K_{16}$ $\CS$-angle QAOA (\code{qaoa\_k16\_p1\_cs}) by $7.8\times$ in magic qubits ($256\to 33$) and $2.6\times$ in $\CX$ while the $X$-mixer keeps $W_{\mathrm{peak}}=17$ non-trivial.
+  On Hidden-Shift circuits, Pauli-frame subspace pre-closure plus cubic-radical compression collapses densely EA-scrambled cubic $\mathcal{MM}^\#$ circuits (\code{ea\_mm\_cubic\_n10}, $141\to 0$ magic, $W_{\mathrm{peak}}=0$, recovering the deterministic secret shift with probability~$1$, complementing path-sum rewriting~\cite{amy2025}), while the certified non-$\mathcal{MM}^\#$ degree-$4$ Dillon $PS_{ap}$ benchmark (\code{dillon\_psap\_n8}) stays genuinely hard ($M_{\mathrm{out}}=621, W_{\mathrm{peak}}=12$).
+  Finally, \tool{} collapses smooth unary-iteration QROM $120\times$ (\code{qrom\_smooth\_k5}: $360\to 3, W=3$), reduces the physical $15$-qubit $[[15,1,3]]$ Reed--Muller distillation factory (\code{msd\_15to1\_phys15q}) from $15\,T\to 1\,T^\dagger$ ($W:5\to 1$, $44\times$ fewer $\CX$), demonstrates emergent \code{ssa+resynth} synergy on $4$-step uniform LCU (\code{lcu\_unif\_k4\_s6\_4step}: $330\to 174$ magic, $2.52\times$ fewer $\CX$), and cuts degree-$4$ TFIM QSVT magic and $\CX$ by $1.73\times$ (\code{qsvt\_tfim\_k3\_d4}).
+\end{enumerate}
+
+\begin{table}[htb]
+\centering
+\caption{\textbf{Curated structured-circuit benchmarks (\code{make structured-check}, Apple~M4, $1$ thread, \flag{reorder}, \code{seed=7}).} Each row compares baseline \flag{prepass off} against \flag{prepass auto} on \code{examples/structured/*.qasm}, reporting raw qubits $q_{\mathrm{raw}}$, input magic qubits $M_{\mathrm{in}}$, surviving $(M_{\mathrm{out}}, W_{\mathrm{peak}}, \CX)$, winning pre-pass candidate, offline compile time, and $256$-shot exact physical simulation wall time (``---'' denotes \flag{null-backend} structural profiling for $W_{\mathrm{peak}}\ge 10$ circuits without full sampling). Circuits marked $^\dagger$ use \flag{complete-readouts joint}. Source: \code{build/structured.json}.}\label{tab:structured-alg}
+\smallskip
+\scriptsize\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l r r rrr rrr l r r@{}}
+\toprule
+ & & & \multicolumn{3}{c}{\textbf{\flag{prepass off}}} & \multicolumn{3}{c}{\textbf{\flag{prepass auto}}} & & & \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+\textbf{Fixture (\code{examples/structured/})} & $q_{\mathrm{raw}}$ & $M_{\mathrm{in}}$ & $M$ & $W$ & $\CX$ & $M$ & $W$ & $\CX$ & \textbf{Winner} & \textbf{Cmp} & \textbf{Sim}\\
+\midrule
+\code{aqft\_cop\_pg\_n32\_b5}$^\dagger$ & 47 & 1763 & 1532 & 22 & 17598 & \textbf{794} & \textbf{21} & \textbf{5160} & \code{ssa} & 4.46s & ---\\
+\code{aqft\_kmb\_pg\_n24\_b2}$^\dagger$ & 33 & 1301 & 855 & 18 & 8299 & \textbf{474} & \textbf{16} & \textbf{2677} & \code{ssa} & 2.59s & ---\\
+\midrule
+\code{bk\_hubbard\_1d\_L16\_d2} & 32 & 152 & 152 & 7 & 635 & 152 & \textbf{7} & 626 & \code{baseline} & 65ms & 16.5ms\\
+\code{steane7\_ising1d\_k10} & 70 & 38 & 38 & 4 & 101 & 38 & \textbf{4} & 98 & \code{baseline} & 23ms & 13.2ms\\
+\code{vollaw\_clif\_ising1d\_n64\_m2}$^\dagger$ & 64 & 381 & 303 & 6 & 885 & 303 & \textbf{6} & 854 & \code{baseline} & 308ms & 43.8ms\\
+\midrule
+\code{cs\_iqp\_k16} & 16 & 240 & 240 & 17 & 825 & \textbf{17} & \textbf{2} & \textbf{33} & \code{resynth} & 128ms & 2.5ms\\
+\code{cs\_iqp\_g16\_rand} (barrier) & 16 & 118 & 118 & 11 & 376 & 62 & \textbf{10} & 275 & \code{resynth} & 55ms & ---\\
+\code{qaoa\_k16\_p1\_cs} & 16 & 256 & 256 & 17 & 692 & \textbf{33} & 17 & \textbf{267} & \code{resynth} & 152ms & ---\\
+\code{qrom\_smooth\_k5}$^\dagger$ & 9 & 360 & 3 & 3 & 4 & \textbf{3} & \textbf{3} & \textbf{3} & \code{baseline} & 9ms & 1.2ms\\
+\code{ea\_mm\_cubic\_n10} & 10 & 141 & 141 & 12 & 487 & \textbf{0} & \textbf{0} & \textbf{0} & \code{resynth} & 2ms & 0.3ms\\
+\code{dillon\_psap\_n8} (barrier) & 9 & 642 & 621 & 12 & 2734 & 621 & \textbf{12} & 2678 & \code{baseline} & 2.95s & 237.7ms\\
+\code{msd\_15to1\_phys15q} & 15 & 15 & 15 & 5 & 44 & \textbf{1} & \textbf{1} & \textbf{1} & \code{resynth} & 6ms & 0.6ms\\
+\code{lcu\_unif\_k4\_s6\_4step}$^\dagger$ & 13 & 699 & 330 & 16 & 2853 & \textbf{174} & \textbf{15} & \textbf{1134} & \code{ssa+resynth} & 108ms & ---\\
+\code{qsvt\_tfim\_k3\_d4}$^\dagger$ & 10 & 336 & 156 & 11 & 894 & \textbf{90} & 11 & \textbf{515} & \code{resynth} & 41ms & 28.0ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Hard-instance stress suite: when \tool{} does not compress}\label{sec:hard-suite}
 
 To track worst-case regimes where \tool{} provides little or no width compression, the \code{benchmarks/\allowbreak hard\_suite/} driver (\code{run\_hard\_suite.py}; archived at \code{benchmarks/\allowbreak hard\_suite/\allowbreak hard\_suite\_results.json}) ships $14$ OpenQASM~2.0 circuits spanning five structural barriers (Table~\ref{tab:hard-suite-sw}).
@@ -924,7 +983,7 @@ Circuit & Barrier & $n,m$ & $b_{\max}$ & $M$ & $W_{\mathrm{none}}$ & $W_{\mathrm
 {\scriptsize $^*$\code{EXACT} sparse Fourier extraction ($13{,}536$ terms, $\langle O\rangle=-0.038626537$); tested pair/block constructions cost $C_{\mathrm{mix},2}=2.684, C_{\mathrm{block}}=2.683$ (upper bounds, not width lower bounds). $^\dagger$Fourier state cap exceeded (\code{CAPPED} $>200{,}000$). Both fall back to $W_{\mathrm{sim}}=n+1$.}
 \end{flushleft}
 \end{table}
-In particular, both $m=1$ stress circuits fall back under \flag{readout-only-m1} (\flag{ro-max-states 200000}), illustrating two distinct compiler limits: on \code{s4\_hardest\_\allowbreak ro\_exact\_n10\_t42}, exact sparse adjoint extraction recovers $13{,}536$ Fourier terms (and the exact ideal expectation $\langle O\rangle=-0.038626537$ classically); the tested non-adaptive pair and block-packed width-$2$ constructions give upper-bound costs $C_{\mathrm{mix},2}=2.684$ and $C_{\mathrm{block}}=2.683$---heuristic construction costs rather than width lower bounds (for comparison, \code{mixed\_synth} has $C_{\mathrm{mix},2}=C_{\mathrm{block}}=1.25$ yet reaches width~$2$ via \code{adapt\_block2})---shallow adaptive splitting does not reach $\le 1$, and the compiler returns joint width~$11$. Meanwhile \code{randpauli\_n12\_t48\_m1} hits the Fourier state-space budget (\code{CAPPED} past $200{,}000$ states) and falls back to joint width~$13$. Neither result determines the minimum achievable width (and sparse Fourier support can grow exponentially with circuit size). Under Task~2 \flag{cap} (\flag{adaptive}~\flag{opt-sampling}, $\varepsilon=0.05$, $99\%$, \flag{max-v 16}, \flag{null-backend}), reducing the two native $m=1$ circuits by two qubits drives $\Lambda$ from $1.414\to 7.999$ ($42{,}772$ samples, $2{,}228$ compiled circuits) on \code{n10\_t42} and $1.914\to 7.551$ ($38{,}130$ samples, $934$ circuits) on \code{n12\_t48} (static infeasible; $20\;\mathrm{s}$ timeout at $-3$ qubits). Single-qubit $Z_0$ on \code{fermi\_hubbard\_jw\_n16\_r2} (uncapped \code{joint} width $W_{\mathrm{nat}}=6$) hits $\Lambda=3.970$ at cap~$5$ ($10{,}618$ samples), times out at cap~$4$, and exceeds \flag{max-v 16} at cap~$3$, whereas $Z_0$ on \code{syk\_w4\_n16\_t48} ($W_{\mathrm{nat}}=12$) drops to cap~$10$ at $\Lambda=2.354$ ($3{,}769$ vs.\ $5{,}421$ static samples). Note that global-parity readouts $Z^{\otimes n}$ collapse both \code{tvt\_parity\_lock\_n16} and \code{cs\_iqp\_K12\_native} to $W_{\mathrm{nat}}=0$.
+In particular, both $m=1$ stress circuits fall back under \flag{readout-only-m1} (\flag{ro-max-states 200000}), illustrating two distinct compiler limits: on \code{s4\_hardest\_\allowbreak ro\_exact\_n10\_t42}, exact sparse adjoint extraction recovers $13{,}536$ Fourier terms (and the exact ideal expectation $\langle O\rangle=-0.038626537$ classically); the tested non-adaptive pair and block-packed width-$2$ constructions give upper-bound costs $C_{\mathrm{mix},2}=2.684$ and $C_{\mathrm{block}}=2.683$---heuristic construction costs rather than width lower bounds (for comparison, \code{mixed\_synth} has $C_{\mathrm{mix},2}=C_{\mathrm{block}}=1.25$ yet reaches width~$2$ via \code{adapt\_block2})---shallow adaptive splitting does not reach $\le 1$, and the compiler returns joint width~$11$. Meanwhile \code{randpauli\_n12\_t48\_m1} hits the Fourier state-space budget (\code{CAPPED} past $200{,}000$ states) and falls back to joint width~$13$. Neither result determines the minimum achievable width (and sparse Fourier support can grow exponentially with circuit size). Under Task~2 \flag{cap} (\flag{adaptive}~\flag{opt-sampling}, $\varepsilon=0.05$, $99\%$, \flag{max-v 16}, \flag{null-backend}), reducing the two native $m=1$ circuits by two qubits drives $\Lambda$ from $1.414\to 7.999$ ($42{,}772$ samples, $2{,}228$ compiled circuits) on \code{n10\_t42} and $1.914\to 7.551$ ($38{,}130$ samples, $934$ circuits) on \code{n12\_t48} (static infeasible; $20\;\mathrm{s}$ timeout at $-3$ qubits). Single-qubit $Z_0$ on \code{fermi\_hubbard\_jw\_n16\_r2} (uncapped \code{joint} width $W_{\mathrm{nat}}=6$) hits $\Lambda=3.970$ at cap~$5$ ($10{,}618$ samples), times out at cap~$4$, and exceeds \flag{max-v 16} at cap~$3$, whereas $Z_0$ on \code{syk\_w4\_n16\_t48} ($W_{\mathrm{nat}}=12$) drops to cap~$10$ at $\Lambda=2.354$ ($3{,}769$ vs.\ $5{,}421$ static samples). Note that global-parity readouts $Z^{\otimes n}$ collapse both \code{tvt\_parity\_lock\_n16} and \code{cs\_iqp\_K12\_native} to $W_{\mathrm{nat}}=0$. Likewise, Table~\ref{tab:hard-suite-sw} evaluates the core \flag{reorder} pipeline without phase-polynomial pre-compilation (\flag{prepass off}); enabling \flag{prepass auto} collapses uniform complete-graph \code{cs\_iqp\_K12\_native} to $W_{\mathrm{peak}}=2$ via collective-parity factorization, whereas generic random $G(n,1/2)$ $\CS$-IQP (\code{cs\_iqp\_g16\_rand}, Table~\ref{tab:structured-alg}) and random-sign $\pm\CS$ on $K_n$ remain at $W_{\mathrm{peak}}=\Theta(n)$~\cite{bms16,bms17}.
 
 \FloatBarrier
 %% ============================================================================
@@ -1287,7 +1346,7 @@ Before running application circuits on a real or emulated QPU, validate a new \c
 To make adoption straightforward for HPC centers and research groups, \tool{}~v1.0.0 is released publicly at \href{https://github.com/ernestogalvao2/pbc-minmem}{\code{https://github.com/ernestogalvao2/pbc-minmem}} as a self-contained bundle:
 \begin{itemize}[leftmargin=*,nosep]
   \item \code{docs/PBC-MinMem.pdf} and \code{docs/report/main.tex}: this software paper and its editable LaTeX source, alongside \code{docs/\{cli,usage,backend,hpc,paper-checks\}.md}.
-  \item \code{src/}, \code{python/}, \code{profiles/}, \code{backends/\{mpi,gpu,mps\}/}, \code{tests/}, \code{examples/}, \code{benchmarks/}, \code{results/}: zero-dependency C++17 core, mutex-serialized C ABI + Python wrapper, four declarative hardware presets, opt-in simulation plug-ins, $39$ core unit/CLI regression suites (including \code{test\_compact\_\allowbreak tableau}, \code{test\_iter\_\allowbreak free\_merge}, \code{test\_readout\_\allowbreak only\_m1}, \code{test\_task2\_\allowbreak ro\_m1}, \code{tests/test\_\allowbreak regression.cpp}, and \code{test\_mps\_\allowbreak backend}, plus standalone \code{test\_mpi\_\allowbreak backend}), hardware-adapter demo, Slurm template, and provenance-tagged JSON benchmarks (\code{results/bench\_*.json}, \code{results/software-paper-bench.json}, and \code{results/paper-cpu.json}).
+  \item \code{src/}, \code{python/}, \code{profiles/}, \code{backends/\{mpi,gpu,mps\}/}, \code{tests/}, \code{examples/} (including \code{examples/structured/}), \code{benchmarks/}, \code{results/}: zero-dependency C++17 core, mutex-serialized C ABI + Python wrapper, four declarative hardware presets, opt-in simulation plug-ins, $40$ core unit/CLI regression suites (including \code{test\_compact\_\allowbreak tableau}, \code{test\_iter\_\allowbreak free\_merge}, \code{test\_circuit\_\allowbreak prepass}, \code{test\_readout\_\allowbreak only\_m1}, \code{test\_task2\_\allowbreak ro\_m1}, \code{tests/test\_\allowbreak regression.cpp}, and \code{test\_mps\_\allowbreak backend}, plus standalone \code{test\_mpi\_\allowbreak backend}), hardware-adapter demo, Slurm template, and provenance-tagged JSON benchmarks (\code{results/bench\_*.json}, \code{results/software-paper-bench.json}, and \code{results/paper-cpu.json}).
   \item \code{LICENSE}, \code{THIRD\_PARTY\_NOTICES.md}, \code{CITATION.cff}: MIT license, preserved \code{CompHybPBC} upstream notice, and citation metadata.
 \end{itemize}
 
@@ -1295,13 +1354,14 @@ To make adoption straightforward for HPC centers and research groups, \tool{}~v1
 From the repository root on a GCC/Clang C++17 + Make + Python~3.10+ environment:
 \begin{Cmd}
 make -j4 pbc libpbc bench-dp-fair demo-adapter pbc-mps check-gpu-headers
-make -j4 test                                     # 39 core suites (incl. CompactTableau, iter_free_merge, ro-m1, MPS)
+make -j4 test                                     # 40 core suites (incl. CompactTableau, prepass, ro-m1, MPS)
 make pbc-mpi && make test_mpi_backend             # optional: requires OpenMPI/MPICH
 python3 python/pbc_minmem.py                      # C/Python ctypes wrapper self-test
 make paper-check                                  # 9 sampling schedules + 4 capped estimates
+make structured-check                             # 14 curated structured fixtures (Table 9)
 python3 benchmarks/run_software_paper_bench.py --quick
 python3 benchmarks/run_release_benchmarks.py --section all
-python3 benchmarks/hard_suite/run_hard_suite.py   # 14-circuit stress suite (Table 9)
+python3 benchmarks/hard_suite/run_hard_suite.py   # 14-circuit stress suite (Table 10)
 python3 benchmarks/hero/reproduce_hero.py --quick # hardware-inspired checks
 ./build/demo_adapter examples/large/ tfim1d_100_3 --pivot-policy oldest
 \end{Cmd}
@@ -1441,7 +1501,7 @@ Additional support is acknowledged from the National Council for Scientific and 
 AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/Antigravity (Google) were used to assist in developing and testing the software, running numerical benchmarks, and drafting and revising this manual; the author takes full responsibility for the software, results, and presentation.
 
 %% ============================================================================
-\begin{thebibliography}{28}
+\begin{thebibliography}{38}
 \setlength{\itemsep}{2pt}
 \small
 \bibitem{bss} S.~Bravyi, G.~Smith, and J.~A.~Smolin,
@@ -1527,6 +1587,36 @@ AI tools including Claude (Anthropic), ChatGPT and Codex (OpenAI), and Gemini/An
 \bibitem{pwb} H.~Pashayan, J.~J.~Wallman, and S.~D.~Bartlett,
   \href{https://doi.org/10.1103/PhysRevLett.115.070501}{Estimating outcome probabilities of quantum circuits using quasiprobabilities},
   \emph{Phys.\ Rev.\ Lett.} \textbf{115}, 070501 (2015).
+\bibitem{heyfron2019} L.~E.~Heyfron and E.~T.~Campbell,
+  \href{https://doi.org/10.1088/2058-9565/aad604}{An efficient quantum compiler that reduces $T$ count},
+  \emph{Quantum Sci.\ Technol.} \textbf{4}, 015004 (2019).
+\bibitem{gidney2018} C.~Gidney,
+  \href{https://doi.org/10.22331/q-2018-06-18-74}{Halving the cost of quantum addition},
+  \emph{Quantum} \textbf{2}, 74 (2018).
+\bibitem{nam2020} Y.~Nam, Y.~Su, and D.~Maslov,
+  \href{https://doi.org/10.1038/s41534-020-0257-5}{Approximate quantum Fourier transform with $O(n\log(n))$ $T$ gates},
+  \emph{npj Quantum Inf.} \textbf{6}, 26 (2020).
+\bibitem{chen2023} J.~Chen, E.~M.~Stoudenmire, and S.~R.~White,
+  \href{https://doi.org/10.1103/PRXQuantum.4.040318}{Quantum Fourier transform has small entanglement},
+  \emph{PRX Quantum} \textbf{4}, 040318 (2023).
+\bibitem{kmb2025} G.~D.~Kahanamoku-Meyer, J.~Blue, T.~Bergamaschi, C.~Gidney, and I.~L.~Chuang,
+  \href{https://arxiv.org/abs/2505.00701}{A log-depth in-place quantum Fourier transform that rarely needs ancillas},
+  arXiv:2505.00701 (2025).
+\bibitem{meb2026} A.~A.~Mele, J.~Eisert, and L.~Bittel,
+  \href{https://arxiv.org/abs/2612.35432}{Approximate quantum Fourier transform with linear gate complexity},
+  arXiv:2612.35432 (2026).
+\bibitem{camps2024} X.~Qian, J.~Huang, and M.~Qin,
+  \href{https://doi.org/10.1103/PhysRevLett.133.190402}{Augmenting density matrix renormalization group with Clifford circuits},
+  \emph{Phys.\ Rev.\ Lett.} \textbf{133}, 190402 (2024).
+\bibitem{bms16} M.~J.~Bremner, A.~Montanaro, and D.~J.~Shepherd,
+  \href{https://doi.org/10.1103/PhysRevLett.117.080501}{Average-case complexity versus approximate simulation of commuting quantum computations},
+  \emph{Phys.\ Rev.\ Lett.} \textbf{117}, 080501 (2016).
+\bibitem{bms17} M.~J.~Bremner, A.~Montanaro, and D.~J.~Shepherd,
+  \href{https://doi.org/10.22331/q-2017-04-25-8}{Achieving quantum supremacy with sparse and noisy commuting quantum computations},
+  \emph{Quantum} \textbf{1}, 8 (2017).
+\bibitem{amy2025} M.~Amy and L.~S.~Stinchcombe,
+  \href{https://doi.org/10.22331/q-2025-12-02-1926}{Polynomial-time classical simulation of hidden shift circuits via confluent rewriting of symbolic sums},
+  \emph{Quantum} \textbf{9}, 1926 (2025).
 \end{thebibliography}
 
 \end{document}
