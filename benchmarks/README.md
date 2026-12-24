@@ -41,7 +41,7 @@ Archived JSON files from the initial multi-circuit sweeps (`probe_816d8a5_unific
 
 ## Hard-instance stress suite (`benchmarks/hard_suite/`)
 
-Fourteen curated high-saturation OpenQASM 2.0 circuits spanning causal locking, pure-commuting matroids/hypergraphs, non-Clifford 2Q entanglers, algorithmic regimes, and single-readout (`m=1`) `--readout-only-m1` barriers live in [benchmarks/hard_suite/](hard_suite/README.md). Run Task 1 and Task 2 (`--cap`) checks via:
+Thirteen curated high-saturation OpenQASM 2.0 circuits spanning causal locking, pure-commuting matroids/graphs/hypergraphs, non-Clifford 2Q entanglers, algorithmic regimes, and single-readout (`m=1`) `--readout-only-m1` barriers live in [benchmarks/hard_suite/](hard_suite/README.md). Run Task 1 and Task 2 (`--cap`) checks via:
 
 ```sh
 python3 benchmarks/hard_suite/run_hard_suite.py

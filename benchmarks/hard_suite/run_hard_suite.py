@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Task 1 and Task 2 (--cap) benchmarks across the 14-circuit hard_suite.
+"""Run Task 1 and Task 2 (--cap) benchmarks across the 13-circuit hard_suite.
 
 Default output goes to build/hard_suite_results.json so tracked artifacts are never
 overwritten unintentionally. Pass --out benchmarks/hard_suite/hard_suite_results.json
@@ -26,14 +26,13 @@ CIRCUITS: List[Tuple[str, str, str]] = [
     ("tvt_parity_lock_n32", "causal_minimal_depth", "T-depth 2 parity-lock V sandwich (n=32, t=64)"),
     ("butterfly_sandwich_n16_L4", "causal_log_depth", "4-layer T^16 butterfly sandwich (n=16, t=64)"),
     ("randcode_tiqp_n16_t48", "commuting_matroid", "Random dense code T-IQP (n=16, t=48)"),
-    ("cs_iqp_K12_native", "commuting_graph_block", "Complete graph K_12 native CS-IQP (n=12, 66 CS)"),
+    ("cs_iqp_G18_rand_native", "commuting_graph_block", "Random G(18, 1/2) native CS-IQP (n=18, 75 CS)"),
     ("ccz_iqp_n15_K45_native", "commuting_hypergraph_block", "3-uniform hypergraph native CCZ-IQP (n=15, 45 CCZ)"),
     ("sqrt_iswap_4x4_d4", "noncliff_2q_grid", "4x4 2D grid sqrt(iSWAP) d=4 (n=16, 192 T)"),
     ("fsim_rus_4x4_d3", "noncliff_2q_rus", "4x4 2D grid continuous fSim(0.41,0.37) RUS d=3 (n=16)"),
     ("fermi_hubbard_jw_n16_r2", "algorithmic_jw", "2x4 spinful Fermi-Hubbard JW r=2 (pi/4, n=16)"),
     ("syk_w4_n16_t48", "algorithmic_nonlocal", "Weight-4 SYK Pauli Trotter (n=16, t=48)"),
     ("qaoa_sk_rus_K16_p1", "algorithmic_rus_dense", "SK continuous-angle QAOA K_16 p=1 (n=16)"),
-    ("cuccaro_mix_n14_native", "algorithmic_arithmetic", "2-round Cuccaro adder + H/T mix (n=14, native CCX)"),
     ("s4_hardest_ro_exact_n10_t42", "m1_ro_exact_barrier", "Random Pauli axes m=1 (n=10, t=42, EXACT C_mix2>1)"),
     ("randpauli_n12_t48_m1", "m1_ro_cap_barrier", "Random Pauli axes m=1 (n=12, t=48, Fourier CAPPED)"),
 ]
@@ -115,7 +114,7 @@ def parse_data_n(qasm_path: Path) -> int:
 
 def run_task1_suite() -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
-    print("=== Task 1: hard_suite (14 circuits) ===", flush=True)
+    print(f"=== Task 1: hard_suite ({len(CIRCUITS)} circuits) ===", flush=True)
     for name, barrier, desc in CIRCUITS:
         qpath = str(SUITE_DIR / f"{name}.qasm")
         base = [str(PBC_BIN), "--task1", qpath, "--mbqc", "--shots", "1", "--seed", "7", "--json", "-"]
@@ -170,7 +169,7 @@ def run_task2_suite() -> List[Dict[str, Any]]:
         ("syk_w4_n16_t48", "z0", [1, 2]),
         ("fermi_hubbard_jw_n16_r2", "z0", [1, 2, 3]),
         ("sqrt_iswap_4x4_d4", "z0", [1, 2]),
-        ("cs_iqp_K12_native", "parity_all", [1, 2]),
+        ("cs_iqp_G18_rand_native", "parity_all", [1, 2]),
     ]
     rows: List[Dict[str, Any]] = []
     print("\n=== Task 2 (--cap, adaptive, opt-sampling, eps=0.05, 99%, max-v=16) ===", flush=True)

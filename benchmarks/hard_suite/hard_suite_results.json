@@ -1,6 +1,6 @@
 {
   "binary": "build/pbc",
-  "wall_s": 78.318,
+  "wall_s": 78.944,
   "task1": [
     {
       "name": "tvt_parity_lock_n16",
@@ -17,7 +17,7 @@
       "w_reorder": 17,
       "W_ceil_exact": 17,
       "sat_ratio": 1.0,
-      "compile_ms_re": 3.08
+      "compile_ms_re": 3.9
     },
     {
       "name": "tvt_parity_lock_n32",
@@ -34,7 +34,7 @@
       "w_reorder": 33,
       "W_ceil_exact": 33,
       "sat_ratio": 1.0,
-      "compile_ms_re": 11.17
+      "compile_ms_re": 12.36
     },
     {
       "name": "butterfly_sandwich_n16_L4",
@@ -51,7 +51,7 @@
       "w_reorder": 17,
       "W_ceil_exact": 17,
       "sat_ratio": 1.0,
-      "compile_ms_re": 10.85
+      "compile_ms_re": 12.95
     },
     {
       "name": "randcode_tiqp_n16_t48",
@@ -68,24 +68,24 @@
       "w_reorder": 15,
       "W_ceil_exact": 17,
       "sat_ratio": 0.882,
-      "compile_ms_re": 12.37
+      "compile_ms_re": 14.59
     },
     {
-      "name": "cs_iqp_K12_native",
+      "name": "cs_iqp_G18_rand_native",
       "barrier": "commuting_graph_block",
-      "description": "Complete graph K_12 native CS-IQP (n=12, 66 CS)",
-      "n": 12,
-      "m": 12,
-      "b_max": 2,
+      "description": "Random G(18, 1/2) native CS-IQP (n=18, 75 CS)",
+      "n": 18,
+      "m": 18,
+      "b_max": 1,
       "n_rot": 0,
-      "magic_in": 132,
-      "magic_out": 132,
-      "w_none": 14,
-      "w_two_sided": 13,
+      "magic_in": 150,
+      "magic_out": 69,
+      "w_none": 20,
+      "w_two_sided": 15,
       "w_reorder": 13,
-      "W_ceil_exact": 14,
-      "sat_ratio": 0.929,
-      "compile_ms_re": 32.22
+      "W_ceil_exact": 19,
+      "sat_ratio": 0.684,
+      "compile_ms_re": 90.19
     },
     {
       "name": "ccz_iqp_n15_K45_native",
@@ -98,11 +98,11 @@
       "magic_in": 135,
       "magic_out": 135,
       "w_none": 18,
-      "w_two_sided": 18,
+      "w_two_sided": 14,
       "w_reorder": 13,
       "W_ceil_exact": 18,
       "sat_ratio": 0.722,
-      "compile_ms_re": 21.62
+      "compile_ms_re": 86.91
     },
     {
       "name": "sqrt_iswap_4x4_d4",
@@ -119,7 +119,7 @@
       "w_reorder": 15,
       "W_ceil_exact": 17,
       "sat_ratio": 0.882,
-      "compile_ms_re": 71.73
+      "compile_ms_re": 83.55
     },
     {
       "name": "fsim_rus_4x4_d3",
@@ -136,7 +136,7 @@
       "w_reorder": 13,
       "W_ceil_exact": 17,
       "sat_ratio": 0.765,
-      "compile_ms_re": 218.79
+      "compile_ms_re": 224.07
     },
     {
       "name": "fermi_hubbard_jw_n16_r2",
@@ -153,7 +153,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 19.88
+      "compile_ms_re": 24.38
     },
     {
       "name": "syk_w4_n16_t48",
@@ -170,7 +170,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 4.24
+      "compile_ms_re": 7.28
     },
     {
       "name": "qaoa_sk_rus_K16_p1",
@@ -187,24 +187,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 77.17
-    },
-    {
-      "name": "cuccaro_mix_n14_native",
-      "barrier": "algorithmic_arithmetic",
-      "description": "2-round Cuccaro adder + H/T mix (n=14, native CCX)",
-      "n": 14,
-      "m": 14,
-      "b_max": 3,
-      "n_rot": 0,
-      "magic_in": 86,
-      "magic_out": 43,
-      "w_none": 17,
-      "w_two_sided": 14,
-      "w_reorder": 14,
-      "W_ceil_exact": 17,
-      "sat_ratio": 0.824,
-      "compile_ms_re": 5.3
+      "compile_ms_re": 79.23
     },
     {
       "name": "s4_hardest_ro_exact_n10_t42",
@@ -221,7 +204,7 @@
       "w_reorder": 11,
       "W_ceil_exact": 11,
       "sat_ratio": 1.0,
-      "compile_ms_re": 9.73,
+      "compile_ms_re": 14.72,
       "ro_method": "fallback",
       "ro_w_sim": 11,
       "ro_c_mix2": 2.683945,
@@ -243,7 +226,7 @@
       "w_reorder": 13,
       "W_ceil_exact": 13,
       "sat_ratio": 1.0,
-      "compile_ms_re": 16.0,
+      "compile_ms_re": 22.5,
       "ro_method": "fallback",
       "ro_w_sim": 13,
       "ro_c_mix2": null,
@@ -258,7 +241,7 @@
       "W_nat": 11,
       "cap": 10,
       "status": "ok",
-      "wall_s": 0.092,
+      "wall_s": 0.093,
       "l1_norm": 1.414214,
       "samples": 1383,
       "static_samples_ref": 1383,
@@ -273,7 +256,7 @@
       "W_nat": 11,
       "cap": 9,
       "status": "ok",
-      "wall_s": 6.597,
+      "wall_s": 6.643,
       "l1_norm": 7.998922,
       "samples": 42772,
       "static_samples_ref": 0,
@@ -288,7 +271,7 @@
       "W_nat": 11,
       "cap": 8,
       "status": "timeout",
-      "wall_s": 20.014,
+      "wall_s": 20.033,
       "error": "timeout"
     },
     {
@@ -297,7 +280,7 @@
       "W_nat": 13,
       "cap": 12,
       "status": "ok",
-      "wall_s": 0.201,
+      "wall_s": 0.2,
       "l1_norm": 1.914214,
       "samples": 2508,
       "static_samples_ref": 0,
@@ -312,7 +295,7 @@
       "W_nat": 13,
       "cap": 11,
       "status": "ok",
-      "wall_s": 5.04,
+      "wall_s": 4.96,
       "l1_norm": 7.550699,
       "samples": 38130,
       "static_samples_ref": 0,
@@ -327,7 +310,7 @@
       "W_nat": 13,
       "cap": 10,
       "status": "timeout",
-      "wall_s": 20.013,
+      "wall_s": 20.018,
       "error": "timeout"
     },
     {
@@ -344,7 +327,7 @@
       "W_nat": 12,
       "cap": 11,
       "status": "ok",
-      "wall_s": 0.08,
+      "wall_s": 0.079,
       "l1_norm": 1.414214,
       "samples": 1383,
       "static_samples_ref": 1383,
@@ -374,7 +357,7 @@
       "W_nat": 6,
       "cap": 5,
       "status": "ok",
-      "wall_s": 0.913,
+      "wall_s": 0.903,
       "l1_norm": 3.970432,
       "samples": 10618,
       "static_samples_ref": 10776,
@@ -389,7 +372,7 @@
       "W_nat": 6,
       "cap": 4,
       "status": "timeout",
-      "wall_s": 20.017,
+      "wall_s": 20.031,
       "error": "timeout"
     },
     {
@@ -398,7 +381,7 @@
       "W_nat": 6,
       "cap": 3,
       "status": "infeasible_max_v",
-      "wall_s": 0.873,
+      "wall_s": 0.915,
       "error": "nfidence: 0.99  Threads: 1\n\nError: --cap 3: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 5)"
     },
     {
@@ -422,11 +405,11 @@
       "W_nat": 9,
       "cap": 7,
       "status": "infeasible_max_v",
-      "wall_s": 1.81,
+      "wall_s": 1.787,
       "error": "nfidence: 0.99  Threads: 1\n\nError: --cap 7: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 8)"
     },
     {
-      "name": "cs_iqp_K12_native",
+      "name": "cs_iqp_G18_rand_native",
       "obs_mode": "parity_all",
       "W_nat": 0,
       "cap": null,
