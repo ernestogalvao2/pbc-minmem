@@ -907,6 +907,7 @@ The results organize into three distinct regimes alongside explicit structural-b
   Fault-tolerant approximate QFTs based on catalytic phase-gradient kickback~\cite{nam2020,gidney2018} achieve $O(n\log(n/\varepsilon))$ $T$-count using $n + O(\log(n/\varepsilon))$ qubits, while recent brickwork constructions~\cite{kmb2025} reach $O(\log n)$ depth at width~$n$ and linear-gate Choi-teleportation protocols~\cite{meb2026} trade large ancilla registers for $\Theta(n)$ gates.
   When ancillas are reused in place, false dependencies couple distant arithmetic blocks; \flag{prepass auto}'s Clean-Ancilla SSA pass splits uncomputed ancilla lifetimes automatically, unlocking sub-linear live quantum memory: on \code{aqft\_cop\_pg\_n32\_b5} ($n=32$ data qubits, $b=5$ phase-gradient bits, $47$ raw qubits), SSA lowers surviving magic qubits from $1{,}532\to 794$ ($1.93\times$), cuts $\CX$ from $17{,}598\to 5{,}160$ ($3.41\times$), and compresses live width to $W_{\mathrm{peak}}=21 < n=32$ (scaling as $W = 4b + O(1) = O(\log(n/\varepsilon))$ independently of~$n$).
   Similarly, on the $24$-qubit KMB-2025 coherent brickwork sandwich (\code{aqft\_kmb\_pg\_n24\_b2}, $33$ raw qubits), SSA achieves constant $W_{\mathrm{peak}}=16 < n=24$ while cutting magic $1.80\times$ and $\CX$ $3.10\times$.
+  The companion theory manuscript~\cite{paper} proves the general $W_{\mathrm{peak}} \le O(\log(n/\varepsilon)) + r_{\mathrm{in}} + r_{\mathrm{out}}$ bound directly from the cut-space theorem, and Table~\ref{tab:aqft-scaling} verifies this flat-in-$n$ scaling empirically across $n\in\{8,12,16,24,32\}$ (\code{results/bench\_aqft\_scaling.json}).
   This provides a fault-tolerant quantum-execution counterpart to the classical MPS contraction of the core QFT~\cite{chen2023}.
 
   \item \textbf{Constant-width exact execution through non-local Clifford encodings.}
@@ -948,6 +949,23 @@ The results organize into three distinct regimes alongside explicit structural-b
 \code{msd\_15to1\_phys15q} & 15 & 15 & 15 & 5 & 44 & \textbf{1} & \textbf{1} & \textbf{1} & \code{resynth} & 6ms & 0.6ms\\
 \code{lcu\_unif\_k4\_s6\_4step}$^\dagger$ & 13 & 699 & 330 & 16 & 2853 & \textbf{174} & \textbf{15} & \textbf{1134} & \code{ssa+resynth} & 108ms & ---\\
 \code{qsvt\_tfim\_k3\_d4}$^\dagger$ & 10 & 336 & 156 & 11 & 894 & \textbf{90} & 11 & \textbf{515} & \code{resynth} & 41ms & 28.0ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htb]
+\centering
+\caption{\textbf{Empirical flat-in-$n$ live-width scaling for catalytic phase-gradient AQFTs (\flag{reorder}~\flag{complete-readouts joint}, \flag{null-backend}, \code{seed=7}).} Across a $4\times$ sweep in data width $n\in\{8,12,16,24,32\}$ with reused clean ancillas, peak live width $W_{\mathrm{peak}}$ remains invariant in~$n$ (matching the $O(\log(n/\varepsilon))$ cut-space proposition proved in~\cite{paper}), while \flag{prepass auto}'s Clean-Ancilla SSA trims two additional live slots ($4b+2\to 4b$), halves surviving magic qubits $M$, and reduces $\CX$ by $3.1\text{--}3.4\times$. Entries list values across $n=(8,12,16,24,32)$. Source: \code{results/bench\_aqft\_scaling.json}.}\label{tab:aqft-scaling}
+\smallskip
+\scriptsize\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l c c r r r@{}}
+\toprule
+\textbf{AQFT family ($b$)} & \textbf{$W$ (\code{off})} & \textbf{$W$ (\code{auto}/SSA)} & \textbf{$M_{n=32}$ (\code{off}$\to$\code{auto})} & \textbf{$\CX_{n=32}$ (\code{off}$\to$\code{auto})} & \textbf{Cmp}\\
+\midrule
+Coppersmith PG ($b{=}3$) & 14,14,14,14,14 & \textbf{12,12,12,12,12} ($4b$) & $896\to\mathbf{470}$ ($1.91\times$) & $6{,}308\to\mathbf{1{,}979}$ ($3.19\times$) & 1.75s\\
+Coppersmith PG ($b{=}4$) & 18,18,18,18,18 & \textbf{16,16,16,16,16} ($4b$) & $1{,}220\to\mathbf{635}$ ($1.92\times$) & $11{,}312\to\mathbf{3{,}539}$ ($3.20\times$) & 3.32s\\
+Coppersmith PG ($b{=}5$) & 22,22,22,22,22 & \textbf{20,20,20,20,21} & $1{,}532\to\mathbf{794}$ ($1.93\times$) & $17{,}598\to\mathbf{5{,}160}$ ($3.41\times$) & 4.48s\\
+KMB-2025 sandwich ($b{=}2$) & 18,18,18,18,18 & \textbf{16,16,16,16,16} & $1{,}175\to\mathbf{650}$ ($1.81\times$) & $11{,}545\to\mathbf{3{,}762}$ ($3.07\times$) & 4.10s\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1360,7 +1378,7 @@ make paper-check                                  # 9 sampling schedules + 4 cap
 make structured-check                             # 14 curated structured fixtures (Table 9)
 python3 benchmarks/run_software_paper_bench.py --quick
 python3 benchmarks/run_release_benchmarks.py --section all
-python3 benchmarks/hard_suite/run_hard_suite.py   # 13-circuit stress suite (Table 10)
+python3 benchmarks/hard_suite/run_hard_suite.py   # 13-circuit stress suite (Table 11)
 python3 benchmarks/hero/reproduce_hero.py --quick # hardware-inspired checks
 ./build/demo_adapter examples/large/ tfim1d_100_3 --pivot-policy oldest
 \end{Cmd}

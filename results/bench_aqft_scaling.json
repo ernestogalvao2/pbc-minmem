@@ -1,0 +1,345 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "label": "CopPG_b3_n8",
+      "q_raw": 17,
+      "magic_in": 215,
+      "off": {
+        "magic_out": 152,
+        "peak_live": 14,
+        "compiled_cx": 777
+      },
+      "auto": {
+        "magic_out": 86,
+        "peak_live": 12,
+        "compiled_cx": 291,
+        "winner": "ssa",
+        "compile_ms": 103.3
+      }
+    },
+    {
+      "label": "CopPG_b3_n12",
+      "q_raw": 21,
+      "magic_in": 363,
+      "off": {
+        "magic_out": 276,
+        "peak_live": 14,
+        "compiled_cx": 1749
+      },
+      "auto": {
+        "magic_out": 150,
+        "peak_live": 12,
+        "compiled_cx": 569,
+        "winner": "ssa",
+        "compile_ms": 275.3
+      }
+    },
+    {
+      "label": "CopPG_b3_n16",
+      "q_raw": 25,
+      "magic_in": 511,
+      "off": {
+        "magic_out": 400,
+        "peak_live": 14,
+        "compiled_cx": 2565
+      },
+      "auto": {
+        "magic_out": 214,
+        "peak_live": 12,
+        "compiled_cx": 852,
+        "winner": "ssa",
+        "compile_ms": 559.8
+      }
+    },
+    {
+      "label": "CopPG_b3_n24",
+      "q_raw": 33,
+      "magic_in": 807,
+      "off": {
+        "magic_out": 648,
+        "peak_live": 14,
+        "compiled_cx": 4395
+      },
+      "auto": {
+        "magic_out": 342,
+        "peak_live": 12,
+        "compiled_cx": 1400,
+        "winner": "ssa",
+        "compile_ms": 872.7
+      }
+    },
+    {
+      "label": "CopPG_b3_n32",
+      "q_raw": 41,
+      "magic_in": 1103,
+      "off": {
+        "magic_out": 896,
+        "peak_live": 14,
+        "compiled_cx": 6308
+      },
+      "auto": {
+        "magic_out": 470,
+        "peak_live": 12,
+        "compiled_cx": 1979,
+        "winner": "ssa",
+        "compile_ms": 1752.8
+      }
+    },
+    {
+      "label": "CopPG_b4_n8",
+      "q_raw": 20,
+      "magic_in": 263,
+      "off": {
+        "magic_out": 188,
+        "peak_live": 18,
+        "compiled_cx": 1208
+      },
+      "auto": {
+        "magic_out": 107,
+        "peak_live": 16,
+        "compiled_cx": 452,
+        "winner": "ssa",
+        "compile_ms": 169.8
+      }
+    },
+    {
+      "label": "CopPG_b4_n12",
+      "q_raw": 24,
+      "magic_in": 459,
+      "off": {
+        "magic_out": 360,
+        "peak_live": 18,
+        "compiled_cx": 2882
+      },
+      "auto": {
+        "magic_out": 195,
+        "peak_live": 16,
+        "compiled_cx": 913,
+        "winner": "ssa",
+        "compile_ms": 530.9
+      }
+    },
+    {
+      "label": "CopPG_b4_n16",
+      "q_raw": 28,
+      "magic_in": 655,
+      "off": {
+        "magic_out": 532,
+        "peak_live": 18,
+        "compiled_cx": 4601
+      },
+      "auto": {
+        "magic_out": 283,
+        "peak_live": 16,
+        "compiled_cx": 1442,
+        "winner": "ssa",
+        "compile_ms": 660.6
+      }
+    },
+    {
+      "label": "CopPG_b4_n24",
+      "q_raw": 36,
+      "magic_in": 1047,
+      "off": {
+        "magic_out": 876,
+        "peak_live": 18,
+        "compiled_cx": 7969
+      },
+      "auto": {
+        "magic_out": 459,
+        "peak_live": 16,
+        "compiled_cx": 2526,
+        "winner": "ssa",
+        "compile_ms": 1635.2
+      }
+    },
+    {
+      "label": "CopPG_b4_n32",
+      "q_raw": 44,
+      "magic_in": 1439,
+      "off": {
+        "magic_out": 1220,
+        "peak_live": 18,
+        "compiled_cx": 11312
+      },
+      "auto": {
+        "magic_out": 635,
+        "peak_live": 16,
+        "compiled_cx": 3539,
+        "winner": "ssa",
+        "compile_ms": 3322.7
+      }
+    },
+    {
+      "label": "CopPG_b5_n8",
+      "q_raw": 23,
+      "magic_in": 299,
+      "off": {
+        "magic_out": 212,
+        "peak_live": 22,
+        "compiled_cx": 1369
+      },
+      "auto": {
+        "magic_out": 122,
+        "peak_live": 20,
+        "compiled_cx": 493,
+        "winner": "ssa",
+        "compile_ms": 254.5
+      }
+    },
+    {
+      "label": "CopPG_b5_n12",
+      "q_raw": 27,
+      "magic_in": 543,
+      "off": {
+        "magic_out": 432,
+        "peak_live": 22,
+        "compiled_cx": 3877
+      },
+      "auto": {
+        "magic_out": 234,
+        "peak_live": 20,
+        "compiled_cx": 1213,
+        "winner": "ssa",
+        "compile_ms": 486.3
+      }
+    },
+    {
+      "label": "CopPG_b5_n16",
+      "q_raw": 31,
+      "magic_in": 787,
+      "off": {
+        "magic_out": 652,
+        "peak_live": 22,
+        "compiled_cx": 6602
+      },
+      "auto": {
+        "magic_out": 346,
+        "peak_live": 20,
+        "compiled_cx": 2012,
+        "winner": "ssa",
+        "compile_ms": 986.6
+      }
+    },
+    {
+      "label": "CopPG_b5_n24",
+      "q_raw": 39,
+      "magic_in": 1275,
+      "off": {
+        "magic_out": 1092,
+        "peak_live": 22,
+        "compiled_cx": 12233
+      },
+      "auto": {
+        "magic_out": 570,
+        "peak_live": 20,
+        "compiled_cx": 3639,
+        "winner": "ssa",
+        "compile_ms": 2957.0
+      }
+    },
+    {
+      "label": "CopPG_b5_n32",
+      "q_raw": 47,
+      "magic_in": 1763,
+      "off": {
+        "magic_out": 1532,
+        "peak_live": 22,
+        "compiled_cx": 17598
+      },
+      "auto": {
+        "magic_out": 794,
+        "peak_live": 21,
+        "compiled_cx": 5160,
+        "winner": "ssa",
+        "compile_ms": 4484.0
+      }
+    },
+    {
+      "label": "KMBPG_b2_n8",
+      "q_raw": 17,
+      "magic_in": 357,
+      "off": {
+        "magic_out": 215,
+        "peak_live": 18,
+        "compiled_cx": 1705
+      },
+      "auto": {
+        "magic_out": 122,
+        "peak_live": 16,
+        "compiled_cx": 564,
+        "winner": "ssa",
+        "compile_ms": 238.7
+      }
+    },
+    {
+      "label": "KMBPG_b2_n12",
+      "q_raw": 21,
+      "magic_in": 593,
+      "off": {
+        "magic_out": 375,
+        "peak_live": 18,
+        "compiled_cx": 3320
+      },
+      "auto": {
+        "magic_out": 210,
+        "peak_live": 16,
+        "compiled_cx": 1129,
+        "winner": "ssa",
+        "compile_ms": 429.7
+      }
+    },
+    {
+      "label": "KMBPG_b2_n16",
+      "q_raw": 25,
+      "magic_in": 829,
+      "off": {
+        "magic_out": 535,
+        "peak_live": 18,
+        "compiled_cx": 4952
+      },
+      "auto": {
+        "magic_out": 298,
+        "peak_live": 16,
+        "compiled_cx": 1654,
+        "winner": "ssa",
+        "compile_ms": 810.1
+      }
+    },
+    {
+      "label": "KMBPG_b2_n24",
+      "q_raw": 33,
+      "magic_in": 1301,
+      "off": {
+        "magic_out": 855,
+        "peak_live": 18,
+        "compiled_cx": 8299
+      },
+      "auto": {
+        "magic_out": 474,
+        "peak_live": 16,
+        "compiled_cx": 2677,
+        "winner": "ssa",
+        "compile_ms": 2595.0
+      }
+    },
+    {
+      "label": "KMBPG_b2_n32",
+      "q_raw": 41,
+      "magic_in": 1773,
+      "off": {
+        "magic_out": 1175,
+        "peak_live": 18,
+        "compiled_cx": 11545
+      },
+      "auto": {
+        "magic_out": 650,
+        "peak_live": 16,
+        "compiled_cx": 3762,
+        "winner": "ssa",
+        "compile_ms": 4099.8
+      }
+    }
+  ]
+}
