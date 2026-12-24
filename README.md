@@ -16,6 +16,7 @@ PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classic
 The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://github.com/fcrperes/CompHybPBC) and the [Peres–Galvão paper in *Quantum*](https://doi.org/10.22331/q-2023-10-03-1126), adding:
 
 - Free-group reductions (default `--group-rank-cap 63`, incremental prefix/suffix GF(2) closure, and guarded iterated `aux_free` pre-closure with exact same-axis `T/T†` and continuous `rz(θ)` merging/$\pi/4$-snapping plus commuting `CS/CS†/CCZ` Clifford pair collapse), early output-parity readouts, block-aware heuristic gate reordering (with `--target-width` / `--opt` slack control and $L_*$-scored partial-readout search for $K\le 160, n\le 128$), and native `--complete-readouts joint` optimal completion (default in Task 2 `--cap`).
+- Cost-guarded Task 1 pre-compilation portfolio (`--prepass [auto|off|ssa|resynth|full]`, default `auto` with `--free-groups`/`--two-sided`/`--reorder` and in the C/Python API): combines Clean-Ancilla SSA splitting (fine and coarse variants) with iterated Pauli-frame subspace pre-closure and $\mathbb{Z}_8$ phase-polynomial re-synthesis (cubic-radical compression, collective-parity clique factorization, and time-budgeted exact TODD) behind a two-stage strict no-regression cost guard. Unlocks $W = O(\log(n/\varepsilon))$ live memory on catalytic phase-gradient AQFT, constant-width execution on non-local Clifford encodings, and strong algebraic compression on structured QROM, LCU/QSVT, MSD, Hidden-Shift, and uniform all-to-all `CS` cost layers (`examples/structured/`).
 - Opt-in single-readout (`m=1`) Clifford+T readout-only compiler and exact sampler (`--readout-only-m1`, `--ro-max-states N`, default `200000`, plus Task 2 `--ro-force-sample`) for both **Task 1** and **Task 2 `--cap`**: operates on the `c_aux`-faithful post-`--free-groups` stream with exact `n -> d_X` CNOT/SWAP spectator compression, affine-quadratic refutation (`L1`/`L1b`/`L1c`), exact `k=0`/fair-coin detection, capped two-pass adjoint second-moment pair/discard detection (`L2_fast`), peeled sparse adjoint Fourier extraction for exact dyadic `W_sim <= 1` (`stoch_k0`), non-adaptive `W_sim <= 2` (`mix2`), exact zero-LP greedy `SWITCH`+`TRI` block packing (`block_mix2`), and shallow depth-`<= 2` adaptive splitting (`adapt_block2`, zero quasiprobability overhead), plus a commuting pair-span compression + JIT Bell + adaptive $Q_k^\perp$ fallback. In Task 2 `--cap`, whenever the sparse Fourier spectrum finishes without capping, `--readout-only-m1` returns the exact normalized $\mathbb{Z}[\sqrt{2}]/2^D$ triple $(A+B\sqrt{2})/2^D$ and $p_1$ directly with `0` shots and `0` live qubits (`method: "exact_fourier"`, completing all 14/14 rows of `results/bench_readout_only_m1.json`, including `--cap 1` Sycamore instances); passing `--ro-force-sample` bypasses the analytic shortcut to benchmark the compiled RO quantum/tree sampler (`L1c`/`L2_fast` pre-discards, `FAIR_DROP` / RO adaptive-tree leaf stopping, and a strict no-regression fallback guard to standard `--cap`, e.g. `examples/paper/mixed_synth.qasm`: `W: 4 -> 2` in Task 1 and `Λ: 3.414 -> 1.000`, `703` shots at `--cap 2`).
 - Factorized $O((q_{\mathrm{count}}+b_{\max})^2)$ online inverse Clifford tableau (`CompactTableau`, with lazy wire activation, lowest-free-column packing, and dynamic wide `--dummy` support beyond 64 live slots) yielding flat sub-microsecond inter-step controller latency on default Task 1 runs (`--mbqc` is now the Task 1 default; `--legacy-string` opts into the pre-MBQC fallback).
 - Native CS and CCZ resources (with the companion paper's symmetric diagonal-Clifford channel decompositions), continuous-angle RUS `rz`/`p`/`u1` gates, and an auto-selected SIMD (NEON / AVX2+FMA / GCC-Clang scalar), cache-blocked, deferred-top compressed CPU statevector with dynamic chunked shot scheduling.
@@ -68,11 +69,12 @@ The core `pbc` binary stays strictly exact and zero-dependency. Three optional `
 ## Verify everything
 
 ```sh
-make -j4 test                 # 39 core C++, CLI, and MPS regression suites
+make -j4 test                 # 40 core C++, CLI, prepass, and MPS regression suites
 make bench-dp-fair            # build post-reduction block-aware exact DP vs. reorder binary
 make test_mpi_backend         # optional: distributed MPI exactness test (np=2, 4)
 python3 python/pbc_minmem.py  # C ABI + Python ctypes wrapper self-test
 make paper-check              # 9 sampling schedules and 4 capped estimates (Python 3.10+)
+make structured-check         # 14 curated structured-circuit fixtures in examples/structured/
 ```
 
 ## Choose a starting point
@@ -81,7 +83,8 @@ make paper-check              # 9 sampling schedules and 4 capped estimates (Pyt
 | --- | --- |
 | PBC primer, benchmarks, routing & latency guide | [Software paper](docs/PBC-MinMem.pdf) and [LaTeX](docs/report/main.tex) |
 | Theoretical bounds & proofs | Companion theory paper (forthcoming on arXiv) |
-| Run circuits, `--complete-readouts joint`, `--readout-only-m1`, `--pivot-policy`, `--observables`, `--json` | [User guide](docs/usage.md) and [option reference](docs/cli.md) |
+| Run circuits, `--prepass`, `--complete-readouts joint`, `--readout-only-m1`, `--pivot-policy`, `--observables`, `--json` | [User guide](docs/usage.md) and [option reference](docs/cli.md) |
+| Curated structured algorithms (AQFT, Hubbard, Steane, QROM, LCU/QSVT, MSD, IQP/QAOA, HSC) | [`examples/structured/`](examples/structured/README.md) and `make structured-check` |
 | Implement a QPU adapter, routing profile, or noisy diagnostic | [Device contract](docs/backend.md), [C++ interface](src/live_backend.h), [`profiles/`](profiles/), and [adapter demo](examples/custom_backend_demo.cpp) |
 | Run batch jobs, MPI, CUDA, and site evaluations on HPC | [HPC guide](docs/hpc.md), [`backends/`](backends/), and [Slurm example](examples/run-array.sh) |
 | Reproduce CPU and baseline benchmarks | [Benchmark instructions](benchmarks/README.md) and [results](results/) |

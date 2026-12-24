@@ -96,7 +96,7 @@ TEST_PRE_BIN   := $(BUILDDIR)/test_circuit_prepass
 MAIN_SRC       := $(SRCDIR)/main.cpp
 MAIN_BIN       := $(BUILDDIR)/pbc
 
-.PHONY: all pbc test test_compact_tableau test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
+.PHONY: all pbc test test_compact_tableau test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check structured-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
 
 all: pbc test
 
@@ -699,3 +699,8 @@ paper-check: $(MAIN_BIN)
 	python3 -B examples/paper_checks.py > $(BUILDDIR)/paper.json.tmp
 	mv $(BUILDDIR)/paper.json.tmp $(BUILDDIR)/paper.json
 	@python3 -c 'import json; d=json.load(open("$(BUILDDIR)/paper.json")); n_s=sum(1 for r in d["runs"] if "histogram" in r); n_e=sum(1 for r in d["runs"] if "estimate" in r); print(f"Verified {n_s} sampling schedules and {n_e} capped estimates in $(BUILDDIR)/paper.json")'
+
+structured-check: $(MAIN_BIN)
+	python3 -B examples/structured_checks.py > $(BUILDDIR)/structured.json.tmp
+	mv $(BUILDDIR)/structured.json.tmp $(BUILDDIR)/structured.json
+	@python3 -c 'import json; d=json.load(open("$(BUILDDIR)/structured.json")); rows=d["fixtures"]; n_p=sum(1 for r in rows if r["physical_shots"]>0); print(f"Verified {len(rows)} structured fixtures ({n_p} with physical sampling) in $(BUILDDIR)/structured.json")'
