@@ -177,6 +177,17 @@ check "--task1 --legacy-string --mbqc refused" $? "$out"
 out=$(errmsg --task1 "$W/" aux --legacy-string --reference-backend --shots 20); echo "$out" | grep -q "need default Task 1"
 check "--task1 --legacy-string --reference-backend refused" $? "$out"
 
+echo "Cost-guarded prepass portfolio (--prepass)"
+for pm in auto off ssa resynth full; do
+  out=$("$BIN" --task1 "$W/" trot --reorder --prepass "$pm" --shots 20 --seed 7 --json - 2>/dev/null); rc=$?
+  { [ $rc -eq 0 ] && echo "$out" | grep -q '"histogram":{'; }
+  check "--prepass $pm accepted on Task 1 --reorder" $? "rc=$rc"
+done
+out=$(errmsg --task1 "$W/" trot --reorder --prepass bogus --shots 20); echo "$out" | grep -q "must be auto, off, ssa, resynth, or full"
+check "--prepass bogus refused cleanly" $? "$out"
+out=$(errmsg --task2 "$W/" ro2 --vq 1 --precision 0.1 --prepass auto); echo "$out" | grep -q "prepass is a Task 1 option"
+check "--prepass rejected in Task 2" $? "$out"
+
 echo
 echo "$ok/$run tests passed"
 [ "$ok" -eq "$run" ]

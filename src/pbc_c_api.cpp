@@ -1,5 +1,6 @@
 #include "pbc_c_api.h"
 
+#include "circuit_prepass.h"
 #include "hw_report.h"
 #include "hybrid_cap.h"
 #include "pbc_compiler.h"
@@ -74,6 +75,7 @@ struct ScopedScratchDir {
 
 struct GlobalStateGuard {
     int group_mode;
+    PrepassMode prepass_mode;
     bool free_gadgets;
     int complete_readouts;
     bool min_area;
@@ -83,6 +85,7 @@ struct GlobalStateGuard {
     int group_rank_cap_val;
     GlobalStateGuard()
         : group_mode(QuCirc::group_mode_default()),
+          prepass_mode(prepass_mode_default()),
           free_gadgets(QuCirc::free_gadgets_default()),
           complete_readouts(complete_readouts_mode()),
           min_area(min_area_mode()),
@@ -92,6 +95,7 @@ struct GlobalStateGuard {
           group_rank_cap_val(group_rank_cap()) {}
     ~GlobalStateGuard() noexcept {
         QuCirc::group_mode_default() = group_mode;
+        prepass_mode_default() = prepass_mode;
         QuCirc::free_gadgets_default() = free_gadgets;
         complete_readouts_mode() = complete_readouts;
         min_area_mode() = min_area;
@@ -212,6 +216,7 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
         GlobalStateGuard guard;
         QuCirc::free_gadgets_default() = false;
         QuCirc::group_mode_default() = o.group_mode;
+        prepass_mode_default() = (o.group_mode >= 2) ? PrepassMode::Auto : PrepassMode::Off;
         complete_readouts_mode() = o.complete_readouts;
         min_area_mode() = (o.min_area != 0);
         pivot_policy_default() = pp;

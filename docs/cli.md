@@ -73,6 +73,11 @@ Task 1 options (PBC compilation + simulation):
                      for Task 2 --cap ('joint' or 'z' supported under --cap).
   --group-rank-cap K Largest rank of a group of commuting T gates for the four
                      flags above (default 63, 1..63)
+  --prepass M        Cost-guarded pre-compilation portfolio: auto (default with
+                     --free-groups/--two-sided/--reorder), off, ssa (clean-ancilla
+                     SSA), resynth (Pauli-frame subspace pre-closure + Z_8 phase-poly
+                     re-synthesis: cubic-radical, collective-parity, TODD), or full
+                     (Task 1 only; strict no-regression cost guard)
   --readout-only-m1  Opt-in single-readout (m=1) readout-only compiler and exact
                      sampler: d_X spectator compression, c_aux-faithful L1c/L2_fast,
                      peeled sparse adjoint Fourier (dyadic stoch_k0 / mix2 /

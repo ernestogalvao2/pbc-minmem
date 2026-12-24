@@ -14,6 +14,7 @@
 //
 // Builds on CompHybPBC (Peres & Galvao, Quantum 7, 1126 (2023)).
 
+#include "circuit_prepass.h"
 #include "graph_pbc.h"
 #include "hybrid_cap.h"
 #include "nf_tree.h"
@@ -199,6 +200,11 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                     for Task 2 --cap ('joint' or 'z' supported under --cap).\n"
         << "  --group-rank-cap K Largest rank of a group of commuting T gates for the four\n"
         << "                     flags above (default 63, 1..63)\n"
+        << "  --prepass M        Cost-guarded pre-compilation portfolio: auto (default with\n"
+        << "                     --free-groups/--two-sided/--reorder), off, ssa (clean-ancilla\n"
+        << "                     SSA), resynth (Pauli-frame subspace pre-closure + Z_8 phase-poly\n"
+        << "                     re-synthesis: cubic-radical, collective-parity, TODD), or full\n"
+        << "                     (Task 1 only; strict no-regression cost guard)\n"
         << "  --readout-only-m1  Opt-in single-readout (m=1) readout-only compiler and exact\n"
         << "                     sampler: d_X spectator compression, c_aux-faithful L1c/L2_fast,\n"
         << "                     peeled sparse adjoint Fourier (dyadic stoch_k0 / mix2 /\n"
@@ -377,6 +383,8 @@ int main(int argc, char* argv[]) {
     bool free_gadgets = false;
     bool nf_tree = false;
     int group_mode = 0;
+    PrepassMode prepass_mode = PrepassMode::Auto;
+    bool prepass_mode_set = false;
     int complete_readouts = 0;
     bool complete_readouts_set = false;
     bool cap_lower_blocks = true;
@@ -536,6 +544,9 @@ int main(int argc, char* argv[]) {
                 rank_cap = parse_int_arg(require_value(i, argc, argv, "--group-rank-cap"), "--group-rank-cap");
                 if (rank_cap < 1 || rank_cap > 63)
                     throw std::invalid_argument("--group-rank-cap must be between 1 and 63");
+            } else if (match(argv[i], "--prepass")) {
+                prepass_mode = parse_prepass_mode(require_value(i, argc, argv, "--prepass"));
+                prepass_mode_set = true;
             } else if (match(argv[i], "--readout-only-m1")) {
                 readout_only_m1 = true;
             } else if (match(argv[i], "--ro-max-states")) {
@@ -658,6 +669,8 @@ int main(int argc, char* argv[]) {
                               use_o1 || nf_tree || sv_mode == SvMode::Eager ||
                               sv_mode == SvMode::Lazy))
             throw std::invalid_argument("--cap uses its own compressed tableau pipeline and reduction settings");
+        if (prepass_mode_set && !task1)
+            throw std::invalid_argument("--prepass is a Task 1 option");
         if (cap_live >= 0 && vq_given)
             throw std::invalid_argument("--cap and --vq are alternative budgets");
         if (want_blast_radius || mitigate_mode != "none") {
@@ -884,6 +897,7 @@ int main(int argc, char* argv[]) {
 
             QuCirc::free_gadgets_default() = free_gadgets;
             QuCirc::group_mode_default() = group_mode;
+            prepass_mode_default() = prepass_mode;
             complete_readouts_mode() = complete_readouts;
             if (rank_cap > 0) group_rank_cap() = rank_cap;
             ReadoutOnlyM1Result ro_res;
@@ -1032,7 +1046,7 @@ int main(int argc, char* argv[]) {
                     return 0;
                 }
             }
-            if (free_gadgets || nf_tree || group_mode) {
+            if (free_gadgets || nf_tree || group_mode || (prepass_mode_set && prepass_mode != PrepassMode::Off)) {
                 if (!prebuilt) {
                     const auto t_msi0 = std::chrono::steady_clock::now();
                     QuCirc qc(dir, circuit);
@@ -1043,6 +1057,20 @@ int main(int argc, char* argv[]) {
                     prebuilt = &pre_msi;
                 }
                 const MsiResult& msi = pre_msi;
+                if (msi.prepass.ran && msi.prepass.winner != "baseline") {
+                    const PrepassStats& pp = msi.prepass;
+                    out << "Prepass (--prepass " << pp.mode << "): selected " << pp.winner
+                        << " (wires " << pp.q_in << " -> " << pp.q_out;
+                    if (pp.ssa_splits > 0) out << ", ssa_splits=" << pp.ssa_splits;
+                    if (pp.resynth_iters > 0) {
+                        out << ", resynth_iters=" << pp.resynth_iters
+                            << ", subspace_subs=" << pp.resynth_subspace_subs;
+                        if (pp.resynth_radical_clusters > 0) out << ", radical=" << pp.resynth_radical_clusters;
+                        if (pp.resynth_clique_clusters > 0) out << ", clique=" << pp.resynth_clique_clusters;
+                        if (pp.resynth_todd_clusters > 0) out << ", todd=" << pp.resynth_todd_clusters;
+                    }
+                    out << ", " << std::fixed << std::setprecision(1) << pp.prepass_ms << " ms)\n";
+                }
                 if (group_mode) {
                     const GroupPassStats& g = msi.group;
                     out << (group_mode == 4 ? "Reordered two-sided (--reorder): "
@@ -1306,6 +1334,21 @@ int main(int argc, char* argv[]) {
                        << ",\"area_after\":" << g.area_after
                        << ",\"fb_rounds_before\":" << g.fb_rounds_before
                        << ",\"fb_rounds_after\":" << g.fb_rounds_after << "}";
+                }
+                if (prebuilt && prebuilt->prepass.ran) {
+                    const auto& pp = prebuilt->prepass;
+                    js << ",\"prepass\":{\"mode\":\"" << json_escape(pp.mode) << "\""
+                       << ",\"winner\":\"" << json_escape(pp.winner) << "\""
+                       << ",\"q_in\":" << pp.q_in
+                       << ",\"q_out\":" << pp.q_out
+                       << ",\"ssa_splits\":" << pp.ssa_splits
+                       << ",\"resynth_iters\":" << pp.resynth_iters
+                       << ",\"resynth_subspace_subs\":" << pp.resynth_subspace_subs
+                       << ",\"resynth_radical_clusters\":" << pp.resynth_radical_clusters
+                       << ",\"resynth_clique_clusters\":" << pp.resynth_clique_clusters
+                       << ",\"resynth_todd_clusters\":" << pp.resynth_todd_clusters
+                       << ",\"candidates_tried\":" << pp.candidates_tried
+                       << ",\"prepass_ms\":" << std::setprecision(3) << pp.prepass_ms << "}";
                 }
                 if (!null_backend) {
                     js << ",\"histogram\":{";

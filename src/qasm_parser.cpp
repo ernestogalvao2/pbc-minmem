@@ -733,14 +733,18 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
     // Pre-MSI T-count optimization: commute and merge T/Tdg gates.
     if (!skip_t_opt_) optimize_t_count(circuit_list, t_count);
 
-    // [2b P2, 2026-12-03] Free-group pass in the rotation frame (rot_reduce.h).
+    // [2b P2, 2026-12-03] Free-group pass in the rotation frame (rot_reduce.h),
+    // wrapped by the general cost-guarded prepass portfolio (circuit_prepass.h).
     GroupPassStats gstats;
+    PrepassStats pstats;
     if (group_mode_ > 0) {
         gstats.mode = group_mode_;
         if (use_h_gadget) {
             gstats.skip = "--h-gadget";
         } else {
-            gstats = free_group_pass(circuit_list, q_count, group_mode_, complete_readouts_, no_t_merge_);
+            gstats = run_prepass_and_free_group_pass(
+                circuit_list, q_count, group_mode_, complete_readouts_, no_t_merge_,
+                prepass_mode_, &pstats);
             if (gstats.ran) {
                 q_count += gstats.n_aux;          // auxiliary q_stab qubits
                 mmt_count += gstats.n_aux;        // their measurements (into c_aux)
@@ -751,6 +755,37 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
                     else if (starts_with(line, "ccz ")) ++n_ccz;
                 }
             }
+        }
+    } else if (!use_h_gadget && prepass_mode_ != PrepassMode::Off && prepass_mode_ != PrepassMode::Auto) {
+        // Explicit --prepass ssa|resynth|full without --free-groups: run directly.
+        pstats.ran = 1;
+        pstats.mode = prepass_mode_name(prepass_mode_);
+        pstats.q_in = q_count;
+        const bool has_multi = (n_cs + n_ccz > 0);
+        if (prepass_mode_ == PrepassMode::Ssa || prepass_mode_ == PrepassMode::Full) {
+            const SsaResult sr = apply_clean_ancilla_ssa(circuit_list, q_count, false, std::max(1024, 3 * q_count));
+            if (sr.modified) {
+                pstats.winner = "ssa";
+                pstats.ssa_splits = sr.splits;
+            }
+        }
+        if (prepass_mode_ == PrepassMode::Resynth || prepass_mode_ == PrepassMode::Full) {
+            const ResynthResult rr = apply_pauli_frame_resynth(circuit_list, q_count, has_multi, q_count <= 32, 8);
+            if (rr.modified) {
+                pstats.winner = (pstats.winner == "ssa") ? "ssa+resynth" : "resynth";
+                pstats.resynth_iters = rr.iters;
+                pstats.resynth_subspace_subs = rr.subspace_subs;
+                pstats.resynth_radical_clusters = rr.radical_clusters;
+                pstats.resynth_clique_clusters = rr.clique_clusters;
+                pstats.resynth_todd_clusters = rr.todd_clusters;
+            }
+        }
+        pstats.q_out = q_count;
+        t_count = n_cs = n_ccz = 0;
+        for (const auto& line : circuit_list) {
+            if (starts_with(line, "t ") || starts_with(line, "tdg ")) ++t_count;
+            else if (starts_with(line, "cs ") || starts_with(line, "csdg ")) ++n_cs;
+            else if (starts_with(line, "ccz ")) ++n_ccz;
         }
     }
 
@@ -871,6 +906,7 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
     res.n_rot_input = n_rot;
     for (const auto& L : ladders) res.rus_ladder_len.push_back(static_cast<int>(L.angles.size()));
     res.group = gstats;                                        // [2b P2]
+    res.prepass = pstats;
     if (gstats.ran) res.n_aux = gstats.n_aux;
 
     // [2b, 2026-12-03] Free-gadget pass: delete free T/T† gadgets (output law unchanged).

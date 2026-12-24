@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "circuit_prepass.h"
 #include "gadgets.h"
 #include "rot_reduce.h"
 
@@ -136,6 +137,8 @@ struct MsiResult {
     // [2b P2] free-group pass (--merge-commuting / --free-groups, rot_reduce.h); its
     // auxiliary qubits are included in n_aux and q_count.
     GroupPassStats group{};
+    // General-purpose cost-guarded pre-compilation portfolio (--prepass, circuit_prepass.h).
+    PrepassStats prepass{};
 };
 
 // [magic fork] Throw TOnlyPathError unless every gadget is T/T†.
@@ -190,6 +193,7 @@ public:
     // mechanism as free_gadgets.
     void set_group_mode(int mode) { group_mode_ = mode; }
     static int& group_mode_default() { static int mode = 0; return mode; }
+    void set_prepass_mode(PrepassMode mode) { prepass_mode_ = mode; }
     void set_complete_readouts(int mode) { complete_readouts_ = mode; }
     void set_skip_t_opt(bool on) { skip_t_opt_ = on; }
     void set_no_t_merge(bool on) { no_t_merge_ = on; }
@@ -208,6 +212,7 @@ protected:
     int rus_cap_ = 20;
     bool free_gadgets_ = free_gadgets_default();   // [2b]
     int group_mode_ = group_mode_default();        // [2b P2]
+    PrepassMode prepass_mode_ = prepass_mode_default();
     int complete_readouts_ = -1;                   // [C10] -1 = use global complete_readouts_mode()
     bool skip_t_opt_ = false;                      // [C10-C1] preserve lowered/pinned block order
     bool no_t_merge_ = false;                      // [C10-C1] single-block schedule in free_group_pass
