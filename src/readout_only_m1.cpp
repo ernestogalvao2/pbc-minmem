@@ -2075,15 +2075,83 @@ SparseFourier extract_sparse_fourier(const PostGFProgram& prog,
     return sf;
 }
 
-double eval_sparse_fourier_mu0(const SparseFourier& sf) {
-    double acc = 0.0;
+std::string bigint_signed_hex(const BigInt& v) {
+    if (v.is_zero()) return "0";
+    return (v.neg ? "-" : "") + v.to_hex();
+}
+
+void eval_sparse_fourier_exact_mu(const SparseFourier& sf,
+                                  BigInt& out_a,
+                                  BigInt& out_b,
+                                  int& out_exp2) {
+    out_a = BigInt();
+    out_b = BigInt();
+    out_exp2 = 0;
+    if (sf.status == "FAIR_COIN" || sf.coeffs.empty()) return;
+    int exp2 = 0;
     for (const auto& [sm, w] : sf.coeffs) {
+        if (w.is_zero()) continue;
         const int k = sm.popcount();
-        const int half = k >> 1;
-        const double val = w.to_double_ldexp(-(sf.aux_pow2 + half));
-        acc += (k & 1) ? (val * kInvSqrt2) : val;
+        const int d_term = sf.aux_pow2 + ((k + 1) >> 1);
+        if (d_term > exp2) exp2 = d_term;
     }
-    return acc;
+    for (const auto& [sm, w] : sf.coeffs) {
+        if (w.is_zero()) continue;
+        const int k = sm.popcount();
+        const int shift = exp2 - sf.aux_pow2 - ((k + 1) >> 1);
+        const BigInt term = w.shl(shift);
+        if (k & 1) out_b += term;
+        else out_a += term;
+    }
+    if (out_a.is_zero() && out_b.is_zero()) {
+        out_exp2 = 0;
+        return;
+    }
+    int shift = exp2;
+    if (!out_a.is_zero()) shift = std::min(shift, out_a.ctz());
+    if (!out_b.is_zero()) shift = std::min(shift, out_b.ctz());
+    if (shift > 0) {
+        out_a = out_a.shr(shift);
+        out_b = out_b.shr(shift);
+        exp2 -= shift;
+    }
+    out_exp2 = exp2;
+}
+
+void set_exact_mu_from_bigints(ReadoutOnlyM1Result& res, BigInt a, BigInt b, int exp2) {
+    if (a.is_zero() && b.is_zero()) {
+        exp2 = 0;
+    } else {
+        if (exp2 < 0) {
+            a = a.shl(-exp2);
+            b = b.shl(-exp2);
+            exp2 = 0;
+        }
+        int shift = exp2;
+        if (!a.is_zero()) shift = std::min(shift, a.ctz());
+        if (!b.is_zero()) shift = std::min(shift, b.ctz());
+        if (shift > 0) {
+            a = a.shr(shift);
+            b = b.shr(shift);
+            exp2 -= shift;
+        }
+    }
+    res.exact_mu.valid = true;
+    res.exact_mu.a_hex = bigint_signed_hex(a);
+    res.exact_mu.b_hex = bigint_signed_hex(b);
+    res.exact_mu.exp2 = exp2;
+    res.has_exact_exp_o = true;
+    if (a.is_zero() && b.is_zero()) {
+        res.exact_exp_o = 0.0;
+        res.exact_prob1 = 0.5;
+        return;
+    }
+    res.exact_exp_o = a.to_double_ldexp(-exp2) + b.to_double_ldexp(-exp2) * M_SQRT2;
+    const BigInt one_minus_a = BigInt::sub(BigInt::from_i64(1).shl(exp2), a);
+    double p1 = one_minus_a.to_double_ldexp(-(exp2 + 1)) - b.to_double_ldexp(-(exp2 + 1)) * M_SQRT2;
+    if (p1 < 0.0 && p1 > -1e-14) p1 = 0.0;
+    if (p1 > 1.0 && p1 < 1.0 + 1e-14) p1 = 1.0;
+    res.exact_prob1 = p1;
 }
 
 // ===========================================================================
@@ -4678,9 +4746,9 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
             res.method = "triv0";
             res.fourier_status = "TRIV_0";
             const SP O0 = to_sp(work_prog.O, nw);
-            res.exact_exp_o = !O0.x.is_zero() ? 0.0 : (((O0.r & 3) == 0) ? 1.0 : -1.0);
-            res.has_exact_exp_o = true;
-            res.mix_plan.kind = (res.exact_exp_o == 0.0) ? ReadoutOnlyMixPlan::Kind::Fair : ReadoutOnlyMixPlan::Kind::Mix1;
+            const int64_t mu_i = !O0.x.is_zero() ? 0 : (((O0.r & 3) == 0) ? 1 : -1);
+            set_exact_mu_from_bigints(res, BigInt::from_i64(mu_i), BigInt(), 0);
+            res.mix_plan.kind = (mu_i == 0) ? ReadoutOnlyMixPlan::Kind::Fair : ReadoutOnlyMixPlan::Kind::Mix1;
         } else {
             const SparseFourier sf = extract_sparse_fourier(
                 work_prog, opts.max_states_fourier,
@@ -4695,12 +4763,19 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
                 res.method = "fair";
                 res.has_c_mix = true; res.c_mix1 = 0.0; res.c_mix2 = 0.0;
                 res.c_mix1_le_1 = true; res.c_mix2_le_1 = true;
-                res.has_exact_exp_o = true; res.exact_exp_o = 0.0;
+                set_exact_mu_from_bigints(res, BigInt(), BigInt(), 0);
                 res.mix_plan.kind = ReadoutOnlyMixPlan::Kind::Fair;
                 res.mix_plan.fair_prob_approx = 1.0;
             } else if (sf.status == "EXACT") {
-                res.has_exact_exp_o = true;
-                res.exact_exp_o = eval_sparse_fourier_mu0(sf);
+                BigInt mu_a, mu_b;
+                int mu_exp2 = 0;
+                eval_sparse_fourier_exact_mu(sf, mu_a, mu_b, mu_exp2);
+                set_exact_mu_from_bigints(res, std::move(mu_a), std::move(mu_b), mu_exp2);
+                if (opts.stop_on_exact_mean) {
+                    res.method = "exact_fourier";
+                    res.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    return res;
+                }
                 res.has_c_mix = true;
                 res.mix_plan = build_mix_plan_from_fourier(
                     sf, res.c_mix1_le_1, res.c_mix2_le_1, res.c_mix1, res.c_mix2);
@@ -4743,7 +4818,7 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
         res.discards = l1c.discards;
         res.has_c_mix = true; res.c_mix1 = 0.0; res.c_mix2 = 0.0;
         res.c_mix1_le_1 = true; res.c_mix2_le_1 = true;
-        res.has_exact_exp_o = true; res.exact_exp_o = 0.0;
+        set_exact_mu_from_bigints(res, BigInt(), BigInt(), 0);
         res.mix_plan.kind = ReadoutOnlyMixPlan::Kind::Fair;
         res.mix_plan.fair_prob_approx = 1.0;
         res.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -4765,7 +4840,7 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
         res.discards = l2.discards;
         res.has_c_mix = true; res.c_mix1 = 0.0; res.c_mix2 = 0.0;
         res.c_mix1_le_1 = true; res.c_mix2_le_1 = true;
-        res.has_exact_exp_o = true; res.exact_exp_o = 0.0;
+        set_exact_mu_from_bigints(res, BigInt(), BigInt(), 0);
         res.mix_plan.kind = ReadoutOnlyMixPlan::Kind::Fair;
         res.mix_plan.fair_prob_approx = 1.0;
         res.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -4812,15 +4887,25 @@ ReadoutOnlyM1Result compile_readout_only_m1(const PostGFProgram& prog,
             res.w_sim = 0; res.w_ret = 0; res.w_phys_held = 0;
             res.has_c_mix = true; res.c_mix1 = 0.0; res.c_mix2 = 0.0;
             res.c_mix1_le_1 = true; res.c_mix2_le_1 = true;
-            res.has_exact_exp_o = true; res.exact_exp_o = 0.0;
+            set_exact_mu_from_bigints(res, BigInt(), BigInt(), 0);
             res.mix_plan.kind = ReadoutOnlyMixPlan::Kind::Fair;
             res.mix_plan.fair_prob_approx = 1.0;
             res.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             return res;
         }
         if (sf.status == "EXACT") {
-            res.has_exact_exp_o = true;
-            res.exact_exp_o = eval_sparse_fourier_mu0(sf);
+            BigInt mu_a, mu_b;
+            int mu_exp2 = 0;
+            eval_sparse_fourier_exact_mu(sf, mu_a, mu_b, mu_exp2);
+            set_exact_mu_from_bigints(res, std::move(mu_a), std::move(mu_b), mu_exp2);
+            if (opts.stop_on_exact_mean) {
+                res.method = "exact_fourier";
+                res.w_sim = 0;
+                res.w_ret = 0;
+                res.w_phys_held = 0;
+                res.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                return res;
+            }
             res.has_c_mix = true;
             res.mix_plan = build_mix_plan_from_fourier(
                 sf, res.c_mix1_le_1, res.c_mix2_le_1, res.c_mix1, res.c_mix2);

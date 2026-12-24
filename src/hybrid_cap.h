@@ -298,6 +298,9 @@ struct CapOptions {
     // leaf stopping with FAIR_DROP) inside Task 2 --cap. Clifford+T, m=1 only.
     bool readout_only_m1 = false;
     int ro_max_states = 200000;
+    // If true under readout_only_m1, bypass the zero-shot exact Fourier analytic mean return
+    // and execute the compiled readout-only quantum/tree sampler for benchmarking.
+    bool ro_force_sample = false;
     // test hooks (controls; never set by main)
     bool ctrl_flip_z_sign = false;   // wrong quasi-probability weight
     bool ctrl_identity_select = false;   // non-robust selection
@@ -352,6 +355,12 @@ struct CapResult {
     int ro_w_sim_max = -1;
     int ro_leaves_total = 0;
     bool ro_baseline_fallback = false;
+    bool ro_exact_mean = false;
+    std::string ro_exact_mu_a_hex;
+    std::string ro_exact_mu_b_hex;
+    int ro_exact_mu_exp2 = 0;
+    int ro_fourier_peak_entries = 0;
+    int ro_fourier_support = 0;
     std::vector<double> xi;      // per-sample values (sign * weight * (-1)^bit)
 };
 

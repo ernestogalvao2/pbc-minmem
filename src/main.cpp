@@ -207,6 +207,9 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                     m=1 only; falls back cleanly when ineligible or unimproved)\n"
         << "  --ro-max-states N  State cap for --readout-only-m1 L2/Fourier passes\n"
         << "                     (default 200000, 1000..10000000)\n"
+        << "  --ro-force-sample  In Task 2 --cap --readout-only-m1, bypass the zero-shot\n"
+        << "                     exact Fourier analytic mean and run the RO quantum/tree\n"
+        << "                     sampler instead (for benchmarking quantum execution)\n"
         << "  --nf-tree          Write the normal-form PBC tree (reference branch, types,\n"
         << "                     branchers, adaptive layers) to <dir>/output/NF_tree.txt\n"
         << "  --sv-mode M        Statevector representation of the magic register (Task 1 --mbqc\n"
@@ -383,6 +386,7 @@ int main(int argc, char* argv[]) {
     bool readout_only_m1 = false;
     int ro_max_states = 200000;
     bool ro_max_states_set = false;
+    bool ro_force_sample = false;
 
     // Parse task flag
     if (match(argv[1], "--task1")) {
@@ -537,6 +541,8 @@ int main(int argc, char* argv[]) {
             } else if (match(argv[i], "--ro-max-states")) {
                 ro_max_states = parse_int_arg(require_value(i, argc, argv, "--ro-max-states"), "--ro-max-states");
                 ro_max_states_set = true;
+            } else if (match(argv[i], "--ro-force-sample")) {
+                ro_force_sample = true;
             } else if (match(argv[i], "--mbqc")) {
                 use_mbqc = true;
                 use_mbqc_set = true;
@@ -638,6 +644,8 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("--cap supports --complete-readouts joint (default) or z");
         if (ro_max_states_set && !readout_only_m1)
             throw std::invalid_argument("--ro-max-states requires --readout-only-m1");
+        if (ro_force_sample && (!readout_only_m1 || task1 || cap_live < 0))
+            throw std::invalid_argument("--ro-force-sample requires --task2 --cap --readout-only-m1");
         if (ro_max_states < 1000 || ro_max_states > 10000000)
             throw std::invalid_argument("--ro-max-states must be between 1000 and 10000000");
         if (readout_only_m1 && (vq_given || max_magic >= 0 || (!task1 && cap_live < 0)))
@@ -920,7 +928,13 @@ int main(int argc, char* argv[]) {
                        << ",\"n_block_tri\":" << ro_res.n_block_tri;
                 }
                 if (ro_res.has_exact_exp_o) {
-                    js << ",\"exact_exp_o\":" << std::setprecision(9) << ro_res.exact_exp_o;
+                    js << ",\"exact_exp_o\":" << std::setprecision(17) << ro_res.exact_exp_o
+                       << ",\"exact_prob1\":" << std::setprecision(17) << ro_res.exact_prob1;
+                    if (ro_res.exact_mu.valid) {
+                        js << ",\"exact_mu_a_hex\":\"" << json_escape(ro_res.exact_mu.a_hex) << "\""
+                           << ",\"exact_mu_b_hex\":\"" << json_escape(ro_res.exact_mu.b_hex) << "\""
+                           << ",\"exact_mu_exp2\":" << ro_res.exact_mu.exp2;
+                    }
                 }
                 js << "}";
             };
@@ -1408,6 +1422,7 @@ int main(int argc, char* argv[]) {
             o.rus_cap = rus_cap;
             o.readout_only_m1 = readout_only_m1;
             o.ro_max_states = ro_max_states;
+            o.ro_force_sample = ro_force_sample;
             if (!cap_observables_path.empty()) {
                 // Determine qubit count from normalized input circuit header.
                 int n_q = 0;
@@ -1614,10 +1629,16 @@ int main(int argc, char* argv[]) {
                 out << "Readout-only m=1 (--readout-only-m1): method=" << r.ro_method
                     << "  eligible=" << (r.ro_eligible ? "true" : "false")
                     << "  used=" << (r.ro_used ? "true" : "false")
+                    << "  exact_mean=" << (r.ro_exact_mean ? "true" : "false")
                     << "  leaves=" << r.ro_leaves_total
                     << "  fair_dropped=" << r.ro_fair_dropped
                     << "  w_sim_max=" << r.ro_w_sim_max
                     << "  baseline_fallback=" << (r.ro_baseline_fallback ? "true" : "false");
+                if (r.ro_exact_mean) {
+                    out << "  exact_mu_hex=(" << r.ro_exact_mu_a_hex << "," << r.ro_exact_mu_b_hex
+                        << ",2^" << r.ro_exact_mu_exp2 << ")"
+                        << "  fourier_peak=" << r.ro_fourier_peak_entries;
+                }
                 if (!r.ro_skip_reason.empty())
                     out << "  skip_reason=\"" << r.ro_skip_reason << "\"";
                 out << "\n";
@@ -1670,8 +1691,15 @@ int main(int argc, char* argv[]) {
                    << ",\"hw_cost_before\":" << r.hw_cost_before
                    << ",\"hw_cost_after\":" << r.hw_cost_after;
                 if (!null_backend) {
-                    js << ",\"probability\":" << r.probability
-                       << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability);
+                    if (r.ro_exact_mean) {
+                        js << std::setprecision(15)
+                           << ",\"probability\":" << r.probability
+                           << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability)
+                           << std::setprecision(6);
+                    } else {
+                        js << ",\"probability\":" << r.probability
+                           << ",\"expectation_z\":" << (1.0 - 2.0 * r.probability);
+                    }
                 }
                 js << ",\"offline_plan_ms\":" << std::setprecision(3) << (r.plan_time_s * 1e3)
                    << ",\"total_wall_s\":" << std::setprecision(6) << r.total_time_s;
@@ -1697,12 +1725,20 @@ int main(int argc, char* argv[]) {
                     js << ",\"readout_only_m1\":{\"used\":" << (r.ro_used ? "true" : "false")
                        << ",\"eligible\":" << (r.ro_eligible ? "true" : "false")
                        << ",\"method\":\"" << json_escape(r.ro_method) << "\""
+                       << ",\"exact_mean\":" << (r.ro_exact_mean ? "true" : "false")
                        << ",\"skip_reason\":\"" << json_escape(r.ro_skip_reason) << "\""
                        << ",\"fair_dropped\":" << r.ro_fair_dropped
                        << ",\"w_sim_max\":" << r.ro_w_sim_max
                        << ",\"leaves_total\":" << r.ro_leaves_total
-                       << ",\"baseline_fallback\":" << (r.ro_baseline_fallback ? "true" : "false")
-                       << "}";
+                       << ",\"fourier_peak_entries\":" << r.ro_fourier_peak_entries
+                       << ",\"fourier_support\":" << r.ro_fourier_support
+                       << ",\"baseline_fallback\":" << (r.ro_baseline_fallback ? "true" : "false");
+                    if (r.ro_exact_mean) {
+                        js << ",\"exact_mu_a_hex\":\"" << json_escape(r.ro_exact_mu_a_hex) << "\""
+                           << ",\"exact_mu_b_hex\":\"" << json_escape(r.ro_exact_mu_b_hex) << "\""
+                           << ",\"exact_mu_exp2\":" << r.ro_exact_mu_exp2;
+                    }
+                    js << "}";
                 }
                 js << "}";
                 write_json_file(js.str());

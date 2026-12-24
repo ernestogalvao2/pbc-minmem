@@ -42,7 +42,15 @@ struct ReadoutOnlyM1Options {
     int adapt_block_max_depth = 2;
     int adapt_block_top_k = 3;
     bool allow_jit_fallback = true;
+    bool stop_on_exact_mean = false; // Stop immediately after exact Fourier triple (Task 2 exact mean).
     bool drop_aux_buggy_test = false; // Negative control only; never set in production.
+};
+
+struct ExactDyadicSqrt2 {
+    bool valid = false;
+    std::string a_hex = "0"; // signed hex integer A (optional leading '-', never "-0")
+    std::string b_hex = "0"; // signed hex integer B (optional leading '-', never "-0")
+    int exp2 = 0;            // normalized denominator exponent D >= 0; value = (A + B*sqrt(2)) / 2^D
 };
 
 struct ReadoutOnlyPauli {
@@ -182,6 +190,8 @@ struct ReadoutOnlyM1Result {
     // Exact analytic <O> = P(0) - P(1) on |T>^t (available for triv0, fair, or exact Fourier)
     bool has_exact_exp_o = false;
     double exact_exp_o = 0.0;
+    double exact_prob1 = 0.5;
+    ExactDyadicSqrt2 exact_mu;
 
     // Compiled plan artifacts
     ReadoutOnlyMixPlan mix_plan;

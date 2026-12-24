@@ -1841,11 +1841,19 @@ def _two_sample_z_t2(
     p1: Optional[float], l1_1: Optional[float], n1: int,
     p2: Optional[float], l1_2: Optional[float], n2: int,
 ) -> Optional[float]:
-    """Conservative two-sample z-score for signed quasiprobability estimates:
-    Var(p_hat) <= L1^2 / (4 N) for each arm."""
-    if p1 is None or p2 is None or l1_1 is None or l1_2 is None or n1 <= 0 or n2 <= 0:
+    """Conservative z-score for signed quasiprobability estimates:
+    Var(p_hat) <= L1^2 / (4 N) for each sampled arm, and 0 for an exact zero-shot arm (N=0, L1=0)."""
+    if p1 is None or p2 is None or l1_1 is None or l1_2 is None:
         return None
-    se = math.hypot(l1_1 / (2.0 * math.sqrt(n1)), l1_2 / (2.0 * math.sqrt(n2)))
+    if n1 < 0 or n2 < 0:
+        return None
+    if n1 == 0 and l1_1 != 0.0:
+        return None
+    if n2 == 0 and l1_2 != 0.0:
+        return None
+    se1 = 0.0 if n1 == 0 else l1_1 / (2.0 * math.sqrt(n1))
+    se2 = 0.0 if n2 == 0 else l1_2 / (2.0 * math.sqrt(n2))
+    se = math.hypot(se1, se2)
     if se <= 0.0:
         return 0.0 if abs(p1 - p2) < 1e-12 else None
     return round((p1 - p2) / se, 3)
@@ -1978,14 +1986,26 @@ def run_section_readout_only_m1(out_dir: Path, quick: bool = False) -> None:
              "--precision", "0.05", "--confidence", "0.99", "--seed", "42", "--threads", "1"],
             timeout_s=60.0,
         )
+        ro_samp = run_pbc_json(
+            qasm, "--task2",
+            ["--cap", str(cap_val), "--adaptive", "--opt-sampling", "--readout-only-m1",
+             "--ro-force-sample",
+             "--precision", "0.05", "--confidence", "0.99", "--seed", "42", "--threads", "1"],
+            timeout_s=60.0,
+        )
         rb = ro.get("readout_only_m1", {})
+        rbs = ro_samp.get("readout_only_m1", {})
         nb = int(base.get("samples", 0) or 0) if base["status"] == "ok" else 0
         nr = int(ro.get("samples", 0) or 0) if ro["status"] == "ok" else 0
+        ns = int(ro_samp.get("samples", 0) or 0) if ro_samp["status"] == "ok" else 0
         pb = base.get("probability") if base["status"] == "ok" else None
         pr = ro.get("probability") if ro["status"] == "ok" else None
+        ps = ro_samp.get("probability") if ro_samp["status"] == "ok" else None
         lb = base.get("l1_norm") if base["status"] == "ok" else None
         lr = ro.get("l1_norm") if ro["status"] == "ok" else None
+        ls = ro_samp.get("l1_norm") if ro_samp["status"] == "ok" else None
         z = _two_sample_z_t2(pr, lr, nr, pb, lb, nb)
+        z_samp = _two_sample_z_t2(ps, ls, ns, pb, lb, nb)
         row = {
             "circuit": name,
             "cap": cap_val,
@@ -1998,6 +2018,11 @@ def run_section_readout_only_m1(out_dir: Path, quick: bool = False) -> None:
             "base_prob": pb,
             "ro_status": ro["status"],
             "ro_method": rb.get("method"),
+            "ro_exact_mean": rb.get("exact_mean"),
+            "ro_exact_mu_a_hex": rb.get("exact_mu_a_hex"),
+            "ro_exact_mu_b_hex": rb.get("exact_mu_b_hex"),
+            "ro_exact_mu_exp2": rb.get("exact_mu_exp2"),
+            "ro_fourier_peak_entries": rb.get("fourier_peak_entries"),
             "ro_l1": ro.get("l1_norm"),
             "ro_samples": ro.get("samples"),
             "ro_n_compiled": ro.get("n_compiled"),
@@ -2008,14 +2033,25 @@ def run_section_readout_only_m1(out_dir: Path, quick: bool = False) -> None:
             "ro_wall_ms": ro.get("subproc_wall_ms"),
             "ro_prob": pr,
             "z_score": z,
+            "ro_samp_status": ro_samp["status"],
+            "ro_samp_method": rbs.get("method"),
+            "ro_samp_l1": ro_samp.get("l1_norm"),
+            "ro_samp_samples": ro_samp.get("samples"),
+            "ro_samp_live_max": ro_samp.get("live_max"),
+            "ro_samp_n_over_cap": ro_samp.get("n_over_cap"),
+            "ro_samp_fair_dropped": rbs.get("fair_dropped"),
+            "ro_samp_baseline_fallback": rbs.get("baseline_fallback"),
+            "ro_samp_wall_ms": ro_samp.get("subproc_wall_ms"),
+            "ro_samp_prob": ps,
+            "z_score_samp": z_samp,
         }
         t2_rows.append(row)
         print(
             f"  [RO-T2] {name:20s} cap={cap_val} base={row['base_status']} L1={row['base_l1']} "
-            f"({row['base_samples']}) -> ro={row['ro_method']} L1={row['ro_l1']} "
-            f"({row['ro_samples']}) live={row['ro_live_max']}/{cap_val} "
-            f"over={row['ro_n_over_cap']} fair_drop={row['ro_fair_dropped']} "
-            f"fb={row['ro_baseline_fallback']} z={z}",
+            f"({row['base_samples']}) -> ro={row['ro_method']} exact={row['ro_exact_mean']} "
+            f"L1={row['ro_l1']} ({row['ro_samples']}) live={row['ro_live_max']}/{cap_val} "
+            f"wall={row['ro_wall_ms']}ms z={z} | samp={row['ro_samp_method']} "
+            f"L1={row['ro_samp_l1']} ({row['ro_samp_samples']}) z_s={z_samp}",
             flush=True,
         )
 

@@ -149,11 +149,18 @@ check "--readout-only-m1 rejected with --over-cap" $? "$out"
 out=$(errmsg --task2 "$W/" aux --cap 1 --precision 0.2 --readout-only-m1 --observables "$W/aux.qasm"); echo "$out" | grep -q "cannot be combined"
 check "--readout-only-m1 rejected with --observables" $? "$out"
 out=$("$BIN" --task2 "$W/" aux --cap 1 --precision 0.05 --opt-sampling --readout-only-m1 --seed 11 --threads 1 --json - 2>/dev/null); rc=$?
-{ [ $rc -eq 0 ] && echo "$out" | grep -q '"task":"task2_cap"' && echo "$out" | grep -q '"readout_only_m1":{"used":true'; }
-check "--task2 --cap --readout-only-m1 on aux.qasm emits JSON block" $? "rc=$rc: $out"
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"task":"task2_cap"' && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"exact_mean":true' && echo "$out" | grep -q '"samples":0'; }
+check "--task2 --cap --readout-only-m1 on aux.qasm returns exact zero-shot mean" $? "rc=$rc: $out"
 out=$("$BIN" --task2 examples/paper/mixed_synth.qasm --cap 2 --precision 0.05 --opt-sampling --readout-only-m1 --seed 42 --threads 1 --json - 2>/dev/null); rc=$?
-{ [ $rc -eq 0 ] && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"method":"adapt_block2"' && echo "$out" | grep -q '"l1_norm":1.000000'; }
-check "--task2 --cap 2 --readout-only-m1 on mixed_synth.qasm achieves L1=1.000 (adapt_block2)" $? "rc=$rc: $out"
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"method":"exact_fourier"' && echo "$out" | grep -q '"exact_mean":true' && echo "$out" | grep -q '"exact_mu_a_hex":"0"' && echo "$out" | grep -q '"exact_mu_b_hex":"-1"' && echo "$out" | grep -q '"exact_mu_exp2":3' && echo "$out" | grep -q '"samples":0'; }
+check "--task2 --cap 2 --readout-only-m1 on mixed_synth.qasm returns exact (-sqrt2/8) with 0 shots" $? "rc=$rc: $out"
+out=$("$BIN" --task2 examples/paper/mixed_synth.qasm --cap 2 --precision 0.05 --opt-sampling --readout-only-m1 --ro-force-sample --seed 42 --threads 1 --json - 2>/dev/null); rc=$?
+{ [ $rc -eq 0 ] && echo "$out" | grep -q '"readout_only_m1":{"used":true' && echo "$out" | grep -q '"method":"adapt_block2"' && echo "$out" | grep -q '"exact_mean":false' && echo "$out" | grep -q '"l1_norm":1.000000'; }
+check "--task2 --cap 2 --readout-only-m1 --ro-force-sample on mixed_synth.qasm runs adapt_block2 (L1=1.000)" $? "rc=$rc: $out"
+out=$(errmsg --task1 "$W/" aux --readout-only-m1 --ro-force-sample --shots 10); echo "$out" | grep -q "requires --task2 --cap --readout-only-m1"
+check "--ro-force-sample rejected in Task 1" $? "$out"
+out=$(errmsg --task2 "$W/" aux --cap 1 --precision 0.1 --ro-force-sample); echo "$out" | grep -q "requires --task2 --cap --readout-only-m1"
+check "--ro-force-sample rejected without --readout-only-m1" $? "$out"
 
 echo "Default Task 1 pipeline (--mbqc) and --legacy-string fallback"
 out=$("$BIN" --task1 "$W/" aux --shots 20 --seed 7 --json - 2>/dev/null); rc=$?

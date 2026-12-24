@@ -3846,6 +3846,12 @@ inline void copy_ro_telemetry(CapResult& dst, const CapResult& src) {
     dst.ro_w_sim_max = src.ro_w_sim_max;
     dst.ro_leaves_total = src.ro_leaves_total;
     dst.ro_baseline_fallback = src.ro_baseline_fallback;
+    dst.ro_exact_mean = src.ro_exact_mean;
+    dst.ro_exact_mu_a_hex = src.ro_exact_mu_a_hex;
+    dst.ro_exact_mu_b_hex = src.ro_exact_mu_b_hex;
+    dst.ro_exact_mu_exp2 = src.ro_exact_mu_exp2;
+    dst.ro_fourier_peak_entries = src.ro_fourier_peak_entries;
+    dst.ro_fourier_support = src.ro_fourier_support;
 }
 
 int64_t ro_sample_count(double z_eff, const CapOptions& opt) {
@@ -3882,6 +3888,11 @@ struct RoFlatNode {
 CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string& circuit,
                                   const CapOptions& opt,
                                   std::chrono::steady_clock::time_point wall0) {
+    if (!(opt.precision > 0.0 && opt.precision < 1.0))
+        throw std::invalid_argument("--cap: precision must lie strictly between 0 and 1");
+    if (!(opt.confidence > 0.0 && opt.confidence < 1.0))
+        throw std::invalid_argument("--cap: confidence must lie strictly between 0 and 1");
+
     CapOptions base_opt = opt;
     base_opt.readout_only_m1 = false;
 
@@ -3903,13 +3914,23 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         : static_cast<uint64_t>(opt.seed);
     const unsigned eval_seed = static_cast<unsigned>(base_seed ? base_seed : 7ULL);
 
+    const bool allow_exact_bypass =
+        !opt.ro_force_sample &&
+        !opt.backend &&
+        !opt.ctrl_flip_z_sign &&
+        !opt.ctrl_identity_select &&
+        !opt.ctrl_reject_leaves;
+
     // Layer 1: Root B1+B2 fast path with full opt.ro_max_states.
     ReadoutOnlyM1Options root_opts;
     root_opts.max_states_l2 = opt.ro_max_states;
     root_opts.max_states_fourier = opt.ro_max_states;
     root_opts.branch_samples = 8;
     root_opts.eval_seed = eval_seed;
+    root_opts.stop_on_exact_mean = allow_exact_bypass;
     auto ro_root = std::make_shared<ReadoutOnlyM1Result>(compile_readout_only_m1_prog(prog, root_opts));
+    ro_meta.ro_fourier_peak_entries = ro_root->fourier_peak_entries;
+    ro_meta.ro_fourier_support = ro_root->fourier_support;
 
     auto make_fair_result = [&](int fair_cnt, int leaves_cnt, int w_joint_root,
                                 int t_after_gf) {
@@ -3920,6 +3941,12 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         res.ro_fair_dropped = fair_cnt;
         res.ro_w_sim_max = 0;
         res.ro_leaves_total = leaves_cnt;
+        res.ro_exact_mean = true;
+        res.ro_exact_mu_a_hex = "0";
+        res.ro_exact_mu_b_hex = "0";
+        res.ro_exact_mu_exp2 = 0;
+        res.ro_fourier_peak_entries = ro_root->fourier_peak_entries;
+        res.ro_fourier_support = ro_root->fourier_support;
         res.t_in = prog.magic_in;
         res.t_opt = prog.magic_in;
         res.t_red = t_after_gf;
@@ -3932,6 +3959,12 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         res.live_max = 0;
         res.n_over_cap = 0;
         res.n_compiled = 0;
+        res.rus_cap_used = opt.rus_cap;
+        res.rus_max_ladders = 0;
+        res.rus_sys_error_bound = 0.0;
+        res.rus_stat_precision = opt.precision;
+        res.rus_guarantee_valid = true;
+        res.static_samples_ref_status = "not_computed";
         const double elapsed = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - wall0).count();
         res.plan_time_s = elapsed;
@@ -3943,7 +3976,46 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         return make_fair_result(1, 1, ro_root->w_joint, prog.magic_out);
     }
 
-    // Validate precision/confidence upfront (matching standard hybrid_cap).
+    if (allow_exact_bypass && ro_root->has_exact_exp_o && ro_root->exact_mu.valid) {
+        CapResult res;
+        res.ro_used = true;
+        res.ro_eligible = true;
+        res.ro_method = (ro_root->method == "triv0") ? "triv0" : "exact_fourier";
+        res.ro_fair_dropped = 0;
+        res.ro_w_sim_max = 0;
+        res.ro_leaves_total = 1;
+        res.ro_exact_mean = true;
+        res.ro_exact_mu_a_hex = ro_root->exact_mu.a_hex;
+        res.ro_exact_mu_b_hex = ro_root->exact_mu.b_hex;
+        res.ro_exact_mu_exp2 = ro_root->exact_mu.exp2;
+        res.ro_fourier_peak_entries = ro_root->fourier_peak_entries;
+        res.ro_fourier_support = ro_root->fourier_support;
+        res.t_in = prog.magic_in;
+        res.t_opt = prog.magic_in;
+        res.t_red = prog.magic_out;
+        res.reg_base = ro_root->w_joint;
+        res.probability = ro_root->exact_prob1;
+        res.nr_samples = 0;
+        res.l1_norm = 0.0;
+        res.worst_reg = 0;
+        res.exact = true;
+        res.live_max = 0;
+        res.n_over_cap = 0;
+        res.n_compiled = 0;
+        res.rus_cap_used = opt.rus_cap;
+        res.rus_max_ladders = 0;
+        res.rus_sys_error_bound = 0.0;
+        res.rus_stat_precision = opt.precision;
+        res.rus_guarantee_valid = true;
+        res.static_samples_ref_status = "not_computed";
+        const double elapsed = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - wall0).count();
+        res.plan_time_s = elapsed;
+        res.total_time_s = elapsed;
+        return res;
+    }
+
+    // Validate precision/confidence and sample count upfront for sampled paths.
     (void)ro_sample_count(1.0, opt);
 
     if (ro_root->method == "triv0" ||
@@ -3959,6 +4031,8 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
         res.ro_fair_dropped = 0;
         res.ro_w_sim_max = ro_root->w_sim;
         res.ro_leaves_total = 1;
+        res.ro_fourier_peak_entries = ro_root->fourier_peak_entries;
+        res.ro_fourier_support = ro_root->fourier_support;
         res.t_in = prog.magic_in;
         res.t_opt = prog.magic_in;
         res.t_red = prog.magic_out;
@@ -4312,6 +4386,8 @@ CapResult try_readout_only_m1_cap(const std::string& file_loc, const std::string
     res.ro_fair_dropped = root_node->fair_leaves;
     res.ro_w_sim_max = root_node->w_sim_max;
     res.ro_leaves_total = root_node->leaves;
+    res.ro_fourier_peak_entries = ro_root->fourier_peak_entries;
+    res.ro_fourier_support = ro_root->fourier_support;
     res.t_in = prog.magic_in;
     res.t_opt = prog.magic_in;
     res.n_deleted = n_root_disc;

@@ -287,6 +287,7 @@ void check_bench_case(const std::string& label, const std::string& dir, const st
     opt.opt_sampling = true;
     opt.adaptive = true;
     opt.readout_only_m1 = true;
+    opt.ro_force_sample = !check_fair;
     opt.seed = seed;
     opt.num_threads = threads;
 
@@ -342,10 +343,10 @@ void test_benchmarks_and_regressions() {
         const auto br = cap::hybrid_cap("examples/paper/", "mixed_synth", base_opt);
         check(br.l1_norm > 3.0, "mixed_synth baseline cap=2 L1=" + std::to_string(br.l1_norm));
         check_bench_case("mixed_synth cap=2", "examples/paper/", "mixed_synth", 2, p_mixed, 1.000001, true);
-        // Threading determinism check on mixed_synth cap=2
+        // Threading determinism check on mixed_synth cap=2 (forced sampling path)
         cap::CapOptions t1 = base_opt, t2 = base_opt;
-        t1.readout_only_m1 = true; t1.num_threads = 1;
-        t2.readout_only_m1 = true; t2.num_threads = 2;
+        t1.readout_only_m1 = true; t1.ro_force_sample = true; t1.num_threads = 1;
+        t2.readout_only_m1 = true; t2.ro_force_sample = true; t2.num_threads = 2;
         const auto r1 = cap::hybrid_cap("examples/paper/", "mixed_synth", t1);
         const auto r2 = cap::hybrid_cap("examples/paper/", "mixed_synth", t2);
         check(r1.ro_method == "adapt_block2" && r1.nr_samples == 703,
@@ -467,6 +468,7 @@ void test_benchmarks_and_regressions() {
         opt.opt_sampling = true;
         opt.adaptive = true;
         opt.readout_only_m1 = true;
+        opt.ro_force_sample = true;
         opt.seed = 42;
         const auto r = cap::hybrid_cap(tmp.string() + "/", "fc_parity", opt);
         const double p_exact = exact_p1_from_qasm(tmp.string() + "/", "fc_parity");
@@ -490,6 +492,7 @@ void test_benchmarks_and_regressions() {
         opt1.opt_sampling = true;
         opt1.adaptive = true;
         opt1.readout_only_m1 = true;
+        opt1.ro_force_sample = true;
         opt1.num_threads = 1;
         std::set<double> probs1;
         cap::CapResult r1_s1, r1_s2;
@@ -533,6 +536,7 @@ void test_benchmarks_and_regressions() {
         opt2.opt_sampling = true;
         opt2.adaptive = true;
         opt2.readout_only_m1 = true;
+        opt2.ro_force_sample = true;
         opt2.num_threads = 1;
         std::set<double> probs2;
         cap::CapResult r2_s1, r2_s2;
@@ -570,12 +574,145 @@ void test_benchmarks_and_regressions() {
     fs::remove_all(tmp, ec);
 }
 
+void test_exact_fourier_zero_shot() {
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "pbc_test_task2_ro_exact";
+    fs::create_directories(tmp);
+
+    auto check_exact_case = [&](const std::string& label, const std::string& dir,
+                                const std::string& name, int cap,
+                                const std::string& want_a, const std::string& want_b, int want_d,
+                                double want_p1, const std::string& want_method = "exact_fourier") {
+        cap::CapOptions opt;
+        opt.cap = cap;
+        opt.precision = 0.05;
+        opt.confidence = 0.99;
+        opt.opt_sampling = true;
+        opt.adaptive = true;
+        opt.readout_only_m1 = true;
+        opt.seed = 42;
+        const cap::CapResult r = cap::hybrid_cap(dir, name, opt);
+        check(r.ro_eligible && r.ro_used && r.ro_exact_mean,
+              label + " exact_mean flag set");
+        check(r.ro_method == want_method,
+              label + " method=" + r.ro_method + " (want " + want_method + ")");
+        check(r.nr_samples == 0 && r.xi.empty() && r.live_max == 0 && r.n_over_cap == 0 &&
+                  r.l1_norm == 0.0 && r.n_compiled == 0 && r.worst_reg == 0,
+              label + " zero shots, zero live qubits, empty xi");
+        check(r.ro_exact_mu_a_hex == want_a && r.ro_exact_mu_b_hex == want_b &&
+                  r.ro_exact_mu_exp2 == want_d,
+              label + " triple=(" + r.ro_exact_mu_a_hex + "," + r.ro_exact_mu_b_hex + ",2^" +
+                  std::to_string(r.ro_exact_mu_exp2) + ") want (" + want_a + "," + want_b +
+                  ",2^" + std::to_string(want_d) + ")");
+        check(std::fabs(r.probability - want_p1) < 1e-14,
+              label + " p1=" + std::to_string(r.probability) + " want " + std::to_string(want_p1));
+        check(r.rus_guarantee_valid && std::fabs(r.rus_stat_precision - opt.precision) < 1e-12 &&
+                  r.static_samples_ref_status == "not_computed",
+              label + " metadata fields set cleanly");
+        std::cout << "  [exact] " << std::setw(22) << std::left << label
+                  << " (" << r.ro_exact_mu_a_hex << "," << r.ro_exact_mu_b_hex << ",2^"
+                  << r.ro_exact_mu_exp2 << ") p1=" << std::setprecision(12) << r.probability
+                  << " peak=" << r.ro_fourier_peak_entries << "\n";
+    };
+
+    // Verified exact Z[sqrt(2)]/2^D triples matching Session 5 independent check table.
+    check_exact_case("five_t cap=0", "examples/", "five_t", 0, "1", "0", 2, 0.375);
+    check_exact_case("e2e_ising8 cap=1", "tests/cap/", "e2e_ising8", 1, "3", "0", 3, 0.3125);
+    check_exact_case("mixed_synth cap=0", "examples/paper/", "mixed_synth", 0,
+                     "0", "-1", 3, 0.5 * (1.0 + M_SQRT2 / 8.0));
+    write_temp_qasm(tmp, "heis80_q40", make_single_meas_from_file("examples/large/heis1d_80_1.qasm", 40));
+    check_exact_case("heis1d_80_1[q40] c=1", tmp.string() + "/", "heis80_q40", 1, "3", "0", 2, 0.125);
+    check_exact_case("e2e_ising6x3 cap=1", "tests/cap/", "e2e_ising6x3", 1,
+                     "0", "27", 8, 0.5 * (1.0 - 39.0 * M_SQRT2 / 256.0));
+
+    // Exact triv0 endpoints: T gate on an unread qubit survives T-opt, then free_group deletes it
+    // leaving t_out=0, n_aux=0 (method="triv0") with deterministic 0 and deterministic 1.
+    write_temp_qasm(tmp, "det0",
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+        "h q[1];\nt q[1];\nh q[1];\nmeasure q[0] -> c[0];\n");
+    write_temp_qasm(tmp, "det1",
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+        "x q[0];\nh q[1];\nt q[1];\nh q[1];\nmeasure q[0] -> c[0];\n");
+    check_exact_case("det0 triv0", tmp.string() + "/", "det0", 0, "1", "0", 0, 0.0, "triv0");
+    check_exact_case("det1 triv0", tmp.string() + "/", "det1", 0, "-1", "0", 0, 1.0, "triv0");
+
+    // Non-fair circuit with exact zero ideal mean (tests exact (0,0,0) cancellation with zero noise).
+    // R0=X0 (+pi/4), R1=Z0 X1 (+pi/4), R2=Y0 X2 (+pi/4), R3=X0 (-pi/4), readout O=Y0:
+    // on ideal inputs (Y0,Z0) becomes (-1/2, 1/2) before R3, so R3 cancels <Y0> = -1/(2sqrt2)+1/(2sqrt2) = 0,
+    // while flipping port 3 gives <Y0> != 0 (so method="exact_fourier", not "fair").
+    write_temp_qasm(tmp, "zero_cancel",
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[3];\ncreg c[1];\n"
+        "h q[0];\nt q[0];\nh q[0];\n"
+        "h q[1];\ncx q[0],q[1];\nt q[1];\ncx q[0],q[1];\nh q[1];\n"
+        "sdg q[0];\nh q[0];\nh q[2];\ncx q[0],q[2];\nt q[2];\ncx q[0],q[2];\nh q[2];\nh q[0];\ns q[0];\n"
+        "h q[0];\ntdg q[0];\nh q[0];\n"
+        "sdg q[0];\nh q[0];\nmeasure q[0] -> c[0];\n");
+    {
+        cap::CapOptions opt;
+        opt.cap = 0;
+        opt.precision = 0.05;
+        opt.confidence = 0.99;
+        opt.readout_only_m1 = true;
+        const auto r = cap::hybrid_cap(tmp.string() + "/", "zero_cancel", opt);
+        check(r.ro_exact_mean && r.ro_method == "exact_fourier" &&
+                  r.ro_exact_mu_a_hex == "0" && r.ro_exact_mu_b_hex == "0" &&
+                  r.ro_exact_mu_exp2 == 0 && r.probability == 0.5 && r.nr_samples == 0,
+              "zero_cancel returns exact_fourier (0,0,0) and p1=0.5 with zero floating noise (got method=" +
+                  r.ro_method + " a=" + r.ro_exact_mu_a_hex + " b=" + r.ro_exact_mu_b_hex +
+                  " p1=" + std::to_string(r.probability) + ")");
+    }
+
+    // Capped Fourier spectrum MUST NOT return ro_exact_mean (must fall back to sampling).
+    {
+        cap::CapOptions opt;
+        opt.cap = 2;
+        opt.precision = 0.05;
+        opt.confidence = 0.99;
+        opt.opt_sampling = true;
+        opt.adaptive = true;
+        opt.readout_only_m1 = true;
+        opt.ro_max_states = 5; // below e2e_ising6x3 peak entries (42)
+        opt.seed = 42;
+        const auto r = cap::hybrid_cap("tests/cap/", "e2e_ising6x3", opt);
+        check(!r.ro_exact_mean && r.nr_samples > 0 && r.live_max <= 2 && r.n_over_cap == 0,
+              "capped ro_max_states=5 does not fabricate exact_mean and falls back safely");
+    }
+
+    // Option validation must still reject invalid precision/confidence even on exact circuits.
+    for (double bad_p : {0.0, -0.1, 1.0, 1.5}) {
+        cap::CapOptions opt;
+        opt.cap = 1;
+        opt.precision = bad_p;
+        opt.confidence = 0.99;
+        opt.readout_only_m1 = true;
+        bool threw = false;
+        try { (void)cap::hybrid_cap("examples/", "five_t", opt); }
+        catch (const std::invalid_argument&) { threw = true; }
+        check(threw, "invalid precision=" + std::to_string(bad_p) + " rejected on exact path");
+    }
+    for (double bad_c : {0.0, -0.5, 1.0, 1.5}) {
+        cap::CapOptions opt;
+        opt.cap = 1;
+        opt.precision = 0.05;
+        opt.confidence = bad_c;
+        opt.readout_only_m1 = true;
+        bool threw = false;
+        try { (void)cap::hybrid_cap("examples/", "five_t", opt); }
+        catch (const std::invalid_argument&) { threw = true; }
+        check(threw, "invalid confidence=" + std::to_string(bad_c) + " rejected on exact path");
+    }
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+}
+
 } // namespace
 
 int main() {
     std::cout << "=== test_task2_ro_m1 ===\n";
     test_virtualize_magic_event_vs_sv();
     test_strip_discards_prog();
+    test_exact_fourier_zero_shot();
     test_benchmarks_and_regressions();
     std::cout << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

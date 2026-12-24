@@ -81,6 +81,9 @@ Task 1 options (PBC compilation + simulation):
                      m=1 only; falls back cleanly when ineligible or unimproved)
   --ro-max-states N  State cap for --readout-only-m1 L2/Fourier passes
                      (default 200000, 1000..10000000)
+  --ro-force-sample  In Task 2 --cap --readout-only-m1, bypass the zero-shot
+                     exact Fourier analytic mean and run the RO quantum/tree
+                     sampler instead (for benchmarking quantum execution)
   --nf-tree          Write the normal-form PBC tree (reference branch, types,
                      branchers, adaptive layers) to <dir>/output/NF_tree.txt
   --sv-mode M        Statevector representation of the magic register (Task 1 --mbqc
