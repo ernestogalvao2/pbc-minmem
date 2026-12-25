@@ -54,9 +54,11 @@ Task 1 options (PBC compilation + simulation):
                      and every CS/CCZ block by its free subgroup: free parts measured
                      with auxiliary qubits, the rest restricted to the outcome
                      (classically controlled Clifford), all-free gates deleted;
-                     iterated. Rotations rz/p/u1: commuting same-axis rotations
-                     merged (snapping pi/4 multiples), deleted if free, else kept.
-                     Output law unchanged. Task 1 only; supersedes --free-gadgets
+                     iterated aux-free pre-closure also collapses commuting same-span
+                     CS/CS†/CCZ pairs up to diagonal Cliffords and merges commuting
+                     same-axis rz/p/u1 rotations (snapping pi/4 multiples), deleting
+                     free rotations. Output law unchanged. Task 1 only; supersedes
+                     --free-gadgets
   --two-sided        --free-groups, then measure early every product of readouts
                      that commutes with all magic gates still to come (auxiliary
                      qubits). Output law unchanged. Task 1 only

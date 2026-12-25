@@ -182,8 +182,11 @@ $(BUILDDIR)/graph_state.o: $(SRCDIR)/graph_state.cpp $(SRCDIR)/graph_state.h | $
 $(BUILDDIR)/pbc_compiler.o: $(SRCDIR)/pbc_compiler.cpp $(SRCDIR)/pbc_compiler.h $(SRCDIR)/pauli_operator.h $(SRCDIR)/qasm_parser.h $(SRCDIR)/statevector.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(MAIN_BIN): $(MAIN_SRC) $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) $(MAIN_SRC) $(OBJS) $(GRAPH_PBC_OBJ) $(LC_OPT_OBJ) -o $@
+# Note: onewqc, h_gadget, graph_state, and lc_optimizer remain as legacy C++ API modules
+# covered by unit tests (test_onewqc, test_h_gadget, test_graph_state, test_lc);
+# lc_optimizer is not linked into the main CLI binary (where --lc is rejected).
+$(MAIN_BIN): $(MAIN_SRC) $(HEADERS) $(OBJS) $(GRAPH_PBC_OBJ) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $(MAIN_SRC) $(OBJS) $(GRAPH_PBC_OBJ) -o $@
 
 pbc: $(MAIN_BIN)
 

@@ -746,13 +746,13 @@
       "pbc_minmem": {
         "status": "ok",
         "complete_readouts": "joint",
-        "w_peak": 20,
-        "t_out": 132,
-        "num_measured": 132.0,
-        "compile_ms": 39.684,
-        "shots_ms": 12272.428,
-        "total_ms": 12312.112,
-        "subproc_wall_ms": 12321.163
+        "w_peak": 17,
+        "t_out": 78,
+        "num_measured": 78.0,
+        "compile_ms": 29.88,
+        "shots_ms": 3717.594,
+        "total_ms": 3747.474,
+        "subproc_wall_ms": 3754.604
       },
       "clifft": {
         "status": "timeout",
