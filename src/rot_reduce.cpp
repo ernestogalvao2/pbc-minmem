@@ -1844,7 +1844,10 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 }
             }
 
-            // Exact same-axes commuting CS/CSdg/CCZ block merging (aux-free).
+            // Exact same-span commuting CS/CSdg/CCZ block merging (aux-free).
+            // Two CS/CSdg blocks sharing the same 2D unsigned Pauli span, or two CCZ blocks
+            // sharing the same 3D unsigned Pauli span (even under an arbitrary GL(k, F_2) basis
+            // change and Pauli sign flips), multiply to a diagonal Clifford up to global phase.
             std::vector<int> live_blk;
             for (int j = 0; j < static_cast<int>(gates.size()); ++j) {
                 const int ln = ops[gates[j].op].line;
@@ -1858,29 +1861,43 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 if (blk_used[g0]) continue;
                 const Gate& G0 = gates[g0];
                 const int k = static_cast<int>(G0.wires.size());
+                // Precompute all 2^k signed products P_tab[s] = prod_{v : (s>>v)&1} G0.axes[v].
+                // Since G0.axes pairwise commute and are Hermitian, every P_tab[s] is Hermitian.
+                SP P_tab[8];
+                P_tab[0] = unit_pauli(nw);
+                for (int s = 1; s < (1 << k); ++s) {
+                    const int lsb = __builtin_ctz(s);
+                    P_tab[s] = smul(P_tab[s ^ (1 << lsb)], G0.axes[lsb]);
+                }
                 for (size_t b2 = b + 1; b2 < live_blk.size(); ++b2) {
                     const int g1 = live_blk[b2];
                     if (blk_used[g1]) continue;
                     const Gate& G1 = gates[g1];
                     if (static_cast<int>(G1.wires.size()) != k) continue;
-                    int perm[3] = {-1, -1, -1};
+                    int mask[3] = {0, 0, 0};
                     int eta[3] = {1, 1, 1};
-                    bool used_u[3] = {false, false, false};
                     bool matched = true;
                     for (int u = 0; u < k; ++u) {
-                        int found = -1;
-                        for (int v = 0; v < k; ++v) {
-                            if (!used_u[v] && same_unsigned(G1.axes[u], G0.axes[v])) {
-                                found = v;
+                        int found = 0;
+                        for (int s = 1; s < (1 << k); ++s) {
+                            if (same_unsigned(G1.axes[u], P_tab[s])) {
+                                found = s;
                                 break;
                             }
                         }
-                        if (found < 0) { matched = false; break; }
-                        used_u[found] = true;
-                        perm[u] = found;
-                        eta[u] = rel_sign(G1.axes[u], G0.axes[found]);
+                        if (found == 0) { matched = false; break; }
+                        mask[u] = found;
+                        eta[u] = rel_sign(G1.axes[u], P_tab[found]);
                     }
                     if (!matched) continue;
+                    // Verify mask[0..k-1] form a basis of F_2^k (same k-dimensional span).
+                    if (k == 2) {
+                        if (mask[0] == mask[1]) continue;
+                    } else {
+                        if (mask[0] == mask[1] || mask[0] == mask[2] || mask[1] == mask[2] ||
+                            (mask[0] ^ mask[1] ^ mask[2]) == 0)
+                            continue;
+                    }
                     bool blocked = false;
                     for (int x = g0 + 1; x < g1 && !blocked; ++x) {
                         const int ln_x = ops[gates[x].op].line;
@@ -1897,7 +1914,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                     for (int x = 0; x < (1 << k); ++x) {
                         int y = 0;
                         for (int u = 0; u < k; ++u) {
-                            int bit_v = (x >> perm[u]) & 1;
+                            int bit_v = popc32(static_cast<uint32_t>(x & mask[u])) & 1;
                             if (eta[u] < 0) bit_v ^= 1;
                             y |= (bit_v << u);
                         }

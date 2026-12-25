@@ -18,7 +18,7 @@ Read `Histogram` as counts for the requested classical outputs. **Histogram bit-
 | Choice | Effect |
 | --- | --- |
 | `--mbqc` | Default Task 1 tableau-based measurement pipeline (uses `CompactTableau`; accepted explicitly for compatibility and optional in Task 2 `--vq`). Pass `--legacy-string` in Task 1 for the pre-MBQC string-tableau fallback. |
-| `--free-groups` | Merge commuting same-axis `T/T†` and `rz(θ)` rotations (snapping multiples of `π/4`), collapse commuting same-axes `CS/CS†/CCZ` Clifford pairs, and remove free parts with zero extra `c_aux` bits during iterated `aux_free` pre-closure before final group-level closure (`--group-rank-cap` default `63`, `1..63`). |
+| `--free-groups` | Merge commuting same-axis `T/T†` and `rz(θ)` rotations (snapping multiples of `π/4`), collapse commuting same-span `CS/CS†/CCZ` Clifford pairs, and remove free parts with zero extra `c_aux` bits during iterated `aux_free` pre-closure before final group-level closure (`--group-rank-cap` default `63`, `1..63`). |
 | `--two-sided` | Include the previous reductions and measure conserved output parities early. |
 | `--reorder` | Include both previous passes and search for a lower peak by commuting compatible operations. A heuristic search can retain the original order. |
 | `--target-width W` / `--opt OBJ` | With `--reorder`, allow peak live register up to `W` and optimize `width`, `area`, `max-age`, `cx`, or `feedback-depth`. |

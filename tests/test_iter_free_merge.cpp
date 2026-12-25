@@ -534,6 +534,96 @@ int main(int argc, char** argv) {
         if (!chk_case("q3_ccz_ccz", 3, {"h q[0]", "h q[1]", "h q[2]", "ccz q[0],q[1],q[2]", "ccz q[0],q[1],q[2]", "h q[0]", "h q[1]", "h q[2]"}, {0, 1, 2}, 0, 0)) return 1;
         if (!chk_case("q3_cs_cs", 2, {"h q[0]", "h q[1]", "cs q[0],q[1]", "cs q[0],q[1]", "h q[0]", "h q[1]"}, {0, 1}, 0, 0)) return 1;
         if (!chk_case("q3_cs_csdg", 2, {"h q[0]", "h q[1]", "cs q[0],q[1]", "csdg q[0],q[1]", "h q[0]", "h q[1]"}, {0, 1}, 0, 0)) return 1;
+        // Same-span CCZ/CS cancellation under GL(k, F_2) in-block CX mixing & Pauli sign flips.
+        if (!chk_case("q3_ccz_span_cx", 3,
+                      {"h q[0]", "h q[1]", "h q[2]", "ccz q[0],q[1],q[2]",
+                       "cx q[0],q[1]", "cx q[1],q[2]", "ccz q[0],q[1],q[2]",
+                       "h q[0]", "h q[1]", "h q[2]"},
+                      {0, 1, 2}, 0, 0)) return 1;
+        if (!chk_case("q3_ccz_span_signed", 4,
+                      {"h q[0]", "h q[1]", "h q[2]", "h q[3]", "s q[0]", "cx q[0],q[3]", "h q[1]",
+                       "ccz q[0],q[1],q[2]",
+                       "cx q[0],q[1]", "cx q[2],q[0]", "h q[1]", "s q[1]", "s q[1]", "h q[1]",
+                       "ccz q[0],q[1],q[2]",
+                       "cx q[3],q[2]", "h q[0]", "h q[1]", "h q[2]", "h q[3]"},
+                      {0, 1, 2, 3}, 0, 0)) return 1;
+        if (!chk_case("q3_ccz_span_triple", 3,
+                      {"h q[0]", "h q[1]", "h q[2]",
+                       "ccz q[0],q[1],q[2]", "cx q[0],q[1]", "ccz q[0],q[1],q[2]",
+                       "cx q[1],q[2]", "ccz q[0],q[1],q[2]",
+                       "h q[0]", "h q[1]", "h q[2]"},
+                      {0, 1, 2}, 0, 3)) return 1;
+        if (!chk_case("q3_ccz_span_blocked", 3,
+                      {"h q[0]", "h q[1]", "h q[2]",
+                       "ccz q[0],q[1],q[2]", "h q[0]", "t q[0]", "h q[0]",
+                       "cx q[0],q[1]", "ccz q[0],q[1],q[2]",
+                       "h q[0]", "h q[1]", "h q[2]"},
+                      {0, 1, 2}, 0, 7)) return 1;
+        if (!chk_case("q3_cs_span_cx", 3,
+                      {"h q[0]", "h q[1]", "h q[2]", "s q[0]", "cx q[2],q[1]",
+                       "cs q[0],q[1]", "cx q[0],q[1]", "cs q[0],q[1]",
+                       "h q[0]", "h q[1]", "h q[2]"},
+                      {0, 1, 2}, 0, 0)) return 1;
+        if (!chk_case("q3_cs_csdg_span_signed", 3,
+                      {"h q[0]", "h q[1]", "h q[2]", "cx q[0],q[2]",
+                       "cs q[0],q[1]", "cx q[1],q[0]", "h q[0]", "s q[0]", "s q[0]", "h q[0]",
+                       "csdg q[0],q[1]",
+                       "h q[0]", "h q[1]", "h q[2]"},
+                      {0, 1, 2}, 0, 0)) return 1;
+        // 25 randomized planted same-span CCZ and CS/CSdg pairs in arbitrary Clifford frames.
+        for (int idx = 0; idx < 25; ++idx) {
+            const int n = 4;
+            const bool is_ccz = (idx < 15);
+            const int k = is_ccz ? 3 : 2;
+            std::vector<std::string> body;
+            for (int q = 0; q < n; ++q) body.push_back("h q[" + std::to_string(q) + "]");
+            // Random prefix Clifford
+            for (int s = 0; s < 10; ++s) {
+                int g = static_cast<int>(rng() % 3);
+                int a = static_cast<int>(rng() % n);
+                if (g == 0) body.push_back("h q[" + std::to_string(a) + "]");
+                else if (g == 1) body.push_back("s q[" + std::to_string(a) + "]");
+                else {
+                    int b = static_cast<int>(rng() % (n - 1));
+                    if (b >= a) ++b;
+                    body.push_back("cx q[" + std::to_string(a) + "],q[" + std::to_string(b) + "]");
+                }
+            }
+            if (is_ccz) body.push_back("ccz q[0],q[1],q[2]");
+            else body.push_back(((rng() & 1) ? "cs" : "csdg") + std::string(" q[0],q[1]"));
+            // Random in-span GL(k, F_2) CX mixing + Z-basis bit flips (X = H S S H) + diagonal S
+            for (int s = 0; s < 6; ++s) {
+                int op = static_cast<int>(rng() % 3);
+                int a = static_cast<int>(rng() % k);
+                if (op == 0) {
+                    int b = static_cast<int>(rng() % (k - 1));
+                    if (b >= a) ++b;
+                    body.push_back("cx q[" + std::to_string(a) + "],q[" + std::to_string(b) + "]");
+                } else if (op == 1) {
+                    body.push_back("h q[" + std::to_string(a) + "]");
+                    body.push_back("s q[" + std::to_string(a) + "]");
+                    body.push_back("s q[" + std::to_string(a) + "]");
+                    body.push_back("h q[" + std::to_string(a) + "]");
+                } else {
+                    body.push_back("s q[" + std::to_string(a) + "]");
+                }
+            }
+            if (is_ccz) body.push_back("ccz q[0],q[1],q[2]");
+            else body.push_back(((rng() & 1) ? "cs" : "csdg") + std::string(" q[0],q[1]"));
+            // Random suffix Clifford
+            for (int s = 0; s < 8; ++s) {
+                int g = static_cast<int>(rng() % 3);
+                int a = static_cast<int>(rng() % n);
+                if (g == 0) body.push_back("h q[" + std::to_string(a) + "]");
+                else if (g == 1) body.push_back("s q[" + std::to_string(a) + "]");
+                else {
+                    int b = static_cast<int>(rng() % (n - 1));
+                    if (b >= a) ++b;
+                    body.push_back("cx q[" + std::to_string(a) + "],q[" + std::to_string(b) + "]");
+                }
+            }
+            if (!chk_case("q3_span_rand_" + std::to_string(idx), n, body, {0, 1, 2, 3}, 0, 0)) return 1;
+        }
         if (!chk_case("r1b_sole_t", 3, {"h q[0]", "h q[1]", "t q[2]", "h q[0]"}, {0, 1}, 0, 0)) return 1;
         std::filesystem::remove_all(tdir);
     }
