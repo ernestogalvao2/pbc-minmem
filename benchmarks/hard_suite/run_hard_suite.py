@@ -153,6 +153,8 @@ def run_task1_suite() -> List[Dict[str, Any]]:
                     "ro_c_mix2": ro.get("c_mix2"),
                     "ro_c_block": ro.get("c_block"),
                     "ro_fourier_status": ro.get("fourier_status"),
+                    "ro_fourier_support": ro.get("fourier_support"),
+                    "ro_exact_exp_o": ro.get("exact_exp_o"),
                 })
         rows.append(row)
         extra = f" | RO={row['ro_method']}/W={row['ro_w_sim']}/{row['ro_fourier_status']}" if "ro_method" in row else ""
@@ -161,7 +163,7 @@ def run_task1_suite() -> List[Dict[str, Any]]:
               + f" W={row['w_none']}/{row['w_two_sided']}/{row['w_reorder']} (ceil={ceil}, sat={row['sat_ratio']:.2f}){extra}", flush=True)
     return rows
 
-def run_task2_suite() -> List[Dict[str, Any]]:
+def run_task2_suite(task2_timeout: float = 20.0) -> List[Dict[str, Any]]:
     targets = [
         ("s4_hardest_ro_exact_n10_t42", "native_m1", None),
         ("randpauli_n12_t48_m1", "native_m1", None),
@@ -209,7 +211,7 @@ def run_task2_suite() -> List[Dict[str, Any]]:
                     "--precision", "0.05", "--confidence", "0.99",
                     "--max-v", "16", "--seed", "7", "--null-backend", "--json", "-",
                 ]
-                r = run_json(cmd, timeout=20.0)
+                r = run_json(cmd, timeout=task2_timeout)
                 rec: Dict[str, Any] = {
                     "name": name,
                     "obs_mode": obs_mode,
@@ -229,7 +231,8 @@ def run_task2_suite() -> List[Dict[str, Any]]:
                         "t_red": r.get("t_red"),
                     })
                 else:
-                    rec["error"] = r.get("error", "")[-180:]
+                    err_lines = [ln.strip() for ln in r.get("error", "").splitlines() if ln.strip()]
+                    rec["error"] = err_lines[-1] if err_lines else r.get("status", "error")
                 rows.append(rec)
                 if r["ok"]:
                     print(f"    cap={cap:2d}: ok  l1={rec.get('l1_norm')}  samples={rec.get('samples')} "
@@ -246,14 +249,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(REPO_ROOT / "build" / "hard_suite_results.json"))
     ap.add_argument("--skip-task2", action="store_true")
+    ap.add_argument("--timeout", type=float, default=20.0, help="Per-run Task 2 wall timeout in seconds")
     args = ap.parse_args()
     if not PBC_BIN.exists():
         raise FileNotFoundError(f"pbc binary not found at {PBC_BIN}")
     t0 = time.perf_counter()
     t1 = run_task1_suite()
-    t2 = [] if args.skip_task2 else run_task2_suite()
+    t2 = [] if args.skip_task2 else run_task2_suite(args.timeout)
     out = {
         "binary": str(PBC_BIN.relative_to(REPO_ROOT)),
+        "task2_timeout_s": args.timeout,
         "wall_s": round(time.perf_counter() - t0, 3),
         "task1": t1,
         "task2": t2,

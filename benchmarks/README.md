@@ -19,7 +19,7 @@ By default, every benchmark script writes under `build/` so archived datasets in
 
 - `paper-cpu.json`, `memory-cpu.json`, `sampling-cpu.json`, `hybrid-cpu.json`, `large-sampling-cpu.json`, `large-timing-cpu.json`: CPU cross-checks between fused and reference paths (`examples/*.py`), storing arguments, input/binary SHA-256 digests, histograms, and counts.
 - `software-paper-bench.json`: Controlled single-thread Task 1 ablation, Task 2 hybrid cap sweep, large-scale sampling / `--dummy` probes, and inter-step controller latency / lifetime profiles (`benchmarks/run_software_paper_bench.py`).
-- `bench_latency_vs_t.json`: Inter-step classical controller latency vs. growing $t$ at fixed $(n, W)$.
+- `bench_latency_vs_t.json`: Inter-step classical controller latency across growing depth $d$ at fixed $n$ (where $W$ also grows with $d$).
 - `bench_dp_fair.json`: Same-instance post-reduction exact bottleneck DP vs. beam-only, greedy-only, qubit-reuse-only, and combined `--reorder` (including multi-qubit blocks, partial-readout joint completion, and the 200-graph `gen_rankwidth_graph` stress suite).
 - `bench_hardware_inspired.json`: Hardware-inspired benchmark profiles (IBM Eagle/Heron kicked Ising, Harvard–QuEra 48-logical-qubit hIQP, Google Sycamore 53q OTOC), including Task 1 `xyz` vs. `joint` widths, Task 2 live-cap estimates, exact laptop simulations across 8 continuous $\theta_h$ angles, and arbitrary-width Regime-B profiles via `wide_profiler.py`.
 - `bench_sycamore_transition.json`: 10-seed Sycamore-inspired 53q OTOC transition ($N_D = 20 \dots 40$) with per-shot all-to-all and routed 2Q counts and single-clock hardware timing metrics.

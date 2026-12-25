@@ -7,7 +7,7 @@ is explicitly passed).
 
 Sections:
   1. latency   -> bench_latency_vs_t.json
-     Inter-step controller latency vs. growing T-count at fixed (n, W).
+     Inter-step controller latency vs. growing depth d at fixed n (W also grows with d).
   2. dp        -> bench_dp_fair.json
      Fair post-reduction exact bottleneck DP vs. beam-only, greedy-only,
      qubit-reuse-only, and combined --reorder (incl. five_t, mixed CS/CCZ,
@@ -171,16 +171,19 @@ def host_meta() -> Dict[str, Any]:
     }
 
 
-_TEMP_PATH_RE = re.compile(r"/(?:var/folders/[^\s\"']+/T|tmp)/[^\s\"'/]+/")
-
-
 def _sanitize_temp_paths(obj: Any) -> Any:
+    td_root = os.path.realpath(tempfile.gettempdir())
+    prefixes = sorted({td_root, tempfile.gettempdir(), "/private/tmp", "/tmp"}, key=len, reverse=True)
     if isinstance(obj, dict):
         return {k: _sanitize_temp_paths(v) for k, v in obj.items()}
     if isinstance(obj, list):
         return [_sanitize_temp_paths(x) for x in obj]
     if isinstance(obj, str):
-        return _TEMP_PATH_RE.sub("", obj)
+        s = obj
+        for pfx in prefixes:
+            if pfx and pfx in s:
+                s = re.sub(re.escape(pfx) + r"/[^/\s\"']+/", "", s)
+        return s
     return obj
 
 
@@ -443,7 +446,7 @@ def exact_19q_z62(qasm: str) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Section 1: Inter-step controller latency vs. growing t at fixed (n, W)
+# Section 1: Inter-step controller latency vs. growing depth d at fixed n (W also grows with d)
 # ---------------------------------------------------------------------------
 
 def run_section_latency(out_dir: Path, quick: bool = False) -> None:
@@ -497,7 +500,7 @@ def run_section_latency(out_dir: Path, quick: bool = False) -> None:
 
     save_json(out_dir / "bench_latency_vs_t.json", {
         "meta": host_meta(),
-        "description": "Inter-step classical controller latency vs. growing t at fixed (n, W) under NullBackend",
+        "description": "Inter-step classical controller latency across growing depth d at fixed n (W also grows with d) under NullBackend",
         "rows": rows,
     })
 
@@ -520,8 +523,8 @@ def run_section_dp_fair(out_dir: Path, quick: bool = False) -> None:
         ("Ising 3x3 d=1 (9q, 21T)", "structured_grid", gen_tfim2d(3, 3, 1), "off"),
         ("Ising 1D n=8 d=1 (8q, 15T)", "structured", gen_tfim1d(8, 1), "off"),
         ("Heis 1D n=6 d=1 (6q, 15T)", "structured", gen_heis1d(6, 1), "off"),
-        ("IBM Eagle Z62 d=3 LC (10q)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "xyz"),
-        ("IBM Eagle Z62 d=3 LC (10q, joint)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "joint"),
+        ("IBM Eagle Z62 d=3 LC (7q)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "xyz"),
+        ("IBM Eagle Z62 d=3 LC (7q, joint)", "hardware_inspired", generate_ibm_ising_qasm(chip="eagle127", steps=3, observable_name="Z62", theta="pi4", lightcone_prune=True)[0], "joint"),
     ]
     for s in (5, 11, 17, 19, 23):
         cases.append((f"RQC 5x5 10T s={s}", "rqc_5x5", gen_rqc_5x5(10, s), "off"))
@@ -906,7 +909,7 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                 if rr:
                     shot_ms_vals.append(rr["shot_ms"])
                     age_t2_vals.append(rr["max_age_over_t2"])
-                    proxy_vals.append(rr.get("heuristic_error_proxy", 0.0))
+                    proxy_vals.append(rr.get("heuristic_survival_proxy", 0.0))
                 per_seed.append({
                     "nd": nd, "mode": mode, "seed": s,
                     "input_sha256": d["input_sha256"],
@@ -925,7 +928,7 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                     "sc_max_age_us": rr.get("max_age_us"),
                     "sc_max_age_over_t2": rr.get("max_age_over_t2"),
                     "sc_hw_only_max_age_over_t2": rr.get("hw_only_max_age_over_t2"),
-                    "sc_heuristic_error_proxy": rr.get("heuristic_error_proxy"),
+                    "sc_heuristic_survival_proxy": rr.get("heuristic_survival_proxy"),
                     "effective_pivot_policy": rr.get("effective_pivot_policy", d.get("pivot_policy")),
                     "host_ctrl_us": rr.get("host_ctrl_us"),
                     "routing_ctrl_us_mean": rr.get("routing_ctrl_us_mean"),
@@ -958,7 +961,7 @@ def run_section_sycamore(out_dir: Path, quick: bool = False) -> None:
                     "beats_native_2q_routed": med_rcx < native_2q_ref,
                     "sc_shot_ms_median": round(statistics.median(shot_ms_vals), 4) if shot_ms_vals else None,
                     "sc_max_age_over_t2_median": round(statistics.median(age_t2_vals), 4) if age_t2_vals else None,
-                    "sc_heuristic_error_proxy_median": round(statistics.median(proxy_vals), 6) if proxy_vals else None,
+                    "sc_heuristic_survival_proxy_median": round(statistics.median(proxy_vals), 6) if proxy_vals else None,
                     "effective_pivot_policy": per_seed[-1].get("effective_pivot_policy") if per_seed else None,
                     "timing_components": per_seed[-1].get("timing_components") if per_seed else None,
                 }
@@ -1013,9 +1016,9 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
 
     cpu_scaling: Dict[str, Any] = {}
     for key, qasm, shots, thread_list, base_flags in scaling_specs:
-        cpu_scaling[key] = {"input_sha256": sha16(qasm), "shots": shots, "repeats": repeats, "by_threads": {}}
+        n_rep = 3 if (not quick and key in ("harvard_hiqp_48_1000", "ising1d_100_3_10k")) else repeats
+        cpu_scaling[key] = {"input_sha256": sha16(qasm), "shots": shots, "repeats": n_rep, "by_threads": {}}
         for thr in thread_list:
-            n_rep = 3 if (not quick and key in ("harvard_hiqp_48_1000", "ising1d_100_3_10k")) else repeats
             runs = []
             for rep in range(n_rep):
                 flags = base_flags + ["--shots", str(shots), "--threads", str(thr), "--seed", "7"]
@@ -1162,13 +1165,13 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
                 "max_age_us": rr.get("max_age_us"),
                 "max_age_over_t2": rr.get("max_age_over_t2"),
                 "hw_only_max_age_over_t2": rr.get("hw_only_max_age_over_t2"),
-                "heuristic_error_proxy": rr.get("heuristic_error_proxy"),
+                "heuristic_survival_proxy": rr.get("heuristic_survival_proxy"),
             }
             rec = routing[cname]["architectures"][arch]
             print(
                 f"  [5C route] {cname:14s} {arch:13s}: cx_ov={rec['cx_overhead']:.2f}x "
                 f"routed_cx/sh={rec['routed_cx_per_shot']:.1f} shot={rec['shot_ms']}ms "
-                f"age/T2={rec['max_age_over_t2']} proxy={rec['heuristic_error_proxy']}",
+                f"age/T2={rec['max_age_over_t2']} proxy={rec['heuristic_survival_proxy']}",
                 flush=True,
             )
 
@@ -1190,24 +1193,26 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
                     plat_rows = []
                     for ln in p.stdout.splitlines():
                         m = re.match(
-                            r"^(.+?)\s{2,}([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*$",
+                            r"^(.+?)\s{2,}([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s*$",
                             ln,
                         )
                         if m and not m.group(1).startswith("---"):
                             plat_rows.append({
                                 "platform": m.group(1).strip(),
                                 "shot_ms": float(m.group(2)),
-                                "mean_age_us": float(m.group(3)),
-                                "max_age_us": float(m.group(4)),
-                                "max_age_over_t2": float(m.group(5)),
+                                "hw_only_shot_ms": float(m.group(3)),
+                                "mean_age_us": float(m.group(4)),
+                                "max_age_us": float(m.group(5)),
+                                "max_age_over_t2": float(m.group(6)),
                             })
+                    clean_stdout = p.stdout.replace(td + "/", "").replace(os.path.realpath(td) + "/", "")
                     platforms_demo[f"{cname}_{pol}"] = {
                         "circuit": str(cpath.relative_to(REPO)),
                         "input_sha256": sha256_file(cpath)[:16],
                         "shots": nshots,
                         "pivot_policy": pol,
                         "platforms": plat_rows,
-                        "raw_stdout": p.stdout,
+                        "raw_stdout": clean_stdout,
                     }
                     print(f"  [5D demo_adapter] {cname} ({pol}): {len(plat_rows)} platform rows parsed", flush=True)
 
@@ -1332,7 +1337,7 @@ def run_section_release_suite(out_dir: Path, quick: bool = False) -> None:
         "platforms_demo": platforms_demo,
         "task2": {
             "qwc_tfim6_15terms_cap2": qwc_res,
-            "hw_virt_ising6x3_cap3": hw_virt_rows,
+            "hw_virt_ising6x3_cap10": hw_virt_rows,
         },
         "noise_and_blast": {
             "exact_19q_exp_z": round(exact_z62, 6),
@@ -1605,6 +1610,7 @@ def run_section_external(
             cf_d = run_clifft_method(clifft_py, q_cf, s_use, timeout_s=60.0)
             clifft_rows.append({
                 "circuit": label,
+                "input_sha256": sha16(q_pbc),
                 "shots": s_use,
                 "pbc_minmem": pbc_s,
                 "clifft": cf_d,

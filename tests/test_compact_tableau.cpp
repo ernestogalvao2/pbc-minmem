@@ -3,6 +3,7 @@
 #include "../src/compact_tableau.h"
 #include "../src/mbqc_pattern.h"
 #include "../src/pbc_compiler.h"
+#include "../src/profiling_backend.h"
 #include "../src/qasm_parser.h"
 #include "../src/reference_backend.h"
 #include "../src/statevector.h"
@@ -289,6 +290,75 @@ void test_wide_dummy_over_64_live() {
     std::cout << "PASS: test_wide_dummy_over_64_live (n=" << n << ", peak_live=" << peak_seen << ")\n";
 }
 
+void test_trailing_clifford_tail_release() {
+    // 1. Exact distribution & symplectic verification on a circuit with non-trivial trailing
+    //    Clifford U_tail (H, S, Sdg, CX) mixing magic and untouched/stabilizer wires.
+    const std::string qasm =
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[5];\ncreg c[5];\n"
+        "h q[0]; t q[0]; h q[1]; t q[1]; cx q[0],q[1]; h q[2]; t q[2];\n"
+        "cx q[1],q[2]; h q[0]; t q[0];\n"
+        // Trailing Clifford tail U_tail (uses H, S, Sdg, CX + untouched wires q[3], q[4]):
+        "s q[0]; cx q[0],q[3]; h q[3]; cx q[2],q[4]; sdg q[1]; cx q[1],q[3];\n"
+        "h q[0]; cx q[3],q[0]; s q[4]; cx q[4],q[2]; h q[1]; h q[2];\n"
+        "measure q[0] -> c[0];\nmeasure q[1] -> c[1];\nmeasure q[2] -> c[2];\n"
+        "measure q[3] -> c[3];\nmeasure q[4] -> c[4];\n";
+    MsiResult msi = QuCirc::from_text(qasm).msi_circuit("", "", false);
+    MbqcPattern pat = MbqcPattern::from_msi(msi);
+    CompactPatternMeta meta = CompactPatternMeta::build(pat, true);
+    check(meta.tail_valid && meta.tail_gate_start < static_cast<int>(pat.gates.size()),
+          "expected tail_valid with non-empty trailing Clifford U_tail");
+
+    const int SHOTS = 4000;
+    std::map<std::string, int> hist_builtin, hist_ref;
+    CompactTableau ct_b, ct_r;
+    CompactShotConfig cfg_b;
+    cfg_b.verify_symplectic = true;
+    ReferenceBackend ref_be;
+    CompactShotConfig cfg_r;
+    cfg_r.backend = &ref_be;
+    cfg_r.verify_symplectic = true;
+    for (int s = 0; s < SHOTS; ++s) {
+        auto rb = ct_b.run_shot(meta, cfg_b, 1000u + static_cast<unsigned>(s));
+        auto rr = ct_r.run_shot(meta, cfg_r, 5000u + static_cast<unsigned>(s));
+        ++hist_builtin[rb.outcome_str];
+        ++hist_ref[rr.outcome_str];
+    }
+    double tvd = 0.0;
+    std::map<std::string, bool> keys;
+    for (const auto& [k, _] : hist_builtin) keys[k] = true;
+    for (const auto& [k, _] : hist_ref) keys[k] = true;
+    for (const auto& [k, _] : keys) {
+        const double pb = static_cast<double>(hist_builtin[k]) / SHOTS;
+        const double pr = static_cast<double>(hist_ref[k]) / SHOTS;
+        tvd += 0.5 * std::fabs(pb - pr);
+    }
+    check(tvd < 0.06, "tail release distribution TVD too high: " + std::to_string(tvd));
+
+    // 2. Latency regression on tfim1d_100_3 (--reorder): trailing Clifford must move to
+    //    post_shot_ctrl_us rather than inflating the inter-step p99 gap.
+    QuCirc qc("examples/large/", "tfim1d_100_3");
+    qc.set_group_mode(4);
+    MsiResult msi_tfim = qc.msi_circuit("", "", false);
+    MbqcPattern pat_tfim = MbqcPattern::from_msi(msi_tfim);
+    CompactPatternMeta meta_tfim = CompactPatternMeta::build(pat_tfim, true);
+    check(meta_tfim.tail_valid && meta_tfim.tail_gate_start < static_cast<int>(pat_tfim.gates.size()),
+          "tfim1d_100_3 expected tail_valid");
+    NullBackend nb;
+    ProfilingBackend prof(nb, "null");
+    CompactShotConfig cfg_p;
+    cfg_p.backend = &prof;
+    CompactTableau ct_p;
+    for (int s = 0; s < 20; ++s) {
+        (void)ct_p.run_shot(meta_tfim, cfg_p, 700u + static_cast<unsigned>(s));
+    }
+    check(prof.inter_step_p99_us() < 5.0,
+          "tfim1d_100_3 inter_step_p99_us regressed: " + std::to_string(prof.inter_step_p99_us()));
+    std::cout << "PASS: test_trailing_clifford_tail_release (TVD=" << std::fixed
+              << std::setprecision(4) << tvd << ", tfim1d p99="
+              << std::setprecision(3) << prof.inter_step_p99_us() << " us, post_p50="
+              << prof.post_shot_p50_us() << " us)\n";
+}
+
 }  // namespace
 
 int main() {
@@ -299,6 +369,7 @@ int main() {
     test_wide_ghz_sparse_kernel();
     test_depth_flat_ftqc();
     test_wide_dummy_over_64_live();
+    test_trailing_clifford_tail_release();
     if (g_failures == 0) {
         std::cout << "\nALL COMPACT TABLEAU TESTS PASSED\n";
         return 0;

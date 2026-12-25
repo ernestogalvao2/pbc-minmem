@@ -4,8 +4,8 @@
 //
 // Operates strictly on the W_peak-qubit live magic register while all Clifford
 // entanglement stays absorbed in the classical PBC frame. Uses exact thin
-// Modified Gram-Schmidt QR (with re-orthogonalization) and one-sided complex
-// Jacobi SVD with bond-dimension cap `max_chi` and relative cutoff `svd_eps`.
+// Householder QR and one-sided complex Jacobi SVD with bond-dimension cap
+// `max_chi` and relative cutoff `svd_eps`.
 
 #include "live_backend.h"
 
@@ -51,12 +51,22 @@ public:
             const Complex ph = (b.kind == GadgetKind::CS) ? Complex(0.0, 0.5) : Complex(0.0, -0.5);
             std::vector<Complex> M = {{0.5, 0.0}, {0.5, 0.0}, {0.5, 0.0}, ph};
             auto svd = thin_svd(M, 2, 2);
-            const int r = keep_nonzero(svd.S);
+            const int r = std::min(keep_nonzero(svd.S), max_chi_);
+            double kept_sq = 0.0, disc_sq = 0.0;
+            for (int k = 0; k < svd.r; ++k) {
+                const double s2 = svd.S[k] * svd.S[k];
+                if (k < r) kept_sq += s2; else disc_sq += s2;
+            }
+            const double renorm = (kept_sq > 0.0) ? (1.0 / std::sqrt(kept_sq)) : 1.0;
+            if (disc_sq > 0.0 && kept_sq + disc_sq > 0.0) {
+                step_fid_accum_ *= (kept_sq / (kept_sq + disc_sq));
+                total_trunc_error_ += disc_sq;
+            }
             Site s0{1, r, std::vector<Complex>(2 * r)};
             Site s1{r, 1, std::vector<Complex>(2 * r)};
             for (int p = 0; p < 2; ++p)
                 for (int k = 0; k < r; ++k)
-                    s0.at(0, p, k) = svd.U[p * svd.r + k] * svd.S[k];
+                    s0.at(0, p, k) = svd.U[p * svd.r + k] * (svd.S[k] * renorm);
             for (int k = 0; k < r; ++k)
                 for (int p = 0; p < 2; ++p)
                     s1.at(k, p, 0) = svd.Vh[k * 2 + p];
@@ -67,25 +77,45 @@ public:
             std::vector<Complex> psi(8, {S8, 0.0});
             psi[7] = {-S8, 0.0};
             auto svd0 = thin_svd(psi, 2, 4);
-            const int r0 = keep_nonzero(svd0.S);
+            const int r0 = std::min(keep_nonzero(svd0.S), max_chi_);
+            double k0_sq = 0.0, d0_sq = 0.0;
+            for (int k = 0; k < svd0.r; ++k) {
+                const double s2 = svd0.S[k] * svd0.S[k];
+                if (k < r0) k0_sq += s2; else d0_sq += s2;
+            }
+            const double ren0 = (k0_sq > 0.0) ? (1.0 / std::sqrt(k0_sq)) : 1.0;
+            if (d0_sq > 0.0 && k0_sq + d0_sq > 0.0) {
+                step_fid_accum_ *= (k0_sq / (k0_sq + d0_sq));
+                total_trunc_error_ += d0_sq;
+            }
             Site s0{1, r0, std::vector<Complex>(2 * r0)};
             for (int p = 0; p < 2; ++p)
                 for (int k = 0; k < r0; ++k)
-                    s0.at(0, p, k) = svd0.U[p * svd0.r + k] * svd0.S[k];
+                    s0.at(0, p, k) = svd0.U[p * svd0.r + k];
 
             std::vector<Complex> rem(r0 * 4);
             for (int k = 0; k < r0; ++k)
                 for (int c = 0; c < 4; ++c)
-                    rem[k * 4 + c] = svd0.Vh[k * 4 + c];
+                    rem[k * 4 + c] = (svd0.S[k] * ren0) * svd0.Vh[k * 4 + c];
             // Reshape (r0, 2, 2) -> (2*r0, 2)
             auto svd1 = thin_svd(rem, 2 * r0, 2);
-            const int r1 = keep_nonzero(svd1.S);
+            const int r1 = std::min(keep_nonzero(svd1.S), max_chi_);
+            double k1_sq = 0.0, d1_sq = 0.0;
+            for (int k = 0; k < svd1.r; ++k) {
+                const double s2 = svd1.S[k] * svd1.S[k];
+                if (k < r1) k1_sq += s2; else d1_sq += s2;
+            }
+            const double ren1 = (k1_sq > 0.0) ? (1.0 / std::sqrt(k1_sq)) : 1.0;
+            if (d1_sq > 0.0 && k1_sq + d1_sq > 0.0) {
+                step_fid_accum_ *= (k1_sq / (k1_sq + d1_sq));
+                total_trunc_error_ += d1_sq;
+            }
             Site s1{r0, r1, std::vector<Complex>(r0 * 2 * r1)};
             Site s2{r1, 1, std::vector<Complex>(r1 * 2)};
             for (int k0 = 0; k0 < r0; ++k0)
                 for (int p1 = 0; p1 < 2; ++p1)
                     for (int k1 = 0; k1 < r1; ++k1)
-                        s1.at(k0, p1, k1) = svd1.U[(k0 * 2 + p1) * svd1.r + k1] * svd1.S[k1];
+                        s1.at(k0, p1, k1) = svd1.U[(k0 * 2 + p1) * svd1.r + k1] * (svd1.S[k1] * ren1);
             for (int k1 = 0; k1 < r1; ++k1)
                 for (int p2 = 0; p2 < 2; ++p2)
                     s2.at(k1, p2, 0) = svd1.Vh[k1 * 2 + p2];
@@ -198,14 +228,26 @@ public:
             }
             sites_.erase(sites_.begin() + r.pivot);
 
-            // Right-to-left QR canonicalization + left-to-right truncated SVD compression.
-            const int lo = q_min;
-            const int hi = q_max - 1;
-            if (hi > lo) {
-                canonicalize_and_compress(lo, hi);
-            } else if (lo < static_cast<int>(sites_.size())) {
-                peak_bond_dim_ = std::max(peak_bond_dim_, std::max(sites_[lo].Dl, sites_[lo].Dr));
+            // Full-chain right-to-left LQ canonicalization + left-to-right truncated SVD
+            // ensures orthogonality center sits at every truncated bond so discarded weight
+            // is the exact 1-step fidelity loss and the post-truncation state is unit-norm.
+            const int n_rem = static_cast<int>(sites_.size());
+            if (n_rem >= 2) {
+                canonicalize_and_compress(0, n_rem - 1);
+            } else if (n_rem == 1) {
+                normalize_single_site(sites_[0]);
+                peak_bond_dim_ = std::max(peak_bond_dim_, std::max(sites_[0].Dl, sites_[0].Dr));
             }
+        }
+
+        if (!sites_.empty()) {
+            const double nsq = expectation_z_unnorm(0ULL);
+            if (nsq > 0.0 && std::abs(nsq - 1.0) > 1e-12) {
+                const double inv_n = 1.0 / std::sqrt(nsq);
+                for (auto& c : sites_[0].data) c *= inv_n;
+            }
+            const double final_nsq = expectation_z_unnorm(0ULL);
+            max_norm_err_ = std::max(max_norm_err_, std::abs(final_nsq - 1.0));
         }
 
         ++reads_;
@@ -221,6 +263,8 @@ public:
     int peak_bond_dim() const { return peak_bond_dim_; }
     double min_step_fidelity() const { return min_step_fidelity_; }
     double total_trunc_error() const { return total_trunc_error_; }
+    double max_norm_error() const { return max_norm_err_; }
+    double state_norm_sq() const { return sites_.empty() ? 1.0 : expectation_z_unnorm(0ULL); }
     uint64_t reads() const { return reads_; }
 
     void report(std::ostream& out) const {
@@ -288,6 +332,16 @@ private:
     double step_fid_accum_ = 1.0;
     double min_step_fidelity_ = 1.0;
     double total_trunc_error_ = 0.0;
+    double max_norm_err_ = 0.0;
+
+    static void normalize_single_site(Site& s) {
+        double nsq = 0.0;
+        for (const auto& c : s.data) nsq += std::norm(c);
+        if (nsq > 0.0) {
+            const double inv = 1.0 / std::sqrt(nsq);
+            for (auto& c : s.data) c *= inv;
+        }
+    }
 
     static void apply_local_1q(Site& s, bool is_hs) {
         constexpr double INV_S2 = 0.7071067811865475;
@@ -613,14 +667,12 @@ private:
                 else       disc_sq += s2;
             }
             double renorm = 1.0;
-            if (disc_sq > 0.0) {
-                const double tot_sq = kept_sq + disc_sq;
-                if (tot_sq > 0.0) {
-                    step_fid_accum_ *= (kept_sq / tot_sq);
-                    total_trunc_error_ += disc_sq;
-                }
-                if (kept_sq > 0.0) renorm = 1.0 / std::sqrt(kept_sq / (tot_sq > 0.0 ? tot_sq : 1.0));
+            const double tot_sq = kept_sq + disc_sq;
+            if (disc_sq > 0.0 && tot_sq > 0.0) {
+                step_fid_accum_ *= (kept_sq / tot_sq);
+                total_trunc_error_ += disc_sq;
             }
+            if (kept_sq > 0.0) renorm = 1.0 / std::sqrt(kept_sq);
 
             Site left{A.Dl, k, std::vector<Complex>(static_cast<size_t>(rows) * k)};
             for (int r_i = 0; r_i < rows; ++r_i)

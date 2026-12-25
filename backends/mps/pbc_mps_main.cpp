@@ -148,16 +148,65 @@ static int run_self_test() {
                                             nullptr, &mps_t);
             int total = 0;
             for (const auto& [_, cnt] : rt.histogram) total += cnt;
-            if (total != 4 || mps_t.peak_bond_dim() != 2 || !(mps_t.min_step_fidelity() < 1.0)) {
+            if (total != 4 || mps_t.peak_bond_dim() != 2 || !(mps_t.min_step_fidelity() < 1.0) ||
+                !(mps_t.max_norm_error() < 1e-9)) {
                 std::cerr << "FAIL trunc8 active-truncation test (pivot="
                           << (pol == PivotPolicy::Oldest ? "oldest" : "newest")
                           << ", peak_chi=" << mps_t.peak_bond_dim()
-                          << ", min_step_fid=" << mps_t.min_step_fidelity() << ")\n";
+                          << ", min_step_fid=" << mps_t.min_step_fidelity()
+                          << ", max_norm_err=" << mps_t.max_norm_error() << ")\n";
                 all_ok = false;
             }
         }
         if (all_ok) {
-            std::cout << "  MPS active truncation (chi=2, newest & oldest) OK\n";
+            std::cout << "  MPS active truncation (chi=2, newest & oldest, unit norm) OK\n";
+        }
+    }
+
+    // Active truncation chi=2 test on examples/large/tfim2d_8x8_2.qasm (verifies unit norm & finite error).
+    if (fs::exists("examples/large/tfim2d_8x8_2.qasm")) {
+        fs::copy_file("examples/large/tfim2d_8x8_2.qasm", scratch + "/tfim2d_8x8_2.qasm",
+                      fs::copy_options::overwrite_existing);
+        for (PivotPolicy pol : {PivotPolicy::Newest, PivotPolicy::Oldest}) {
+            QuCirc::group_mode_default() = 4;
+            pivot_policy_default() = pol;
+            MpsLiveBackend mps_tf(2, 1e-12);
+            auto rtf = run_pbc_mbqc_prebuilt(scratch + "/", "tfim2d_8x8_2", "Mtf", "Ctf", "Rtf",
+                                             4, 0, false, -1, 7u, 1, false, 20, SvMode::Compressed,
+                                             nullptr, &mps_tf);
+            int total = 0;
+            for (const auto& [_, cnt] : rtf.histogram) total += cnt;
+            if (total != 4 || mps_tf.peak_bond_dim() > 2 ||
+                !std::isfinite(mps_tf.total_trunc_error()) || !(mps_tf.max_norm_error() < 1e-9)) {
+                std::cerr << "FAIL tfim2d_8x8_2 chi=2 test (pivot="
+                          << (pol == PivotPolicy::Oldest ? "oldest" : "newest")
+                          << ", peak_chi=" << mps_tf.peak_bond_dim()
+                          << ", max_norm_err=" << mps_tf.max_norm_error() << ")\n";
+                all_ok = false;
+            }
+        }
+        QuCirc::group_mode_default() = 0;
+        if (all_ok) {
+            std::cout << "  MPS tfim2d_8x8_2 (chi=2, newest & oldest, unit norm < 1e-9) OK\n";
+        }
+    }
+
+    // Enforce chi=1 cap even inside prepare() for CS/CCZ blocks.
+    {
+        QuCirc::group_mode_default() = 0;
+        pivot_policy_default() = PivotPolicy::Newest;
+        MpsLiveBackend mps1(1, 1e-12);
+        auto r1 = run_pbc_mbqc_prebuilt(scratch + "/", "cs_ccz", "Mc1", "Cc1", "Rc1",
+                                        4, 0, false, -1, 7u, 1, false, 20, SvMode::Compressed,
+                                        nullptr, &mps1);
+        int total = 0;
+        for (const auto& [_, cnt] : r1.histogram) total += cnt;
+        if (total != 4 || mps1.peak_bond_dim() > 1 || !(mps1.max_norm_error() < 1e-9)) {
+            std::cerr << "FAIL cs_ccz chi=1 cap test (peak_chi=" << mps1.peak_bond_dim()
+                      << ", max_norm_err=" << mps1.max_norm_error() << ")\n";
+            all_ok = false;
+        } else {
+            std::cout << "  MPS cs_ccz prepare chi=1 cap OK\n";
         }
     }
 

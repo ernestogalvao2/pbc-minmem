@@ -119,14 +119,25 @@ unsigned resolve_effective_seed(unsigned seed) {
 static std::string json_escape(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
+    static const char* HEX = "0123456789abcdef";
     for (unsigned char c : s) {
         switch (c) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
-            default:   out.push_back(static_cast<char>(c)); break;
+            default:
+                if (c < 0x20) {
+                    out += "\\u00";
+                    out.push_back(HEX[(c >> 4) & 0xF]);
+                    out.push_back(HEX[c & 0xF]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
         }
     }
     return out;
@@ -284,6 +295,8 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --protect-k K            Top-K feedback reads for --mitigate protect-k (default: 3)\n"
         << "  --profile-latency        Measure offline compile, inter-step classical latency, and qubit lifetimes\n"
         << "  --hw-report              Print/emit 5-platform timing & MaxAge/T2 scorecard (single pass)\n"
+        << "  --ctrl-step-us F         Pin per-read classical controller step (us, >= 0) for deterministic\n"
+        << "                           --hw-report / routed reports (default: measured p50, or 0 if no inter-step waits)\n"
         << "  --pivot-policy P         Pivot qubit retirement: newest|lifo (default), oldest|fifo,\n"
         << "                           deadline, weighted, lookahead, or hw-aware\n"
         << "  --max-age K              Age threshold for --pivot-policy deadline (0 = unlimited)\n"
@@ -333,6 +346,8 @@ int main(int argc, char* argv[]) {
     std::string mitigate_mode = "none";
     int protect_k = 3;
     bool hw_report = false;
+    double ctrl_step_us_arg = 0.0;
+    bool ctrl_step_us_set = false;
     std::string hw_profile_path;
     std::string target_arch;
     bool pivot_policy_set = false;
@@ -482,6 +497,11 @@ int main(int argc, char* argv[]) {
                 profile_latency = true;
             } else if (match(argv[i], "--hw-report")) {
                 hw_report = true;
+            } else if (match(argv[i], "--ctrl-step-us")) {
+                ctrl_step_us_arg = parse_double_arg(require_value(i, argc, argv, "--ctrl-step-us"), "--ctrl-step-us");
+                if (!std::isfinite(ctrl_step_us_arg) || ctrl_step_us_arg < 0.0)
+                    throw std::invalid_argument("--ctrl-step-us must be finite and >= 0");
+                ctrl_step_us_set = true;
             } else if (match(argv[i], "--hw-profile")) {
                 hw_profile_path = require_value(i, argc, argv, "--hw-profile");
             } else if (match(argv[i], "--target-arch")) {
@@ -691,6 +711,8 @@ int main(int argc, char* argv[]) {
             throw std::invalid_argument("--cap uses its own compressed tableau pipeline and reduction settings");
         if (prepass_mode_set && !task1)
             throw std::invalid_argument("--prepass is a Task 1 option");
+        if (task1 && group_mode == 0 && prepass_mode != PrepassMode::Off && prepass_mode != PrepassMode::Auto)
+            throw std::invalid_argument("--prepass ssa|resynth|full requires --merge-commuting, --free-groups, --two-sided, or --reorder");
         if (cap_live >= 0 && vq_given)
             throw std::invalid_argument("--cap and --vq are alternative budgets");
         if (want_blast_radius || mitigate_mode != "none") {
@@ -737,11 +759,17 @@ int main(int argc, char* argv[]) {
                 use_mbqc = true;
             }
         }
-        // Pre-validate JSON output path before running the simulation.
+        // Pre-validate JSON output path without truncating any existing file on error.
         if (!json_out_path.empty() && json_out_path != "-") {
-            std::ofstream jf_test(json_out_path);
+            const bool existed = std::filesystem::exists(json_out_path);
+            std::ofstream jf_test(json_out_path, std::ios::app);
             if (!jf_test)
                 throw std::runtime_error("cannot open JSON output file: " + json_out_path);
+            jf_test.close();
+            if (!existed) {
+                std::error_code ec;
+                std::filesystem::remove(json_out_path, ec);
+            }
         }
         std::ostream& out = (json_out_path == "-") ? std::cerr : std::cout;
         const unsigned effective_seed = resolve_effective_seed(seed);
@@ -753,6 +781,12 @@ int main(int argc, char* argv[]) {
             dev_profile = !hw_profile_path.empty()
                 ? hw::load_device_profile_json(hw_profile_path)
                 : hw::preset_device_profile(target_arch);
+            if (!hw_profile_path.empty() && !target_arch.empty() &&
+                !dev_profile.arch_preset.empty() &&
+                hw::detail_hw::to_lower(dev_profile.arch_preset) != hw::detail_hw::to_lower(target_arch)) {
+                throw std::invalid_argument("--hw-profile arch_preset ('" + dev_profile.arch_preset +
+                                            "') conflicts with --target-arch '" + target_arch + "'");
+            }
             const std::string eff_arch = !target_arch.empty()
                 ? hw::detail_hw::to_lower(target_arch)
                 : hw::detail_hw::to_lower(dev_profile.arch_preset);
@@ -860,6 +894,9 @@ int main(int argc, char* argv[]) {
                 noise_cfg.idle_scale = ov_idle_scale;
                 if (mitigate_mode == "rem" && !noise_cfg.enable_ro)
                     throw std::invalid_argument("--mitigate rem requires readout noise to be enabled (incompatible with --noise-only " + no + ")");
+                if (mitigate_mode == "zne" &&
+                    (!noise_cfg.enable_idle || (noise_cfg.t1_us <= 0.0 && noise_cfg.t2_us <= 0.0)))
+                    throw std::invalid_argument("--mitigate zne requires idle noise to be enabled (incompatible with --noise-only " + no + " or T1=T2=0)");
                 if (mitigate_mode == "pec") noise_cfg.pec_enabled = true;
                 noisy_adapter = std::make_unique<NoisyLiveBackend>(noise_cfg);
             }
@@ -900,12 +937,21 @@ int main(int argc, char* argv[]) {
                 jf << content << "\n";
             }
         };
-        auto routed_host_ctrl_us = [&]() -> double {
+        auto hw_ctrl_step_us = [&]() -> double {
+            if (ctrl_step_us_set) return ctrl_step_us_arg;
             return (prof_adapter && prof_adapter->inter_step_count() > 0)
                 ? prof_adapter->inter_step_p50_us() : 0.0;
         };
+        auto hw_ctrl_step_source = [&]() -> const char* {
+            if (ctrl_step_us_set) return "user";
+            return (prof_adapter && prof_adapter->inter_step_count() > 0)
+                ? "measured_p50" : "none";
+        };
+        auto routed_host_ctrl_us = [&]() -> double {
+            return hw_ctrl_step_us();
+        };
         auto routed_inc_rt = [&]() -> bool {
-            return (prof_adapter != nullptr);
+            return (!ctrl_step_us_set) && (prof_adapter != nullptr);
         };
         if (task1) {
             if (shots < 1) throw std::invalid_argument("--shots must be at least 1");
@@ -914,7 +960,8 @@ int main(int argc, char* argv[]) {
                 << (use_mbqc ? ", MBQC" : use_o1 ? ", O1" : "")
                 << ") ===\n"
                 << "Circuit: " << orig_input_path << "\n"
-                << "Shots: " << shots << "  Greedy order: " << greedy_order
+                << "Shots: " << shots << "  Seed: " << seed
+                << "  Greedy order: " << greedy_order
                 << "  Dummy: " << (dummy ? "yes" : "no")
                 << "  Threads: " << num_threads << "\n\n";
 
@@ -985,10 +1032,10 @@ int main(int argc, char* argv[]) {
                 ro_opts.max_states_fourier = ro_max_states;
                 ro_res = compile_readout_only_m1_qasm(qc_ro, ro_opts);
                 ro_ran = true;
-                // No-regression guard: if a custom RO sampler (e.g. jit_pair_contract) has
-                // w_sim > 2 and standard --two-sided/--reorder predicts a strictly smaller peak,
+                // No-regression guard: if a custom RO sampler has w_sim > 0 and standard
+                // reduction predicts a strictly smaller peak (including W=0 elimination),
                 // fall back to standard Task 1 reusing pre_msi.
-                if (ro_res.uses_custom_sampler() && ro_res.w_sim > 2 && group_mode >= 3) {
+                if (ro_res.uses_custom_sampler() && ro_res.w_sim > 0 && group_mode >= 1) {
                     const auto t_msi0 = std::chrono::steady_clock::now();
                     QuCirc qc_chk(dir, circuit);
                     qc_chk.set_rus_cap(rus_cap);
@@ -996,11 +1043,18 @@ int main(int argc, char* argv[]) {
                     pre_msi_time_s = std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - t_msi0).count();
                     prebuilt = &pre_msi;
-                    if (pre_msi.group.ran && pre_msi.group.cut_after + 1 < ro_res.w_sim) {
+                    int std_pred_w = ro_res.w_sim;
+                    if (pre_msi.group.ran) {
+                        if (pre_msi.group.magic_out == 0 && pre_msi.group.rot_out == 0)
+                            std_pred_w = 0;
+                        else if (group_mode >= 3)
+                            std_pred_w = pre_msi.group.cut_after + 1;
+                    }
+                    if (pre_msi.group.ran && std_pred_w < ro_res.w_sim) {
                         ro_res.method = "fallback";
-                        ro_res.w_sim = pre_msi.group.cut_after + 1;
-                        ro_res.w_ret = std::max(0, ro_res.w_sim - 1);
-                        ro_res.w_phys_held = ro_res.w_sim;
+                        ro_res.w_sim = std_pred_w;
+                        ro_res.w_ret = std::max(0, std_pred_w - 1);
+                        ro_res.w_phys_held = std_pred_w;
                     }
                 }
                 out << "Readout-only m=1 (--readout-only-m1): method=" << ro_res.method;
@@ -1390,10 +1444,8 @@ int main(int argc, char* argv[]) {
                     prof_adapter->write_json(js);
                 }
                 if (hw_adapter) {
-                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                        ? prof_adapter->inter_step_p50_us() : 5.0;
                     js << ",\"hw_report\":";
-                    hw_adapter->write_json(js, p50);
+                    hw_adapter->write_json(js, hw_ctrl_step_us(), hw_ctrl_step_source());
                 }
                 if (routed_adapter) {
                     js << ",\"routed_report\":";
@@ -1446,9 +1498,7 @@ int main(int argc, char* argv[]) {
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
                 if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
-                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                        ? prof_adapter->inter_step_p50_us() : 5.0;
-                    hw_adapter->print_table(out, p50);
+                    hw_adapter->print_table(out, hw_ctrl_step_us(), hw_ctrl_step_source());
                 }
                 return 2;
             }
@@ -1475,11 +1525,9 @@ int main(int argc, char* argv[]) {
             o.hw_cost.w_age = cap_w_age;
             o.hw_cost.w_fb = cap_w_fb;
             if (cap_hw_virt) {
-                if (!cap_w_cx_set && !cap_w_age_set && !cap_w_fb_set) {
-                    o.hw_cost.w_cx = 0.15;
-                    o.hw_cost.w_age = 0.10;
-                    o.hw_cost.w_fb = 0.25;
-                }
+                if (!cap_w_cx_set) o.hw_cost.w_cx = 0.15;
+                if (!cap_w_age_set) o.hw_cost.w_age = 0.10;
+                if (!cap_w_fb_set) o.hw_cost.w_fb = 0.25;
                 if (routed_adapter) o.hw_cost.profile = &routed_adapter->profile();
             }
             o.precision = precision;
@@ -1511,6 +1559,7 @@ int main(int argc, char* argv[]) {
                     << "Cap: " << cap_live << "  Observables: " << obs_list.size()
                     << "  Precision: " << precision << " (prob; 2*eps=" << (2.0 * precision)
                     << " per <P>)  Confidence: " << confidence_level
+                    << "  Seed: " << seed
                     << "  Threads: " << num_threads << "\n\n";
                 const auto br = cap::hybrid_cap_batch(dir, circuit, obs_list, o);
                 out << "QWC groups: " << br.n_groups
@@ -1590,9 +1639,8 @@ int main(int argc, char* argv[]) {
                     js << "]";
                     if (prof_adapter) { js << ",\"latency_profile\":"; prof_adapter->write_json(js); }
                     if (hw_adapter) {
-                        const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                            ? prof_adapter->inter_step_p50_us() : 5.0;
-                        js << ",\"hw_report\":"; hw_adapter->write_json(js, p50);
+                        js << ",\"hw_report\":";
+                        hw_adapter->write_json(js, hw_ctrl_step_us(), hw_ctrl_step_source());
                     }
                     if (routed_adapter) { js << ",\"routed_report\":"; routed_adapter->write_json(js, routed_host_ctrl_us(), routed_inc_rt()); }
                     if (noisy_adapter) { js << ",\"noisy_report\":"; noisy_adapter->write_json(js); }
@@ -1605,9 +1653,7 @@ int main(int argc, char* argv[]) {
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
                 if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
-                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                        ? prof_adapter->inter_step_p50_us() : 5.0;
-                    hw_adapter->print_table(out, p50);
+                    hw_adapter->print_table(out, hw_ctrl_step_us(), hw_ctrl_step_source());
                 }
                 if (!null_backend && !allow_rus_failure && !br.rus_guarantee_valid) {
                     return 2;
@@ -1619,6 +1665,7 @@ int main(int argc, char* argv[]) {
                 << "Circuit: " << orig_input_path << "\n"
                 << "Cap: " << cap_live << " live magic qubits"
                 << "  Precision: " << precision << "  Confidence: " << confidence_level
+                << "  Seed: " << seed
                 << "  Threads: " << num_threads << "\n\n";
             const cap::CapResult r = cap::hybrid_cap(dir, circuit, o);
             const bool has_multi = (r.n_cs_in + r.n_ccz_in > 0);
@@ -1776,10 +1823,8 @@ int main(int argc, char* argv[]) {
                     prof_adapter->write_json(js);
                 }
                 if (hw_adapter) {
-                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                        ? prof_adapter->inter_step_p50_us() : 5.0;
                     js << ",\"hw_report\":";
-                    hw_adapter->write_json(js, p50);
+                    hw_adapter->write_json(js, hw_ctrl_step_us(), hw_ctrl_step_source());
                 }
                 if (routed_adapter) {
                     js << ",\"routed_report\":";
@@ -1816,9 +1861,7 @@ int main(int argc, char* argv[]) {
                 if (profile_latency && prof_adapter) prof_adapter->report_line(out);
                 if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
                 if (hw_report && hw_adapter) {
-                    const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                        ? prof_adapter->inter_step_p50_us() : 5.0;
-                    hw_adapter->print_table(out, p50);
+                    hw_adapter->print_table(out, hw_ctrl_step_us(), hw_ctrl_step_source());
                 }
                 return 2;
             }
@@ -1829,6 +1872,7 @@ int main(int argc, char* argv[]) {
                                    : "Virtual qubits: " + std::to_string(virtual_qubits))
                 << "  Precision: " << precision
                 << "  Confidence: " << confidence_level
+                << "  Seed: " << seed
                 << "  Greedy order: " << greedy_order
                 << "  Threads: " << num_threads
                 << (use_mbqc ? "  [MBQC]" : "") << "\n\n";
@@ -1900,9 +1944,7 @@ int main(int argc, char* argv[]) {
         if (profile_latency && prof_adapter) prof_adapter->report_line(out);
         if (routed_adapter) routed_adapter->print_summary(out, routed_host_ctrl_us(), routed_inc_rt());
         if (hw_report && hw_adapter) {
-            const double p50 = (prof_adapter && prof_adapter->inter_step_count() > 0)
-                ? prof_adapter->inter_step_p50_us() : 5.0;
-            hw_adapter->print_table(out, p50);
+            hw_adapter->print_table(out, hw_ctrl_step_us(), hw_ctrl_step_source());
         }
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";

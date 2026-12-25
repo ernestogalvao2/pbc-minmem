@@ -385,7 +385,7 @@ def run_pacts_t1(qasm_txt, name, shots, timeout_s=120.0):
                       if ln.strip() and ln.strip()[0] in "+-" and set(ln.strip()[1:]) <= set("IXYZ")]
             t_eff = (len(paulis[0]) - 1) if paulis else 0
         if t_eff is not None and t_eff >= 24:
-            return {"ok": True, "tree_ms": round(tree_ms, 2), "t_eff": t_eff, "sim_oom": True}
+            return {"ok": True, "tree_ms": round(tree_ms, 2), "t_eff": t_eff, "sim_skipped_predicted": True}
         code_sim = (
             f"import sys, time; sys.path.insert(0, {PACTS_DIR!r}); import tree; "
             f"t0=time.perf_counter(); tree.naive_pbc_simulator({(d + '/')!r}, {name!r}, 'MSI_p', 'Hist_p', shots={shots}); "
@@ -485,23 +485,28 @@ def main():
         }
         if eager_oom:
             row["comphyb_py"] = {"oom_2t": True, "status": "predicted_oom_2t"}
-            row["pbc_cpp_23"] = {"oom_2t": True, "status": "predicted_oom_2t"}
+            if BIN_PBC23:
+                row["pbc_cpp_23"] = {"oom_2t": True, "status": "predicted_oom_2t"}
         elif args.quick:
             row["comphyb_py"] = {"status": "skipped_quick"}
-            row["pbc_cpp_23"] = {"status": "skipped_quick"}
+            if BIN_PBC23:
+                row["pbc_cpp_23"] = {"status": "skipped_quick"}
         else:
             row["comphyb_py"] = run_comphyb_t1(qasm, "c", shots_a, timeout_s=60.0)
-            row["pbc_cpp_23"] = run_cpp_legacy(BIN_PBC23, qasm, "c",
-                                               ["--shots", str(shots_a), "--seed", "7", "--greedy-order", "1"],
-                                               compat_p23=True, timeout_s=60.0)
+            if BIN_PBC23:
+                row["pbc_cpp_23"] = run_cpp_legacy(BIN_PBC23, qasm, "c",
+                                                   ["--shots", str(shots_a), "--seed", "7", "--greedy-order", "1"],
+                                                   compat_p23=True, timeout_s=60.0)
         if args.quick:
             row["pacts"] = {"status": "skipped_quick"}
-            row["pbc_cpp_opt"] = {"status": "skipped_quick"}
+            if BIN_PBCOPT:
+                row["pbc_cpp_opt"] = {"status": "skipped_quick"}
         else:
             row["pacts"] = run_pacts_t1(qasm, "c", shots_a, timeout_s=60.0)
-            row["pbc_cpp_opt"] = run_cpp_legacy(BIN_PBCOPT, qasm, "c",
-                                                ["--mbqc", "--sv-mode", "compressed", "--shots", str(shots_a), "--threads", "1", "--seed", "7"],
-                                                compat_p23=True, timeout_s=60.0)
+            if BIN_PBCOPT:
+                row["pbc_cpp_opt"] = run_cpp_legacy(BIN_PBCOPT, qasm, "c",
+                                                    ["--mbqc", "--sv-mode", "compressed", "--shots", str(shots_a), "--threads", "1", "--seed", "7"],
+                                                    compat_p23=True, timeout_s=60.0)
         for tag, flags in [
             ("minmem_fg", ["--mbqc", "--free-groups", "--shots", str(shots_a), "--threads", "1", "--seed", "7"]),
             ("minmem_ts", ["--mbqc", "--two-sided", "--shots", str(shots_a), "--threads", "1", "--seed", "7"]),
@@ -528,7 +533,7 @@ def main():
                 "num_measured": r0["num_measured"],
             }
         out["exp_a_lineage"].append(row)
-        print(f"      -> py={row['comphyb_py'].get('run_ms', row['comphyb_py'])} | p23={row['pbc_cpp_23'].get('wall_ms', row['pbc_cpp_23'])} | opt={row['pbc_cpp_opt'].get('wall_ms', row['pbc_cpp_opt'])} | pacts={row['pacts'].get('total_ms', row['pacts'])} | fg={row['minmem_fg'].get('wall_ms', row['minmem_fg'])} | ts={row['minmem_ts'].get('wall_ms', row['minmem_ts'])} | re={row['minmem_re'].get('wall_ms', row['minmem_re'])}", flush=True)
+        print(f"      -> py={row['comphyb_py'].get('run_ms', row['comphyb_py'])} | pacts={row['pacts'].get('total_ms', row['pacts'])} | fg={row['minmem_fg'].get('wall_ms', row['minmem_fg'])} | ts={row['minmem_ts'].get('wall_ms', row['minmem_ts'])} | re={row['minmem_re'].get('wall_ms', row['minmem_re'])}", flush=True)
         with open(args.out + ".tmp", "w") as f:
             json.dump(out, f, indent=2)
         os.replace(args.out + ".tmp", args.out)

@@ -21,7 +21,7 @@ Override `max_live_qubits()` (default 26) if your backend supports up to **63** 
 - [noisy_backend.h](../src/noisy_backend.h): modular opt-in Pauli/Kraus trajectory simulator (`--noisy-backend`) and MCMR blast-radius diagnostics.
 - [pbc_c_api.h](../src/pbc_c_api.h) & [pbc_minmem.py](../python/pbc_minmem.py): zero-dependency mutex-serialized shared C library (`make libpbc`, exposing `pbc_version()`) and Python `ctypes` wrapper.
 - Opt-in simulation plug-ins under `backends/`: exact distributed MPI ([`backends/mpi/`](../backends/mpi/)), untested CUDA GPU source sketch ([`backends/gpu/`](../backends/gpu/), header-only syntax checked on CPU), and the experimental online compressed-window MPS prototype ([`backends/mps/`](../backends/mps/)).
-- [custom_backend_demo.cpp](../examples/custom_backend_demo.cpp) (`make demo-adapter`): standalone 5-platform hardware-budget adapter example.
+- [custom_backend_demo.cpp](../examples/custom_backend_demo.cpp) (`make demo-adapter`): standalone 5-platform hardware-budget adapter example illustrating a minimal `MyDevice : LiveBackend` subclass (with `--shots`, `--ctrl-step-us`, `--pivot-policy`, and auto-cleaned scratch staging).
 
 ## Connecting the two tasks
 

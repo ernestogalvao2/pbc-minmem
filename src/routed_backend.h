@@ -1,6 +1,6 @@
 // routed_backend.h — Fixed logical-to-physical slot mapping, calibration-aware
-// birth placement, hardware-assisted pivot selection, and exact 4-pass
-// Steiner-tree parity routing on arbitrary coupling graphs (Session 3).
+// birth placement, hardware-assisted pivot selection, and KMB 2-approximation
+// Steiner-tree parity routing (with exact 4-pass parity fan-in) on arbitrary coupling graphs.
 #pragma once
 
 #include "hw_profile.h"
@@ -315,14 +315,19 @@ class RoutedLiveBackend final : public LiveBackend {
 public:
     RoutedLiveBackend(LiveBackend& inner, hw::DeviceProfile profile)
         : inner_(inner), profile_(std::move(profile)) {
-        if (profile_.adj.empty()) profile_.finalize();
+        if (!profile_.finalized) profile_.finalize();
         mean_t2_us_ = profile_.mean_t2_us();
         const int n = profile_.n_qubits;
         centrality_.assign(static_cast<size_t>(n), 0.0);
-        for (int u = 0; u < n; ++u) {
-            double s = 0.0;
-            for (int v = 0; v < n; ++v) if (v != u) s += profile_.edge_cost(u, v);
-            centrality_[static_cast<size_t>(u)] = (n > 1) ? (s / static_cast<double>(n - 1)) : 0.0;
+        if (profile_.is_complete) {
+            const double c = (n > 1) ? profile_.edge_cost(0, 1) : 0.0;
+            centrality_.assign(static_cast<size_t>(n), c);
+        } else {
+            for (int u = 0; u < n; ++u) {
+                double s = 0.0;
+                for (int v = 0; v < n; ++v) if (v != u) s += profile_.edge_cost(u, v);
+                centrality_[static_cast<size_t>(u)] = (n > 1) ? (s / static_cast<double>(n - 1)) : 0.0;
+            }
         }
         phys_to_slot_.assign(static_cast<size_t>(n), -1);
         phys_birth_us_.assign(static_cast<size_t>(n), -1.0);
@@ -596,16 +601,27 @@ public:
             switch (c) {
                 case '"':  out += "\\\""; break;
                 case '\\': out += "\\\\"; break;
+                case '\b': out += "\\b"; break;
+                case '\f': out += "\\f"; break;
                 case '\n': out += "\\n"; break;
                 case '\r': out += "\\r"; break;
                 case '\t': out += "\\t"; break;
-                default:   out.push_back(static_cast<char>(c)); break;
+                default:
+                    if (c < 0x20) {
+                        static const char hex[] = "0123456789abcdef";
+                        out += "\\u00";
+                        out.push_back(hex[(c >> 4) & 0xF]);
+                        out.push_back(hex[c & 0xF]);
+                    } else {
+                        out.push_back(static_cast<char>(c));
+                    }
+                    break;
             }
         }
         return out;
     }
 
-    double heuristic_error_proxy(double ctrl_step_us = 0.0) const {
+    double heuristic_survival_proxy(double ctrl_step_us = 0.0) const {
         if (!shots_) return 1.0;
         const double c = std::max(0.0, ctrl_step_us);
         if (c == 0.0) return sum_shot_fidelity_ / static_cast<double>(shots_);
@@ -620,8 +636,6 @@ public:
         const double mean_err = (est_err_1q_ + est_err_2q_ + est_err_ro_ + est_err_idle_ + c * sum_idle_ctrl_coeff_) / denom;
         return std::exp(-mean_err);
     }
-    // Deprecated alias kept for source compatibility with earlier unit tests.
-    double est_shot_fidelity() const { return heuristic_error_proxy(0.0); }
     double routing_ctrl_us_mean() const {
         return routing_calls_ ? ((routing_ctrl_ns_ / static_cast<double>(routing_calls_)) / 1e3) : 0.0;
     }
@@ -643,7 +657,7 @@ public:
             << "  MeanAge: " << std::setprecision(1) << mean_age_us(applied_ctrl_us) << " us"
             << "  MaxAge: " << max_age_us(applied_ctrl_us) << " us"
             << "  MaxAge/T2: " << std::setprecision(4) << max_age_over_t2(applied_ctrl_us)
-            << "  HeuristicErrProxy: " << std::setprecision(5) << heuristic_error_proxy(applied_ctrl_us) << "\n"
+            << "  HeuristicSurvivalProxy: " << std::setprecision(5) << heuristic_survival_proxy(applied_ctrl_us) << "\n"
             << "Online routing compute: " << std::setprecision(3) << routing_ctrl_us_mean()
             << " us/step  (t_link = " << profile_.t_link_us
             << " us, host_ctrl = " << h_us
@@ -686,7 +700,7 @@ public:
             << ",\"est_err_2q\":" << std::setprecision(6) << (est_err_2q_ / denom)
             << ",\"est_err_ro\":" << std::setprecision(6) << (est_err_ro_ / denom)
             << ",\"est_err_idle\":" << std::setprecision(6) << est_err_idle_per_shot(applied_ctrl_us)
-            << ",\"heuristic_error_proxy\":" << std::setprecision(6) << heuristic_error_proxy(applied_ctrl_us)
+            << ",\"heuristic_survival_proxy\":" << std::setprecision(6) << heuristic_survival_proxy(applied_ctrl_us)
             << ",\"routing_ctrl_us_mean\":" << std::setprecision(3) << routing_ctrl_us_mean()
             << ",\"phys_use_count\":[";
         for (size_t i = 0; i < phys_use_count_.size(); ++i) {

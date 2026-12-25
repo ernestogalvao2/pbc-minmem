@@ -22,6 +22,8 @@ public:
     RegisterInputError()
         : std::runtime_error(
               "Invalid circuit form: registers are not correctly specified!") {}
+    explicit RegisterInputError(const std::string& detail)
+        : std::runtime_error("Invalid circuit form: " + detail) {}
 };
 
 class MeasurementInputError : public std::runtime_error {
@@ -225,6 +227,8 @@ protected:
     std::vector<std::string> lines_;
 
     static bool starts_with(const std::string& s, const std::string& prefix);
+    std::string source_label() const;
+    std::vector<std::pair<std::string, int>> get_circuit_statements() const;
 };
 
 // ---------- VirtualQubitError ----------

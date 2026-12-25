@@ -386,7 +386,7 @@ public:
                 ((n_1q > 0 ? cfg_.t_1q_us : 0.0) +
                  static_cast<double>(n_cx) * cfg_.t_2q_us +
                  cfg_.t_ro_us +
-                 (r.gates_feedback ? cfg_.t_link_us : 0.0) +
+                 cfg_.t_link_us +
                  (is_prot ? 2.0 * cfg_.t_ro_us : 0.0));
             if (dt > 0.0) {
                 const double inv_t1 = (cfg_.t1_us > 0.0) ? (1.0 / cfg_.t1_us) : 0.0;

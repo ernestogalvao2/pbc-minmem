@@ -124,7 +124,8 @@ int main() {
         p_all.n_qubits = 12;
         hw::generate_topology(p_all, "all-to-all");
         p_all.finalize();
-        require(p_all.is_connected() && p_all.edges.size() == 66, "all-to-all 12q bad");
+        require(p_all.is_connected() && p_all.is_complete && p_all.max_degree() == 11 &&
+                p_all.hop(0, 11) == 1 && p_all.find_edge(0, 11) != nullptr, "all-to-all 12q bad");
 
         hw::DeviceProfile p_line;
         p_line.n_qubits = 10;
@@ -241,15 +242,15 @@ int main() {
                     4096, 0, false, -1, 13, 1, false, 20, SvMode::Compressed, nullptr, &prof_h);
                 const double tv = tv_distance(r_ref.histogram, 4096, r_h.histogram, 4096);
                 require(tv < 0.045, tlabel + " hw-aware TV too high on " + name + ": " + std::to_string(tv));
-                require(prof_h.inter_step_count() >= 0 && routed_h.est_shot_fidelity() > 0.0 &&
-                        routed_h.est_shot_fidelity() <= 1.0,
-                        tlabel + " bad fidelity on " + name);
+                require(prof_h.inter_step_count() > 0 && routed_h.heuristic_survival_proxy(0.0) > 0.0 &&
+                        routed_h.heuristic_survival_proxy(0.0) <= 1.0,
+                        tlabel + " bad survival proxy on " + name);
                 require(routed_h.shot_ms(5.0) > routed_h.shot_ms(0.0),
                         tlabel + " shot_ms(5.0) must exceed shot_ms(0.0) on " + name);
                 require(routed_h.max_age_over_t2(5.0) > routed_h.max_age_over_t2(0.0),
                         tlabel + " max_age_over_t2(5.0) must exceed max_age_over_t2(0.0) on " + name);
-                require(routed_h.heuristic_error_proxy(5.0) <= routed_h.heuristic_error_proxy(0.0) + 1e-12,
-                        tlabel + " heuristic_error_proxy(5.0) must not exceed (0.0) on " + name);
+                require(routed_h.heuristic_survival_proxy(5.0) <= routed_h.heuristic_survival_proxy(0.0) + 1e-12,
+                        tlabel + " heuristic_survival_proxy(5.0) must not exceed (0.0) on " + name);
             }
         }
         QuCirc::group_mode_default() = 0;

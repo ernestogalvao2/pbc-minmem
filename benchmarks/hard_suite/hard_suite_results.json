@@ -1,6 +1,7 @@
 {
   "binary": "build/pbc",
-  "wall_s": 78.944,
+  "task2_timeout_s": 20.0,
+  "wall_s": 79.099,
   "task1": [
     {
       "name": "tvt_parity_lock_n16",
@@ -17,7 +18,7 @@
       "w_reorder": 17,
       "W_ceil_exact": 17,
       "sat_ratio": 1.0,
-      "compile_ms_re": 3.9
+      "compile_ms_re": 3.76
     },
     {
       "name": "tvt_parity_lock_n32",
@@ -34,7 +35,7 @@
       "w_reorder": 33,
       "W_ceil_exact": 33,
       "sat_ratio": 1.0,
-      "compile_ms_re": 12.36
+      "compile_ms_re": 12.05
     },
     {
       "name": "butterfly_sandwich_n16_L4",
@@ -51,7 +52,7 @@
       "w_reorder": 17,
       "W_ceil_exact": 17,
       "sat_ratio": 1.0,
-      "compile_ms_re": 12.95
+      "compile_ms_re": 13.9
     },
     {
       "name": "randcode_tiqp_n16_t48",
@@ -68,7 +69,7 @@
       "w_reorder": 15,
       "W_ceil_exact": 17,
       "sat_ratio": 0.882,
-      "compile_ms_re": 14.59
+      "compile_ms_re": 14.16
     },
     {
       "name": "cs_iqp_G18_rand_native",
@@ -85,7 +86,7 @@
       "w_reorder": 13,
       "W_ceil_exact": 19,
       "sat_ratio": 0.684,
-      "compile_ms_re": 90.19
+      "compile_ms_re": 96.66
     },
     {
       "name": "ccz_iqp_n15_K45_native",
@@ -102,7 +103,7 @@
       "w_reorder": 13,
       "W_ceil_exact": 18,
       "sat_ratio": 0.722,
-      "compile_ms_re": 86.91
+      "compile_ms_re": 91.17
     },
     {
       "name": "sqrt_iswap_4x4_d4",
@@ -119,7 +120,7 @@
       "w_reorder": 15,
       "W_ceil_exact": 17,
       "sat_ratio": 0.882,
-      "compile_ms_re": 83.55
+      "compile_ms_re": 77.32
     },
     {
       "name": "fsim_rus_4x4_d3",
@@ -136,7 +137,7 @@
       "w_reorder": 13,
       "W_ceil_exact": 17,
       "sat_ratio": 0.765,
-      "compile_ms_re": 224.07
+      "compile_ms_re": 224.09
     },
     {
       "name": "fermi_hubbard_jw_n16_r2",
@@ -153,7 +154,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 24.38
+      "compile_ms_re": 27.98
     },
     {
       "name": "syk_w4_n16_t48",
@@ -170,7 +171,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 7.28
+      "compile_ms_re": 7.59
     },
     {
       "name": "qaoa_sk_rus_K16_p1",
@@ -187,7 +188,7 @@
       "w_reorder": 16,
       "W_ceil_exact": 17,
       "sat_ratio": 0.941,
-      "compile_ms_re": 79.23
+      "compile_ms_re": 94.45
     },
     {
       "name": "s4_hardest_ro_exact_n10_t42",
@@ -204,12 +205,14 @@
       "w_reorder": 11,
       "W_ceil_exact": 11,
       "sat_ratio": 1.0,
-      "compile_ms_re": 14.72,
+      "compile_ms_re": 13.25,
       "ro_method": "fallback",
       "ro_w_sim": 11,
       "ro_c_mix2": 2.683945,
       "ro_c_block": 2.682793,
-      "ro_fourier_status": "EXACT"
+      "ro_fourier_status": "EXACT",
+      "ro_fourier_support": 13536,
+      "ro_exact_exp_o": -0.03862653703225975
     },
     {
       "name": "randpauli_n12_t48_m1",
@@ -226,12 +229,14 @@
       "w_reorder": 13,
       "W_ceil_exact": 13,
       "sat_ratio": 1.0,
-      "compile_ms_re": 22.5,
+      "compile_ms_re": 21.32,
       "ro_method": "fallback",
       "ro_w_sim": 13,
       "ro_c_mix2": null,
       "ro_c_block": null,
-      "ro_fourier_status": "CAPPED"
+      "ro_fourier_status": "CAPPED",
+      "ro_fourier_support": 0,
+      "ro_exact_exp_o": null
     }
   ],
   "task2": [
@@ -241,7 +246,7 @@
       "W_nat": 11,
       "cap": 10,
       "status": "ok",
-      "wall_s": 0.093,
+      "wall_s": 0.092,
       "l1_norm": 1.414214,
       "samples": 1383,
       "static_samples_ref": 1383,
@@ -256,7 +261,7 @@
       "W_nat": 11,
       "cap": 9,
       "status": "ok",
-      "wall_s": 6.643,
+      "wall_s": 6.827,
       "l1_norm": 7.998922,
       "samples": 42772,
       "static_samples_ref": 0,
@@ -271,7 +276,7 @@
       "W_nat": 11,
       "cap": 8,
       "status": "timeout",
-      "wall_s": 20.033,
+      "wall_s": 20.03,
       "error": "timeout"
     },
     {
@@ -280,7 +285,7 @@
       "W_nat": 13,
       "cap": 12,
       "status": "ok",
-      "wall_s": 0.2,
+      "wall_s": 0.202,
       "l1_norm": 1.914214,
       "samples": 2508,
       "static_samples_ref": 0,
@@ -295,7 +300,7 @@
       "W_nat": 13,
       "cap": 11,
       "status": "ok",
-      "wall_s": 4.96,
+      "wall_s": 5.168,
       "l1_norm": 7.550699,
       "samples": 38130,
       "static_samples_ref": 0,
@@ -310,7 +315,7 @@
       "W_nat": 13,
       "cap": 10,
       "status": "timeout",
-      "wall_s": 20.018,
+      "wall_s": 20.024,
       "error": "timeout"
     },
     {
@@ -327,7 +332,7 @@
       "W_nat": 12,
       "cap": 11,
       "status": "ok",
-      "wall_s": 0.079,
+      "wall_s": 0.081,
       "l1_norm": 1.414214,
       "samples": 1383,
       "static_samples_ref": 1383,
@@ -342,7 +347,7 @@
       "W_nat": 12,
       "cap": 10,
       "status": "ok",
-      "wall_s": 0.227,
+      "wall_s": 0.229,
       "l1_norm": 2.353553,
       "samples": 3769,
       "static_samples_ref": 5421,
@@ -357,7 +362,7 @@
       "W_nat": 6,
       "cap": 5,
       "status": "ok",
-      "wall_s": 0.903,
+      "wall_s": 0.916,
       "l1_norm": 3.970432,
       "samples": 10618,
       "static_samples_ref": 10776,
@@ -372,7 +377,7 @@
       "W_nat": 6,
       "cap": 4,
       "status": "timeout",
-      "wall_s": 20.031,
+      "wall_s": 20.024,
       "error": "timeout"
     },
     {
@@ -381,8 +386,8 @@
       "W_nat": 6,
       "cap": 3,
       "status": "infeasible_max_v",
-      "wall_s": 0.915,
-      "error": "nfidence: 0.99  Threads: 1\n\nError: --cap 3: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 5)"
+      "wall_s": 0.882,
+      "error": "Error: --cap 3: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 5)"
     },
     {
       "name": "sqrt_iswap_4x4_d4",
@@ -390,7 +395,7 @@
       "W_nat": 9,
       "cap": 8,
       "status": "ok",
-      "wall_s": 0.259,
+      "wall_s": 0.261,
       "l1_norm": 1.914214,
       "samples": 2508,
       "static_samples_ref": 5421,
@@ -405,8 +410,8 @@
       "W_nat": 9,
       "cap": 7,
       "status": "infeasible_max_v",
-      "wall_s": 1.787,
-      "error": "nfidence: 0.99  Threads: 1\n\nError: --cap 7: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 8)"
+      "wall_s": 1.771,
+      "error": "Error: --cap 7: no virtual set found within search limits (max_v=16, max_leaves=4096) keeping every sample's live register under the cap (model worst 8)"
     },
     {
       "name": "cs_iqp_G18_rand_native",

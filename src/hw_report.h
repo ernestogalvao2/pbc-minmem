@@ -159,6 +159,9 @@ public:
         double mean_age_us;
         double max_age_us;
         double max_age_over_t2;
+        double hw_only_shot_ms;
+        double hw_only_max_age_us;
+        double hw_only_max_age_over_t2;
         double t2_us;
         double link_rtt_us;
     };
@@ -169,6 +172,7 @@ public:
         out.reserve(trackers_.size());
         const double denom_shots = static_cast<double>(std::max<uint64_t>(1, shots_));
         for (const auto& t : trackers_) {
+            const double hw_only_shot_us = t.sum_shot_base_us / denom_shots;
             const double mean_shot_us =
                 (t.sum_shot_base_us + step_us * static_cast<double>(t.sum_shot_ctrl_steps)) / denom_shots;
             const double mean_age_us = t.retired_qubits
@@ -176,49 +180,68 @@ public:
                    static_cast<double>(t.retired_qubits))
                 : 0.0;
             double max_age_us = 0.0;
+            double hw_only_max_age_us = 0.0;
             for (const auto& p : t.max_age_frontier) {
+                hw_only_max_age_us = std::max(hw_only_max_age_us, p.base_us);
                 max_age_us = std::max(max_age_us, p.base_us + step_us * static_cast<double>(p.ctrl_steps));
             }
             const double t2_ratio =
                 (t.prof.t2_us > 0.0) ? (max_age_us / t.prof.t2_us) : 0.0;
+            const double hw_only_t2_ratio =
+                (t.prof.t2_us > 0.0) ? (hw_only_max_age_us / t.prof.t2_us) : 0.0;
             out.push_back({t.prof.name, mean_shot_us / 1e3, mean_age_us,
-                           max_age_us, t2_ratio, t.prof.t2_us, t.prof.link_rtt_us});
+                           max_age_us, t2_ratio,
+                           hw_only_shot_us / 1e3, hw_only_max_age_us, hw_only_t2_ratio,
+                           t.prof.t2_us, t.prof.link_rtt_us});
         }
         return out;
     }
 
-    void print_table(std::ostream& out, double ctrl_step_p50_us) const {
-        out << "\n=== Hardware Feasibility Scorecard (ctrl p50 = "
-            << std::fixed << std::setprecision(2) << ctrl_step_p50_us << " us) ===\n"
+    void print_table(std::ostream& out, double ctrl_step_p50_us,
+                     const char* ctrl_step_source = "measured_p50") const {
+        const double step_us = std::max(0.0, ctrl_step_p50_us);
+        out << "\n=== Hardware Feasibility Scorecard (ctrl = "
+            << std::fixed << std::setprecision(2) << step_us << " us ["
+            << (ctrl_step_source ? ctrl_step_source : "measured_p50") << "]) ===\n"
             << std::left << std::setw(31) << "Platform profile"
             << std::right
             << std::setw(10) << "Shot(ms)"
+            << std::setw(10) << "HWOnly"
             << std::setw(12) << "MeanAge(us)"
             << std::setw(12) << "MaxAge(us)"
             << std::setw(12) << "MaxAge/T2" << "\n"
-            << std::string(77, '-') << "\n";
-        for (const auto& r : rows(ctrl_step_p50_us)) {
+            << std::string(87, '-') << "\n";
+        for (const auto& r : rows(step_us)) {
             out << std::left << std::setw(31) << r.name
                 << std::right << std::fixed
                 << std::setw(10) << std::setprecision(2) << r.shot_ms
+                << std::setw(10) << std::setprecision(2) << r.hw_only_shot_ms
                 << std::setw(12) << std::setprecision(1) << r.mean_age_us
                 << std::setw(12) << std::setprecision(1) << r.max_age_us
                 << std::setw(12) << std::setprecision(4) << r.max_age_over_t2 << "\n";
         }
     }
 
-    void write_json(std::ostream& out, double ctrl_step_p50_us) const {
+    void write_json(std::ostream& out, double ctrl_step_p50_us,
+                    const char* ctrl_step_source = "measured_p50") const {
+        const double step_us = std::max(0.0, ctrl_step_p50_us);
+        const char* src = ctrl_step_source ? ctrl_step_source : "measured_p50";
         out << "[";
         bool first = true;
-        for (const auto& r : rows(ctrl_step_p50_us)) {
+        for (const auto& r : rows(step_us)) {
             if (!first) out << ",";
             first = false;
             out << std::fixed
                 << "{\"platform\":\"" << r.name << "\""
+                << ",\"ctrl_step_us\":" << std::setprecision(4) << step_us
+                << ",\"ctrl_step_source\":\"" << src << "\""
                 << ",\"shot_ms\":" << std::setprecision(4) << r.shot_ms
+                << ",\"hw_only_shot_ms\":" << std::setprecision(4) << r.hw_only_shot_ms
                 << ",\"mean_age_us\":" << std::setprecision(3) << r.mean_age_us
                 << ",\"max_age_us\":" << std::setprecision(3) << r.max_age_us
+                << ",\"hw_only_max_age_us\":" << std::setprecision(3) << r.hw_only_max_age_us
                 << ",\"max_age_over_t2\":" << std::setprecision(6) << r.max_age_over_t2
+                << ",\"hw_only_max_age_over_t2\":" << std::setprecision(6) << r.hw_only_max_age_over_t2
                 << ",\"t2_us\":" << std::setprecision(1) << r.t2_us
                 << ",\"link_rtt_us\":" << std::setprecision(3) << r.link_rtt_us
                 << "}";

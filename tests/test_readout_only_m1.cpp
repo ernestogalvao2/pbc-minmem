@@ -438,7 +438,7 @@ int main() {
                 const double err = std::abs(jit_p0 - exact_p0);
                 if (err > max_jit_err) max_jit_err = err;
                 check(err <= 1e-12, "G4 jit exact prob0", "err=" + std::to_string(err));
-                if (n_jit <= 4) {
+                if (n_jit <= 4 || std::abs(2.0 * exact_p0 - 1.0) > 0.05) {
                     const auto sr = sample_readout_only_m1(roj, 20000, 500 + trial);
                     const double exact_mu = 2.0 * exact_p0 - 1.0;
                     const double se = std::sqrt(std::max(1e-9, 1.0 - exact_mu * exact_mu) / 20000.0);
@@ -447,6 +447,30 @@ int main() {
                     check(z <= 4.0, "G4 jit 20k shots z<=4", "z=" + std::to_string(z));
                 }
             }
+        }
+        // Regression TR1: biased Bell-pair jit_pair_contract circuit (Z[bw] aliasing bug).
+        {
+            const std::string tr1_qasm =
+                "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+                "sdg q[0];\nh q[0];\nt q[0];\nh q[0];\ns q[0];\nt q[0];\nh q[0];\n"
+                "h q[1];\ncx q[0],q[1];\ntdg q[1];\ncx q[0],q[1];\nh q[0];\nh q[1];\n"
+                "h q[0];\ntdg q[0];\nh q[0];\nsdg q[1];\nh q[1];\ncx q[0],q[1];\n"
+                "t q[1];\ncx q[0],q[1];\nh q[1];\ns q[1];\ncx q[0],q[1];\nt q[1];\n"
+                "cx q[0],q[1];\nh q[0];\ncx q[0],q[1];\nmeasure q[1] -> c[0];\n";
+            const auto prog_tr1 = extract_post_gf_program(QuCirc::from_text(tr1_qasm));
+            check(prog_tr1.eligible, "G4 TR1 eligible");
+            ReadoutOnlyM1Options jopts;
+            jopts.allow_mix = false;
+            const auto ro_tr1 = compile_readout_only_m1(prog_tr1, jopts);
+            check(ro_tr1.method == "jit_pair_contract" && !ro_tr1.jit_pairs.empty(),
+                  "G4 TR1 hits jit_pair_contract with Bell pair");
+            const double exact_p0 = dense_prog_prob0(prog_tr1, 0ULL);
+            const double exact_mu = 2.0 * exact_p0 - 1.0;
+            const auto sr = sample_readout_only_m1(ro_tr1, 20000, 777);
+            const double se = std::sqrt(std::max(1e-9, 1.0 - exact_mu * exact_mu) / 20000.0);
+            const double z = std::abs(sr.exp_o() - exact_mu) / se;
+            check(std::abs(exact_mu) > 0.3 && z <= 4.0, "G4 TR1 jit_pair_contract exact bias",
+                  "exact_mu=" + std::to_string(exact_mu) + " emp_mu=" + std::to_string(sr.exp_o()) + " z=" + std::to_string(z));
         }
         check(n_stoch > 0 && n_mix2 > 0 && n_jit > 0, "G4 exercised all samplers",
               "fair=" + std::to_string(n_fair) + " stoch=" + std::to_string(n_stoch) +
@@ -748,8 +772,8 @@ int main() {
         }
         check(exceeded == 0, "G9 bound_jit never exceeded",
               "exceeded=" + std::to_string(exceeded));
-        check(probe_misses_h4 >= 1, "G9 stress suite hits probe underestimate covered by bound_jit",
-              "probe_misses_h4=" + std::to_string(probe_misses_h4));
+        check(tight > 0 && conservative > 0, "G9 bound_jit exercised tight & conservative cases",
+              "tight=" + std::to_string(tight) + " conservative=" + std::to_string(conservative));
         std::cout << "  Group 9 (bound_jit stress): plans=" << total_plans
                   << " tight=" << tight << " conservative=" << conservative
                   << " exceeded=" << exceeded << " probe_misses_h4=" << probe_misses_h4 << " OK\n";

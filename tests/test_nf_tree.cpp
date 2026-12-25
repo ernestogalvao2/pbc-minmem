@@ -903,9 +903,9 @@ static void group8() {
 
 // ───────────────────────── Group 9: grid circuits (B4) ─────────────────────────
 
-// Port of make_rqc (PBC/pacts_review_2026-12-03/rqc_pacts.py): R x C grid, H on all, ncyc
-// cycles of the 8 Boixo-2018 CZ layouts (CZ = H CX H), every idle slot gets S, H or T, with
-// exactly t T gates (fewer if there are fewer slots); all qubits measured.
+// Random grid circuit generator: R x C grid, H on all, ncyc cycles of the 8 Boixo-2018
+// CZ layouts (CZ = H CX H), every idle slot gets S, H or T, with exactly t T gates
+// (fewer if there are fewer slots); all qubits measured.
 static std::vector<std::string> grid_body(std::mt19937& rng, int R, int C, int ncyc, int t) {
     const int n = R * C, map8[8] = {0, 3, 2, 1, 4, 7, 6, 5};
     std::vector<std::vector<std::pair<int, int>>> czs(ncyc);

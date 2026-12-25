@@ -1,7 +1,9 @@
-// nf_tree.h — [2b, 2026-12-03] PBC normal-form tree and free-gadget removal.
+// SPDX-License-Identifier: MIT
+// nf_tree.h — PBC normal-form tree and free-gadget removal.
 //
-// C++ version, for the magic fork, of the two results that F. C. R. Peres's PACTS implements
-// (github.com/fcrperes/PACTS; Peres, Ipek, Lovsted, Nevin, Broadbent, arXiv:2610.30315):
+// C++ implementation of the two results that F. C. R. Peres's PACTS implements
+// (github.com/fcrperes/PACTS; Peres, Ipek, Lovsted, Nevin, Broadbent, arXiv:2610.30315;
+// MIT License, see THIRD_PARTY_NOTICES.md):
 //   * Theorem 1 (normal form): every branch of the PBC tree is the all-zero reference
 //     branch conjugated by phase gates on the magic qubits of earlier quantum gadget
 //     outcomes, so the whole tree follows from one compile of the reference branch;

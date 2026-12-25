@@ -62,6 +62,9 @@ struct DeviceProfile {
     std::vector<EdgeSpec> edges;
 
     // Finalized caches
+    bool finalized = false;
+    bool is_complete = false;
+    EdgeSpec default_complete_edge_{};
     std::vector<std::vector<std::pair<int, int>>> adj; // u -> {(v, edge_idx)}
     std::vector<int> hop_dist;                         // n*n flattened
     std::vector<double> err_dist;                      // n*n flattened
@@ -78,11 +81,26 @@ struct DeviceProfile {
     }
 
     void finalize() {
+        finalized = false;
         if (n_qubits < 1 || n_qubits > 4096)
             throw std::runtime_error("hw::DeviceProfile: n_qubits must be in [1, 4096]");
+        if (!arch_preset.empty()) {
+            std::string ap = arch_preset;
+            for (char& ch : ap) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (ap != "ion-qccd" && ap != "neutral-atom" && ap != "sc-heavyhex" && ap != "ftqc-lattice") {
+                throw std::runtime_error(
+                    "hw::DeviceProfile: unknown arch_preset '" + arch_preset +
+                    "' (expected ion-qccd, neutral-atom, sc-heavyhex, or ftqc-lattice)");
+            }
+            arch_preset = ap;
+        }
         auto check_nonneg = [](const char* label, double v) {
             if (!std::isfinite(v) || v < 0.0)
                 throw std::runtime_error(std::string("hw::DeviceProfile: ") + label + " must be finite and >= 0");
+        };
+        auto check_pos = [](const char* label, double v) {
+            if (!std::isfinite(v) || v <= 0.0)
+                throw std::runtime_error(std::string("hw::DeviceProfile: ") + label + " must be finite and > 0");
         };
         auto check_prob = [](const char* label, double v) {
             if (!std::isfinite(v) || v < 0.0 || v > 1.0)
@@ -92,7 +110,7 @@ struct DeviceProfile {
         check_nonneg("t_1q_us", t_1q_us);
         check_nonneg("t_link_us", t_link_us);
         check_nonneg("t1_us", default_t1_us);
-        check_nonneg("t2_us", default_t2_us);
+        check_pos("t2_us", default_t2_us);
         check_nonneg("t_ro_us", default_t_ro_us);
         check_nonneg("t_2q_us", default_t_2q_us);
         check_nonneg("shuttle_us", shuttle_us);
@@ -110,10 +128,37 @@ struct DeviceProfile {
         }
         for (const auto& q : qubits) {
             check_nonneg("qubit.t1_us", q.t1_us);
-            check_nonneg("qubit.t2_us", q.t2_us);
+            check_pos("qubit.t2_us", q.t2_us);
             check_nonneg("qubit.t_ro_us", q.t_ro_us);
             check_prob("qubit.err_1q", q.err_1q);
             check_prob("qubit.err_ro", q.err_ro);
+        }
+
+        // O(1) fast path for uniform all-to-all/complete topology without per-edge overrides.
+        if (is_complete && edges.empty()) {
+            default_complete_edge_ = {0, (n_qubits > 1) ? 1 : 0, default_err_2q, default_t_2q_us};
+            adj.clear();
+            hop_dist.clear();
+            err_dist.clear();
+            next_hop.clear();
+            finalized = true;
+            return;
+        }
+        if (is_complete && !edges.empty()) {
+            if (n_qubits > 512) {
+                throw std::runtime_error(
+                    "hw::DeviceProfile: per-edge overrides on all-to-all topology require n_qubits <= 512");
+            }
+            std::vector<EdgeSpec> overrides = std::move(edges);
+            edges.clear();
+            edges.reserve(static_cast<size_t>(n_qubits) * static_cast<size_t>(n_qubits - 1) / 2);
+            for (int u = 0; u < n_qubits; ++u) {
+                for (int v = u + 1; v < n_qubits; ++v) {
+                    edges.push_back({u, v, default_err_2q, default_t_2q_us});
+                }
+            }
+            for (const auto& ov : overrides) edges.push_back(ov);
+            is_complete = false;
         }
 
         // Deduplicate undirected edges (last write wins so JSON overrides apply cleanly).
@@ -189,17 +234,22 @@ struct DeviceProfile {
         }
         if (n_qubits > 1 && !is_connected())
             throw std::runtime_error("hw::DeviceProfile: device coupling graph is disconnected");
+        finalized = true;
     }
 
     int hop(int u, int v) const {
+        if (is_complete) return (u == v) ? 0 : 1;
         return hop_dist[static_cast<size_t>(u) * n_qubits + static_cast<size_t>(v)];
     }
 
     double edge_cost(int u, int v) const {
+        if (is_complete) return (u == v) ? 0.0 : edge_weight(default_complete_edge_);
         return err_dist[static_cast<size_t>(u) * n_qubits + static_cast<size_t>(v)];
     }
 
     const EdgeSpec* find_edge(int u, int v) const {
+        if (is_complete) return (u != v && u >= 0 && u < n_qubits && v >= 0 && v < n_qubits)
+                                    ? &default_complete_edge_ : nullptr;
         for (const auto& [nb, ei] : adj[static_cast<size_t>(u)]) {
             if (nb == v) return &edges[static_cast<size_t>(ei)];
         }
@@ -207,7 +257,7 @@ struct DeviceProfile {
     }
 
     bool is_connected() const {
-        if (n_qubits <= 1) return true;
+        if (n_qubits <= 1 || is_complete) return true;
         for (int v = 0; v < n_qubits; ++v) {
             if (hop(0, v) >= 1000000000) return false;
         }
@@ -216,10 +266,12 @@ struct DeviceProfile {
 
     double mean_degree() const {
         if (n_qubits == 0) return 0.0;
+        if (is_complete) return static_cast<double>(std::max(0, n_qubits - 1));
         return (2.0 * static_cast<double>(edges.size())) / static_cast<double>(n_qubits);
     }
 
     int max_degree() const {
+        if (is_complete) return std::max(0, n_qubits - 1);
         int mx = 0;
         for (const auto& lst : adj) mx = std::max(mx, static_cast<int>(lst.size()));
         return mx;
@@ -236,6 +288,7 @@ struct DeviceProfile {
         std::vector<int> path;
         if (u < 0 || u >= n_qubits || v < 0 || v >= n_qubits) return path;
         if (u == v) return {u};
+        if (is_complete) return {u, v};
         if (next_hop[static_cast<size_t>(u) * n_qubits + static_cast<size_t>(v)] < 0) return path;
         int cur = u;
         path.push_back(cur);
@@ -278,17 +331,19 @@ inline void generate_topology(DeviceProfile& prof, const std::string& spec_raw) 
     const std::string spec = detail_hw::to_lower(spec_raw);
     prof.topology = spec;
     prof.edges.clear();
+    prof.is_complete = false;
+    prof.finalized = false;
 
     if (spec == "all-to-all" || spec == "complete") {
-        for (int u = 0; u < prof.n_qubits; ++u) {
-            for (int v = u + 1; v < prof.n_qubits; ++v) {
-                prof.edges.push_back({u, v, prof.default_err_2q, prof.default_t_2q_us});
-            }
-        }
+        if (prof.n_qubits < 1 || prof.n_qubits > 4096)
+            throw std::runtime_error("all-to-all n_qubits must be in [1, 4096]");
+        prof.is_complete = true;
         return;
     }
 
     if (spec == "line" || spec == "chain") {
+        if (prof.n_qubits < 1 || prof.n_qubits > 4096)
+            throw std::runtime_error("line n_qubits must be in [1, 4096]");
         for (int u = 0; u + 1 < prof.n_qubits; ++u) {
             prof.edges.push_back({u, u + 1, prof.default_err_2q, prof.default_t_2q_us});
         }
@@ -297,6 +352,9 @@ inline void generate_topology(DeviceProfile& prof, const std::string& spec_raw) 
 
     if (spec.rfind("grid:", 0) == 0) {
         const auto [R, C] = detail_hw::parse_pair(spec.substr(5), 'x');
+        if (static_cast<long long>(R) * static_cast<long long>(C) > 4096LL)
+            throw std::runtime_error("grid topology size R*C must be <= 4096 (got " +
+                                     std::to_string(R) + "x" + std::to_string(C) + ")");
         prof.n_qubits = R * C;
         for (int r = 0; r < R; ++r) {
             for (int c = 0; c < C; ++c) {
@@ -401,6 +459,9 @@ inline void generate_topology(DeviceProfile& prof, const std::string& spec_raw) 
         if (spec.size() > 11 && spec[10] == ':') {
             std::tie(Z, S) = detail_hw::parse_pair(spec.substr(11), 'x');
         }
+        if (static_cast<long long>(Z) * static_cast<long long>(S) > 4096LL)
+            throw std::runtime_error("qccd-zones topology size Z*S must be <= 4096 (got " +
+                                     std::to_string(Z) + "x" + std::to_string(S) + ")");
         prof.n_qubits = Z * S;
         const double sh_err = prof.default_err_2q * 1.25;
         const double sh_t = prof.default_t_2q_us + prof.shuttle_us;
@@ -555,11 +616,30 @@ class Parser {
         } else if (cp <= 0x7FF) {
             out.push_back(static_cast<char>(0xC0 | ((cp >> 6) & 0x1F)));
             out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else {
+        } else if (cp <= 0xFFFF) {
             out.push_back(static_cast<char>(0xE0 | ((cp >> 12) & 0x0F)));
             out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
             out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | ((cp >> 18) & 0x07)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
         }
+    }
+    uint32_t parse_hex4() {
+        if (pos_ + 4 > src_.size())
+            throw std::runtime_error("JSON truncated \\u escape");
+        uint32_t cp = 0;
+        for (int k = 0; k < 4; ++k) {
+            const char h = src_[pos_++];
+            cp <<= 4;
+            if (h >= '0' && h <= '9') cp |= static_cast<uint32_t>(h - '0');
+            else if (h >= 'a' && h <= 'f') cp |= static_cast<uint32_t>(10 + h - 'a');
+            else if (h >= 'A' && h <= 'F') cp |= static_cast<uint32_t>(10 + h - 'A');
+            else throw std::runtime_error("JSON invalid hex in \\u escape");
+        }
+        return cp;
     }
     std::string parse_str() {
         expect('"');
@@ -580,16 +660,17 @@ class Parser {
                     case 'r': out.push_back('\r'); break;
                     case 't': out.push_back('\t'); break;
                     case 'u': {
-                        if (pos_ + 4 > src_.size())
-                            throw std::runtime_error("JSON truncated \\u escape");
-                        uint32_t cp = 0;
-                        for (int k = 0; k < 4; ++k) {
-                            const char h = src_[pos_++];
-                            cp <<= 4;
-                            if (h >= '0' && h <= '9') cp |= static_cast<uint32_t>(h - '0');
-                            else if (h >= 'a' && h <= 'f') cp |= static_cast<uint32_t>(10 + h - 'a');
-                            else if (h >= 'A' && h <= 'F') cp |= static_cast<uint32_t>(10 + h - 'A');
-                            else throw std::runtime_error("JSON invalid hex in \\u escape");
+                        uint32_t cp = parse_hex4();
+                        if (cp >= 0xD800 && cp <= 0xDBFF) {
+                            if (pos_ + 2 > src_.size() || src_[pos_] != '\\' || src_[pos_ + 1] != 'u')
+                                throw std::runtime_error("JSON unpaired high surrogate \\u escape");
+                            pos_ += 2;
+                            const uint32_t lo = parse_hex4();
+                            if (lo < 0xDC00 || lo > 0xDFFF)
+                                throw std::runtime_error("JSON invalid low surrogate \\u escape");
+                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                        } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                            throw std::runtime_error("JSON unpaired low surrogate \\u escape");
                         }
                         append_utf8(out, cp);
                         break;
@@ -786,6 +867,7 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
         static const std::set<std::string> allowed_q_keys = {
             "id", "t1_us", "t2_us", "err_ro", "t_ro_us", "err_1q"
         };
+        std::set<int> seen_qids;
         for (size_t i = 0; i < qa.arr.size(); ++i) {
             const auto& qo = qa.arr[i];
             if (qo.kind != detail_json::Val::Kind::Obj)
@@ -798,6 +880,9 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
                                         : static_cast<int>(i);
             if (id < 0 || id >= p.n_qubits)
                 throw std::runtime_error("hw profile JSON qubit id out of range: " +
+                                         std::to_string(id));
+            if (!seen_qids.insert(id).second)
+                throw std::runtime_error("hw profile JSON duplicate qubit id: " +
                                          std::to_string(id));
             QubitSpec& qs = p.qubits[static_cast<size_t>(id)];
             auto qnum = [&](const char* k, double& dst) {
@@ -819,11 +904,12 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
         if (ea.kind != detail_json::Val::Kind::Arr)
             throw std::runtime_error("hw profile JSON 'edges' must be an array");
         std::set<std::pair<int, int>> existing_edges;
-        if (generated_topo) {
+        if (generated_topo && !p.is_complete) {
             for (const auto& ge : p.edges) {
                 existing_edges.insert({std::min(ge.u, ge.v), std::max(ge.u, ge.v)});
             }
         }
+        std::set<std::pair<int, int>> seen_json_edges;
         static const std::set<std::string> allowed_e_keys = {"u", "v", "err_2q", "t_2q_us"};
         for (const auto& eo : ea.arr) {
             EdgeSpec e;
@@ -856,8 +942,14 @@ inline DeviceProfile parse_device_profile_json(const std::string& text) {
             }
             if (e.u < 0 || e.u >= p.n_qubits || e.v < 0 || e.v >= p.n_qubits)
                 throw std::runtime_error("hw profile JSON edge vertex out of range");
-            if (generated_topo) {
-                const std::pair<int, int> key{std::min(e.u, e.v), std::max(e.u, e.v)};
+            if (e.u == e.v)
+                throw std::runtime_error("hw profile JSON self-loop edge (" +
+                                         std::to_string(e.u) + "," + std::to_string(e.v) + ")");
+            const std::pair<int, int> key{std::min(e.u, e.v), std::max(e.u, e.v)};
+            if (!seen_json_edges.insert(key).second)
+                throw std::runtime_error("hw profile JSON duplicate edge (" +
+                                         std::to_string(e.u) + "," + std::to_string(e.v) + ")");
+            if (generated_topo && !p.is_complete) {
                 if (!existing_edges.count(key)) {
                     throw std::runtime_error(
                         "hw profile JSON edge override (" + std::to_string(e.u) + "," +

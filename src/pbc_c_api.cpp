@@ -333,10 +333,10 @@ char* pbc_run_task1_qasm_json(const char* qasm_text,
             prof_dev->write_json(js);
         }
         if (hw_dev) {
-            const double p50 = (prof_dev && prof_dev->inter_step_count() > 0)
-                ? prof_dev->inter_step_p50_us() : 5.0;
+            const bool has_p50 = (prof_dev && prof_dev->inter_step_count() > 0);
+            const double p50 = has_p50 ? prof_dev->inter_step_p50_us() : 0.0;
             js << ",\"hw_report\":";
-            hw_dev->write_json(js, p50);
+            hw_dev->write_json(js, p50, has_p50 ? "measured_p50" : "none");
         }
         js << "}";
         return dup_cstr(js.str());
@@ -481,10 +481,10 @@ char* pbc_run_task2_cap_qasm_json(const char* qasm_text,
             prof_dev->write_json(js);
         }
         if (hw_dev) {
-            const double p50 = (prof_dev && prof_dev->inter_step_count() > 0)
-                ? prof_dev->inter_step_p50_us() : 5.0;
+            const bool has_p50 = (prof_dev && prof_dev->inter_step_count() > 0);
+            const double p50 = has_p50 ? prof_dev->inter_step_p50_us() : 0.0;
             js << ",\"hw_report\":";
-            hw_dev->write_json(js, p50);
+            hw_dev->write_json(js, p50, has_p50 ? "measured_p50" : "none");
         }
         js << "}";
         return dup_cstr(js.str());

@@ -2478,14 +2478,16 @@ struct PostGFHybridFrame {
     int inject_magic(const SP& r_data, int a_bit, std::mt19937_64* rng) {
         const int wm = add_wire(true, a_bit);
         left_apply_cnot_pauli_to_target(r_data, wm);
-        auto [s, _] = measure_internal(Z[wm], -1, rng);
+        const SP z_wm = Z[wm];
+        auto [s, _] = measure_internal(z_wm, -1, rng);
         if ((include_fresh ? correction(s) : s) == 1) left_apply_s_pauli(r_data);
         return s;
     }
 
     int inject_bell_wire(const SP& r_data, int bw, std::mt19937_64* rng) {
         left_apply_cnot_pauli_to_target(r_data, bw);
-        auto [s, _] = measure_internal(Z[bw], -1, rng);
+        const SP z_bw = Z[bw];
+        auto [s, _] = measure_internal(z_bw, -1, rng);
         if (correction(s) == 1) left_apply_s_pauli(r_data);
         return s;
     }

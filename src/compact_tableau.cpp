@@ -239,6 +239,120 @@ CompactPatternMeta CompactPatternMeta::build(const MbqcPattern& pat, bool enable
         meta.prefix_valid = true;
     }
 
+    // Precompute backward-conjugated terminal data-measurement Paulis for trailing Clifford tails.
+    const int n_gates = static_cast<int>(pat.gates.size());
+    const int n_meas = static_cast<int>(pat.measurements.size());
+    meta.tail_gate_start = n_gates;
+    meta.tail_meas_start = n_meas;
+    meta.tail_valid = false;
+    if (pat.q_count > 0 && pat.t_count > 0 && n_meas > 1) {
+        const int last_gate_pos = n_gates > 0 ? pat.gates.back().circuit_pos : -1;
+        std::vector<uint8_t> seen_q(static_cast<size_t>(pat.q_count), 0);
+        int m_idx = n_meas - 1;
+        while (m_idx >= 0) {
+            const auto& m = pat.measurements[m_idx];
+            if (m.circuit_pos <= last_gate_pos) break;
+            if (m.qubit_idx < 0 || m.qubit_idx >= pat.q_count) break;
+            if (!m.cond.empty() || !m.corrections.empty() || m.retire_on_measure) break;
+            if (seen_q[static_cast<size_t>(m.qubit_idx)]) break;
+            seen_q[static_cast<size_t>(m.qubit_idx)] = 1;
+            --m_idx;
+        }
+        const int t_meas_start = m_idx + 1;
+        if (t_meas_start > 0 && t_meas_start < n_meas) {
+            const int prev_meas_pos = pat.measurements[t_meas_start - 1].circuit_pos;
+            int g_idx = n_gates - 1;
+            while (g_idx >= 0 && pat.gates[g_idx].circuit_pos > prev_meas_pos) {
+                const auto& g = pat.gates[g_idx];
+                if (g.op != 'h' && g.op != 's' && g.op != 'd' && g.op != 'c') break;
+                if (g.a < 0 || g.a >= pat.q_count) break;
+                if (g.op == 'c' && (g.b < 0 || g.b >= pat.q_count)) break;
+                --g_idx;
+            }
+            const int t_gate_start = g_idx + 1;
+            const int K = n_meas - t_meas_start;
+            if (t_gate_start < n_gates || K >= 2) {
+                const int nw_k = (K + 63) / 64;
+                const size_t qn = static_cast<size_t>(pat.q_count);
+                std::vector<uint64_t> wx(qn * static_cast<size_t>(nw_k), 0);
+                std::vector<uint64_t> wz(qn * static_cast<size_t>(nw_k), 0);
+                std::vector<uint64_t> ws(static_cast<size_t>(nw_k), 0);
+                for (int k = 0; k < K; ++k) {
+                    const int q = pat.measurements[t_meas_start + k].qubit_idx;
+                    wz[static_cast<size_t>(q) * nw_k + (k >> 6)] |= (uint64_t(1) << (k & 63));
+                }
+                for (int gi = n_gates - 1; gi >= t_gate_start; --gi) {
+                    const auto& g = pat.gates[gi];
+                    const size_t oa = static_cast<size_t>(g.a) * nw_k;
+                    if (g.op == 'h') {
+                        for (int b = 0; b < nw_k; ++b) {
+                            const uint64_t x = wx[oa + b], z = wz[oa + b];
+                            ws[b] ^= (x & z);
+                            wx[oa + b] = z;
+                            wz[oa + b] = x;
+                        }
+                    } else if (g.op == 's') {
+                        for (int b = 0; b < nw_k; ++b) {
+                            const uint64_t x = wx[oa + b], z = wz[oa + b];
+                            ws[b] ^= (x & ~z);
+                            wz[oa + b] = z ^ x;
+                        }
+                    } else if (g.op == 'd') {
+                        for (int b = 0; b < nw_k; ++b) {
+                            const uint64_t x = wx[oa + b], z = wz[oa + b];
+                            ws[b] ^= (x & z);
+                            wz[oa + b] = z ^ x;
+                        }
+                    } else if (g.op == 'c') {
+                        const size_t ob = static_cast<size_t>(g.b) * nw_k;
+                        for (int b = 0; b < nw_k; ++b) {
+                            const uint64_t xc = wx[oa + b], zc = wz[oa + b];
+                            const uint64_t xt = wx[ob + b], zt = wz[ob + b];
+                            ws[b] ^= (xc & zt & ~(xt ^ zc));
+                            wx[ob + b] = xt ^ xc;
+                            wz[oa + b] = zc ^ zt;
+                        }
+                    }
+                }
+                size_t total_terms = 0;
+                for (int q = 0; q < pat.q_count; ++q) {
+                    const size_t oq = static_cast<size_t>(q) * nw_k;
+                    for (int b = 0; b < nw_k; ++b) {
+                        total_terms += static_cast<size_t>(__builtin_popcountll(wx[oq + b] | wz[oq + b]));
+                    }
+                }
+                if (total_terms <= 2000000) {
+                    meta.tail_paulis.resize(static_cast<size_t>(K));
+                    meta.tail_wire_to_idx.assign(qn, {});
+                    for (int k = 0; k < K; ++k) {
+                        meta.tail_paulis[static_cast<size_t>(k)].sign =
+                            static_cast<uint8_t>((ws[k >> 6] >> (k & 63)) & 1ULL);
+                    }
+                    for (int q = 0; q < pat.q_count; ++q) {
+                        const size_t oq = static_cast<size_t>(q) * nw_k;
+                        for (int b = 0; b < nw_k; ++b) {
+                            uint64_t sup = wx[oq + b] | wz[oq + b];
+                            while (sup) {
+                                const int bit = __builtin_ctzll(sup);
+                                sup &= sup - 1ULL;
+                                const int k = (b << 6) + bit;
+                                if (k >= K) break;
+                                const uint8_t p =
+                                    static_cast<uint8_t>(((wx[oq + b] >> bit) & 1ULL) |
+                                                         (((wz[oq + b] >> bit) & 1ULL) << 1));
+                                meta.tail_paulis[static_cast<size_t>(k)].terms.emplace_back(q, p);
+                                meta.tail_wire_to_idx[static_cast<size_t>(q)].push_back(k);
+                            }
+                        }
+                    }
+                    meta.tail_gate_start = t_gate_start;
+                    meta.tail_meas_start = t_meas_start;
+                    meta.tail_valid = true;
+                }
+            }
+        }
+    }
+
     return meta;
 }
 
@@ -1149,6 +1263,80 @@ void CompactTableau::apply_col_update_sparse(int skip_wire, int k_col, int o_be,
     }
 }
 
+void CompactTableau::apply_col_update_unitary(int k_col, int o_be,
+                                              const uint64_t* __restrict__ sh_m,
+                                              const uint64_t* __restrict__ bh_m,
+                                              const uint64_t* __restrict__ fan_m) {
+    const int stride = nw_;
+    const int anw = active_nw_;
+    int n_sh = 0, n_bh = 0, n_fan = 0;
+    int* __restrict__ sh_w = sp_sh_w_.data();
+    int* __restrict__ bh_w = sp_bh_w_.data();
+    int* __restrict__ fan_w = sp_fan_w_.data();
+    uint64_t* __restrict__ sh_v = sp_sh_v_.data();
+    uint64_t* __restrict__ bh_v = sp_bh_v_.data();
+    uint64_t* __restrict__ fan_v = sp_fan_v_.data();
+    for (int w = 0; w < anw; ++w) {
+        if (sh_m[w]) { sh_w[n_sh] = w; sh_v[n_sh] = sh_m[w]; ++n_sh; }
+        if (bh_m[w]) { bh_w[n_bh] = w; bh_v[n_bh] = bh_m[w]; ++n_bh; }
+        if (fan_m[w]) { fan_w[n_fan] = w; fan_v[n_fan] = fan_m[w]; ++n_fan; }
+    }
+
+    const int kw = k_col >> 6;
+    const uint64_t kb = uint64_t(1) << (k_col & 63);
+    const int n_aw = static_cast<int>(active_wires_.size());
+    const int* __restrict__ aw = active_wires_.data();
+    uint64_t* __restrict__ rx_base = rx_.data();
+    uint64_t* __restrict__ rz_base = rz_.data();
+    uint8_t* __restrict__ sg_base = sign_.data();
+    const int x_flip = o_be & 1;
+
+    for (int ai = 0; ai < n_aw; ++ai) {
+        const int q = aw[ai];
+        for (int r = 2 * q; r < 2 * q + 2; ++r) {
+            uint64_t* __restrict__ rx = rx_base + static_cast<size_t>(r) * stride;
+            uint64_t* __restrict__ rz = rz_base + static_cast<size_t>(r) * stride;
+            int fl = 0;
+            for (int i = 0; i < n_sh; ++i) {
+                const int w = sh_w[i];
+                const uint64_t xs = rx[w] & sh_v[i];
+                if (xs) {
+                    fl ^= __builtin_popcountll(xs & rz[w]);
+                    rz[w] ^= xs;
+                }
+            }
+            for (int i = 0; i < n_bh; ++i) {
+                const int w = bh_w[i];
+                const uint64_t bm = bh_v[i];
+                const uint64_t xb = rx[w] & bm;
+                const uint64_t zb = rz[w] & bm;
+                fl ^= __builtin_popcountll(xb & zb);
+                rx[w] = (rx[w] & ~bm) | zb;
+                rz[w] = (rz[w] & ~bm) | xb;
+            }
+            const int zk = (rz[kw] & kb) ? 1 : 0;
+            const int xk_old = (rx[kw] & kb) ? 1 : 0;
+            int a = 0, b = 0;
+            for (int i = 0; i < n_fan; ++i) {
+                const int w = fan_w[i];
+                const uint64_t fm = fan_v[i];
+                const uint64_t xf = rx[w] & fm;
+                if (xf) {
+                    a += __builtin_popcountll(xf & rz[w]);
+                    b += __builtin_popcountll(xf & ~rz[w]);
+                }
+            }
+            if (zk) {
+                for (int i = 0; i < n_fan; ++i) rz[fan_w[i]] ^= fan_v[i];
+                fl ^= fan_in_cx_flip_parity(a, b, xk_old);
+                fl ^= x_flip;
+            }
+            if ((a + b) & 1) rx[kw] ^= kb;
+            sg_base[r] ^= static_cast<uint8_t>(fl & 1);
+        }
+    }
+}
+
 template <int W_ACTIVE>
 void CompactTableau::apply_fan_cx_and_clear_z(int skip_wire, int j0,
                                               const uint64_t* __restrict__ fan_m) {
@@ -1837,10 +2025,15 @@ CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
     const int n_meas = static_cast<int>(pat.measurements.size());
     int gk = meta.prefix_valid ? meta.prefix_gate_end : 0;
     int mk = 0;
+    const bool use_tail = meta.tail_valid && !cfg.dummy &&
+                          (cfg.backend != nullptr || !pat.rus_mode) &&
+                          (gk <= meta.tail_gate_start);
+    const int main_gate_end = use_tail ? meta.tail_gate_start : n_gates;
+    const int main_meas_end = use_tail ? meta.tail_meas_start : n_meas;
 
-    while (gk < n_gates || mk < n_meas) {
-        if (gk < n_gates &&
-            (mk >= n_meas || pat.gates[gk].circuit_pos < pat.measurements[mk].circuit_pos)) {
+    while (gk < main_gate_end || mk < main_meas_end) {
+        if (gk < main_gate_end &&
+            (mk >= main_meas_end || pat.gates[gk].circuit_pos < pat.measurements[mk].circuit_pos)) {
             const auto& g = pat.gates[gk++];
             switch (g.op) {
                 case 'h': apply_h(ensure_wire(g.a)); break;
@@ -1940,6 +2133,350 @@ CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
                     case 'f': ++rus_failures_; break;
                     default: throw std::logic_error("compiling_mbqc: bad correction op");
                 }
+            }
+        }
+    }
+
+    if (use_tail) {
+        const int K = n_meas - meta.tail_meas_start;
+        std::vector<uint8_t> tail_done(static_cast<size_t>(K), 0);
+        std::vector<int> tail_out(static_cast<size_t>(K), 0);
+        std::vector<int> tail_depth(static_cast<size_t>(K), 0);
+        std::vector<uint8_t> cand_seen(static_cast<size_t>(K), 0);
+        std::vector<int> cand_list;
+        cand_list.reserve(static_cast<size_t>(K));
+
+        auto has_any_magic_cols = [&]() -> bool {
+            for (int w = 0; w < active_nw_; ++w) {
+                if (prep_mask_[w] | unprep_mask_[w]) return true;
+            }
+            return false;
+        };
+
+        auto eval_tail_pauli = [&](int k, uint8_t& out_psign, int& out_ac_col,
+                                   int& out_untouched_ac, bool& out_has_magic, int& out_d_in) {
+            const auto& tp = meta.tail_paulis[static_cast<size_t>(k)];
+            const int stride = nw_;
+            const int anw = active_nw_;
+            std::fill_n(px_.data(), anw, 0);
+            std::fill_n(pz_.data(), anw, 0);
+            out_psign = tp.sign;
+            out_untouched_ac = -1;
+            out_d_in = 0;
+            for (const auto& [orig_q, ptype] : tp.terms) {
+                if (wire_state_[orig_q] == 0) {
+                    if ((ptype & 1) && out_untouched_ac < 0) out_untouched_ac = orig_q;
+                    continue;
+                }
+                const int phys = find_wire(orig_q);
+                if (phys < 0) throw std::logic_error("CompactTableau::run_shot(tail): wire not active");
+                out_d_in = std::max(out_d_in, wire_fb_depth_[phys]);
+                const size_t rx_o = static_cast<size_t>(2 * phys) * stride;
+                const size_t rz_o = static_cast<size_t>(2 * phys + 1) * stride;
+                if (ptype == 1) {
+                    row_mul_into(px_.data(), pz_.data(), out_psign,
+                                 &rx_[rx_o], &rz_[rx_o], sign_[2 * phys], anw, 0);
+                } else if (ptype == 2) {
+                    row_mul_into(px_.data(), pz_.data(), out_psign,
+                                 &rx_[rz_o], &rz_[rz_o], sign_[2 * phys + 1], anw, 0);
+                } else {
+                    row_mul_into(px_.data(), pz_.data(), out_psign,
+                                 &rx_[rx_o], &rz_[rx_o], sign_[2 * phys], anw, 0);
+                    row_mul_into(px_.data(), pz_.data(), out_psign,
+                                 &rx_[rz_o], &rz_[rz_o], sign_[2 * phys + 1], anw, 1);
+                }
+            }
+            out_ac_col = first_set_bit(px_.data(), stab_mask_.data(), anw);
+            out_has_magic = false;
+            for (int w = 0; w < anw; ++w) {
+                if ((px_[w] | pz_[w]) & (prep_mask_[w] | unprep_mask_[w])) {
+                    out_has_magic = true;
+                    break;
+                }
+            }
+        };
+
+        // Phase A: release all remaining live magic qubits BEFORE applying U_tail.
+        while (has_any_magic_cols()) {
+            cand_list.clear();
+            const int stride = nw_;
+            const int anw = active_nw_;
+            for (int p : active_wires_) {
+                if (p < 0 || p >= q_count_) continue;
+                const uint64_t* x0 = &rx_[static_cast<size_t>(2 * p) * stride];
+                const uint64_t* z0 = &rz_[static_cast<size_t>(2 * p) * stride];
+                const uint64_t* x1 = &rx_[static_cast<size_t>(2 * p + 1) * stride];
+                const uint64_t* z1 = &rz_[static_cast<size_t>(2 * p + 1) * stride];
+                bool touches = false;
+                for (int w = 0; w < anw; ++w) {
+                    const uint64_t mm = prep_mask_[w] | unprep_mask_[w];
+                    if ((x0[w] | z0[w] | x1[w] | z1[w]) & mm) {
+                        touches = true;
+                        break;
+                    }
+                }
+                if (!touches) continue;
+                for (int k : meta.tail_wire_to_idx[static_cast<size_t>(p)]) {
+                    if (!tail_done[static_cast<size_t>(k)] && !cand_seen[static_cast<size_t>(k)]) {
+                        cand_seen[static_cast<size_t>(k)] = 1;
+                        cand_list.push_back(k);
+                    }
+                }
+            }
+            for (int k : cand_list) cand_seen[static_cast<size_t>(k)] = 0;
+            if (cand_list.empty()) break;
+
+            int best_c2 = -1;
+            int best_c1 = -1;
+            uint8_t c2_psign = 0;
+            int c2_d_in = 0;
+            for (int k : cand_list) {
+                uint8_t ps = 0;
+                int ac_col = -1, unt_ac = -1, d_in = 0;
+                bool has_m = false;
+                eval_tail_pauli(k, ps, ac_col, unt_ac, has_m, d_in);
+                if (!has_m) continue;
+                if (ac_col < 0 && unt_ac < 0) {
+                    best_c2 = k;
+                    c2_psign = ps;
+                    c2_d_in = d_in;
+                    break;
+                }
+                if (best_c1 < 0) best_c1 = k;
+            }
+
+            if (best_c2 >= 0) {
+                const auto& m = pat.measurements[meta.tail_meas_start + best_c2];
+                const int anw_now = active_nw_;
+                to_activate_blocks_.clear();
+                int n_new = 0;
+                for (int w = 0; w < anw_now; ++w) {
+                    uint64_t mm = (px_[w] | pz_[w]) & unprep_mask_[w];
+                    while (mm) {
+                        const int col = (w << 6) + __builtin_ctzll(mm);
+                        mm &= mm - 1;
+                        const int bi = col_block_[col];
+                        if (std::find(to_activate_blocks_.begin(), to_activate_blocks_.end(), bi) ==
+                            to_activate_blocks_.end()) {
+                            to_activate_blocks_.push_back(bi);
+                            const int bsz = (bi >= 0 && bi < static_cast<int>(meta.blocks.size()))
+                                                ? meta.blocks[bi].size : 1;
+                            n_new += bsz;
+                        }
+                    }
+                }
+                if (n_live_be_ + n_new > backend_limit_) {
+                    throw std::runtime_error(
+                        "live backend: requested register exceeds configured capacity");
+                }
+                if (to_activate_blocks_.size() > 1) {
+                    std::sort(to_activate_blocks_.begin(), to_activate_blocks_.end(),
+                              [&](int a, int b) {
+                                  const int fa = (a >= 0 && a < static_cast<int>(meta.blocks.size()))
+                                                     ? meta.blocks[a].first : a;
+                                  const int fb = (b >= 0 && b < static_cast<int>(meta.blocks.size()))
+                                                     ? meta.blocks[b].first : b;
+                                  return fa < fb;
+                              });
+                }
+                for (size_t i = 0; i < to_activate_blocks_.size(); ++i) {
+                    activate_block(to_activate_blocks_[i], i + 1 == to_activate_blocks_.size());
+                }
+
+                const int anw2 = active_nw_;
+                std::fill_n(sh_mask_.data(), anw2, 0);
+                std::fill_n(bh_mask_.data(), anw2, 0);
+                std::fill_n(fan_mask_.data(), anw2, 0);
+                uint64_t x_mask = 0, y_mask = 0, live_sup = 0;
+                for (int w = 0; w < anw2; ++w) {
+                    const uint64_t sup = (px_[w] | pz_[w]) & prep_mask_[w];
+                    const uint64_t xm = px_[w] & ~pz_[w] & prep_mask_[w];
+                    const uint64_t ym = px_[w] & pz_[w] & prep_mask_[w];
+                    sh_mask_[w] = ym;
+                    bh_mask_[w] = xm | ym;
+                    stab_clean_mask_[w] = pz_[w] & stab_mask_[w];
+                    uint64_t mm = sup;
+                    while (mm) {
+                        const int col = (w << 6) + __builtin_ctzll(mm);
+                        mm &= mm - 1;
+                        const int s = col_to_be_slot_[col];
+                        const uint64_t sb = uint64_t(1) << s;
+                        live_sup |= sb;
+                        if ((xm >> (col & 63)) & 1ULL) x_mask |= sb;
+                        if ((ym >> (col & 63)) & 1ULL) y_mask |= sb;
+                    }
+                }
+                if (cfg.compute_stats) {
+                    const int nX = __builtin_popcountll(x_mask);
+                    const int nY = __builtin_popcountll(y_mask);
+                    const int nZ = __builtin_popcountll(live_sup & ~(x_mask | y_mask));
+                    const int w_tot = nX + nZ + nY;
+                    compiled_cx_ += static_cast<double>(w_tot);
+                    compiled_hs_ += static_cast<double>(2 + 2 * nZ + 4 * nY);
+                    compiled_depth_ += static_cast<double>(3 + nX + 3 * nZ + 4 * nY);
+                    sum_magic_weight_ += static_cast<double>(w_tot);
+                    if (w_tot > max_magic_weight_) max_magic_weight_ = w_tot;
+                }
+                const int k_be = select_pivot_slot(-1, live_sup, x_mask, y_mask);
+                const int k_col = be_slot_to_col_[k_be];
+                const uint64_t other_mask = live_sup & ~(uint64_t(1) << k_be);
+                for (int w = 0; w < anw2; ++w) fan_mask_[w] = stab_clean_mask_[w];
+                {
+                    uint64_t mm = other_mask;
+                    while (mm) {
+                        const int s = __builtin_ctzll(mm);
+                        mm &= mm - 1;
+                        set_bit(fan_mask_.data(), be_slot_to_col_[s]);
+                    }
+                }
+                const int s_P = static_cast<int>(c2_psign) ^ (__builtin_popcountll(y_mask) & 1);
+                const int out_m_depth = m.gates_feedback ? (c2_d_in + 1) : 0;
+
+                std::uniform_real_distribution<double> dist(0.0, 1.0);
+                if (eager_rng_ && first_qm_ && meta.full_t > 1) (void)dist(rng_);
+                int o_be = 0;
+                if (cfg.backend) {
+                    const int b = cfg.backend->measure_release(
+                        {n_live_be_, k_be, x_mask, y_mask, other_mask, dist(rng_), s_P == 1,
+                         m.gates_feedback, out_m_depth});
+                    if (b != 0 && b != 1)
+                        throw std::runtime_error("live backend: expected a binary measurement");
+                    o_be = b;
+                } else {
+                    o_be = measure_sv_builtin(k_be, x_mask, y_mask, other_mask, s_P ? 2 : 0, dist);
+                }
+                const int o_p = o_be ^ s_P;
+                first_qm_ = true;
+
+                apply_col_update_unitary(k_col, o_be, sh_mask_.data(), bh_mask_.data(), fan_mask_.data());
+
+                --n_live_be_;
+                for (int s = k_be; s < n_live_be_; ++s) {
+                    const int c = be_slot_to_col_[s + 1];
+                    be_slot_to_col_[s] = c;
+                    slot_birth_[s] = slot_birth_[s + 1];
+                    col_to_be_slot_[c] = s;
+                }
+                clear_bit(prep_mask_.data(), k_col);
+                set_bit(stab_mask_.data(), k_col);
+                col_orig_magic_[k_col] = -1;
+                col_block_[k_col] = -1;
+                col_to_be_slot_[k_col] = -1;
+                col_fb_depth_[k_col] = out_m_depth;
+                ++n_qm_;
+
+                tail_done[static_cast<size_t>(best_c2)] = 1;
+                tail_out[static_cast<size_t>(best_c2)] = o_p;
+                tail_depth[static_cast<size_t>(best_c2)] = out_m_depth;
+                if (cfg.verify_symplectic && !verify_symplectic()) {
+                    throw std::logic_error("CompactTableau: symplectic invariant violated in tail Case 2!");
+                }
+            } else if (best_c1 >= 0) {
+                const auto& tp = meta.tail_paulis[static_cast<size_t>(best_c1)];
+                for (const auto& [orig_q, ptype] : tp.terms) {
+                    if (wire_state_[orig_q] == 0 && (ptype & 1)) ensure_wire(orig_q);
+                }
+                uint8_t psign = 0;
+                int ac_col = -1, unt_ac = -1, d_in = 0;
+                bool has_m = false;
+                eval_tail_pauli(best_c1, psign, ac_col, unt_ac, has_m, d_in);
+                if (ac_col < 0) throw std::logic_error("CompactTableau::run_shot(tail): expected ac_col");
+
+                const auto& m = pat.measurements[meta.tail_meas_start + best_c1];
+                std::uniform_int_distribution<int> coin(0, 1);
+                const int outcome = coin(rng_);
+                if (outcome != 0) d_in = std::max(d_in, col_fb_depth_[ac_col]);
+                const int out_m_depth = m.gates_feedback ? d_in : 0;
+
+                const int anw2 = active_nw_;
+                std::copy_n(px_.data(), anw2, hx_.data());
+                std::copy_n(pz_.data(), anw2, hz_.data());
+                uint8_t hsign = psign;
+                if (get_bit(hz_.data(), ac_col)) hsign ^= 1;
+                hz_[ac_col >> 6] ^= (uint64_t(1) << (ac_col & 63));
+
+                const int ac_w = ac_col >> 6;
+                const uint64_t ac_bit = uint64_t(1) << (ac_col & 63);
+                const uint8_t o_u8 = static_cast<uint8_t>(outcome);
+                const int n_aw = static_cast<int>(active_wires_.size());
+                const int stride2 = nw_;
+                for (int ai = 0; ai < n_aw; ++ai) {
+                    const int q = active_wires_[ai];
+                    for (int r = 2 * q; r < 2 * q + 2; ++r) {
+                        uint64_t* rrx = &rx_[static_cast<size_t>(r) * stride2];
+                        uint64_t* rrz = &rz_[static_cast<size_t>(r) * stride2];
+                        const int alpha = (rrx[ac_w] & ac_bit) ? 1 : 0;
+                        uint64_t acc = 0;
+                        for (int w = 0; w < anw2; ++w) {
+                            acc ^= (rrx[w] & pz_[w]) ^ (rrz[w] & px_[w]);
+                        }
+                        const int beta = __builtin_popcountll(acc) & 1;
+                        if (alpha && beta) {
+                            sign_[r] ^= 1;
+                        } else if (alpha) {
+                            row_mul_into(rrx, rrz, sign_[r], hx_.data(), hz_.data(), hsign, anw2, 3);
+                            sign_[r] ^= o_u8;
+                        } else if (beta) {
+                            row_mul_into(rrx, rrz, sign_[r], hx_.data(), hz_.data(), hsign, anw2, 1);
+                            sign_[r] ^= o_u8;
+                        }
+                    }
+                }
+                col_fb_depth_[ac_col] = out_m_depth;
+                ++n_ac_steps_;
+
+                tail_done[static_cast<size_t>(best_c1)] = 1;
+                tail_out[static_cast<size_t>(best_c1)] = outcome;
+                tail_depth[static_cast<size_t>(best_c1)] = out_m_depth;
+                if (cfg.verify_symplectic && !verify_symplectic()) {
+                    throw std::logic_error("CompactTableau: symplectic invariant violated in tail Case 1!");
+                }
+            } else {
+                break;
+            }
+        }
+
+        // Phase B: apply trailing U_tail and remaining classical Clifford measurements
+        // strictly after the final live magic-qubit release (post_shot_ctrl_us).
+        for (int gi = meta.tail_gate_start; gi < n_gates; ++gi) {
+            const auto& g = pat.gates[gi];
+            switch (g.op) {
+                case 'h': apply_h(ensure_wire(g.a)); break;
+                case 's': apply_s(ensure_wire(g.a)); break;
+                case 'd': apply_sdg(ensure_wire(g.a)); break;
+                case 'c': {
+                    const int wa = ensure_wire(g.a);
+                    const int wb = ensure_wire(g.b);
+                    apply_cx(wa, wb);
+                    const int d = std::max(wire_fb_depth_[wa], wire_fb_depth_[wb]);
+                    wire_fb_depth_[wa] = d;
+                    wire_fb_depth_[wb] = d;
+                    break;
+                }
+                default:
+                    throw std::logic_error("CompactTableau::run_shot(tail): unexpected non-Clifford gate");
+            }
+        }
+        for (int k = 0; k < K; ++k) {
+            const auto& m = pat.measurements[meta.tail_meas_start + k];
+            if (!tail_done[static_cast<size_t>(k)]) {
+                const int mw = find_wire(m.qubit_idx);
+                const int d_in = (mw >= 0) ? wire_fb_depth_[mw] : 0;
+                const bool retire = m.retire_on_measure ||
+                                    (meta.has_last_use &&
+                                     m.circuit_pos >= pat.last_use[m.qubit_idx]);
+                int m_depth = 0;
+                const int outcome = measure_wire(m.qubit_idx, retire, m.gates_feedback, d_in, m_depth);
+                if (cfg.verify_symplectic && !verify_symplectic()) {
+                    throw std::logic_error("CompactTableau: symplectic invariant violated in tail Phase B!");
+                }
+                tail_out[static_cast<size_t>(k)] = outcome;
+                tail_depth[static_cast<size_t>(k)] = m_depth;
+            }
+            if (m.output) outcome_str_.push_back(static_cast<char>('0' + tail_out[static_cast<size_t>(k)]));
+            if (m.cbit >= 0) {
+                cbits_[m.cbit] = static_cast<int8_t>(tail_out[static_cast<size_t>(k)]);
+                cbit_fb_depth_[m.cbit] = tail_depth[static_cast<size_t>(k)];
             }
         }
     }

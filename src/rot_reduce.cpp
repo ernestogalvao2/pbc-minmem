@@ -2254,7 +2254,8 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             min_b_all = std::min(min_b_all, ev.block_size);
             max_b_all = std::max(max_b_all, ev.block_size);
         }
-        const bool variable_block = (min_b_all != max_b_all);
+        (void)min_b_all;
+        const bool block_aware = (max_b_all > 1);
 
         auto eval_order_with_outs = [&](const std::vector<SP>& outs_cand,
                                         const std::vector<int>& ord,
@@ -2282,7 +2283,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                     }
             }
             Bits D(kw, 0);
-            if (!variable_block) {
+            if (!block_aware) {
                 const int l0 = use_gc ? gc.L(D) : cf.L(D);
                 out_m.mx = l0;
                 out_m.area = l0;
@@ -2333,7 +2334,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             };
             auto eval_order = [&](const std::vector<int>& ord, OrderMetrics& out_m) {
                 Bits D(kw, 0);
-                if (!variable_block) {
+                if (!block_aware) {
                     const int l0 = eval_L(D);
                     out_m.mx = l0;
                     out_m.area = l0;
@@ -2412,7 +2413,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 ? (K <= 400 ? 30 : std::max(4, static_cast<int>(30.0 * 400 * 400 / (1.0 * K * K))))
                 : (K <= 200 ? 30 : std::max(2, static_cast<int>(30.0 * 200 * 200 / (1.0 * K * K))));
             const int L0 = eval_L(empty);
-            std::vector<Cand> front{{empty, -1, variable_block ? 0 : L0, L0, L0, 0, -1, 0}};
+            std::vector<Cand> front{{empty, -1, block_aware ? 0 : L0, L0, L0, 0, -1, 0}};
             std::vector<Bits> ker;
             std::vector<int> lex_idx;
             for (int step = 0; step < K; ++step) {
@@ -2428,8 +2429,8 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                         if (step + 1 < K) {
                             cur_l = use_gc ? (SD + gc.delta_at(ker, j)) : cf.L(D2);
                         }
-                        const int mx_l = variable_block
-                            ? std::max(c.mx, c.cur + events[j].block_size)
+                        const int mx_l = block_aware
+                            ? std::max(c.mx, events[j].block_size > 0 ? std::max(0, c.cur + events[j].block_size - 1) : c.cur)
                             : std::max(c.mx, cur_l);
                         const long area_l = c.area + cur_l;
                         Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
@@ -2840,7 +2841,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 const int B_ls = (K <= 60) ? 20 : 8;
                 ls_beam_width = B_ls;
                 const int L0 = lsc.L(empty);
-                std::vector<Cand> front{{empty, -1, variable_block ? 0 : L0, L0, L0, 0, -1, 0}};
+                std::vector<Cand> front{{empty, -1, block_aware ? 0 : L0, L0, L0, 0, -1, 0}};
                 std::vector<int> lex_idx;
                 for (int step = 0; step < K; ++step) {
                     std::map<Bits, Cand> nxt;
@@ -2850,8 +2851,8 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                             Bits D2 = c.D;
                             flipb(D2, j);
                             const int cur_l = (step + 1 < K) ? lsc.L(D2) : 0;
-                            const int mx_l = variable_block
-                                ? std::max(c.mx, events[j].block_size > 0 ? c.cur + events[j].block_size : c.cur)
+                            const int mx_l = block_aware
+                                ? std::max(c.mx, events[j].block_size > 0 ? std::max(0, c.cur + events[j].block_size - 1) : c.cur)
                                 : std::max(c.mx, cur_l);
                             const long area_l = c.area + cur_l;
                             Cand d{std::move(D2), c.node, mx_l, cur_l, area_l, c.lex_rank, j, 0};
@@ -3048,6 +3049,14 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
         std::vector<Event> ev2;
         for (int i : order) ev2.push_back(events[i]);
         events = std::move(ev2);
+    } else if (mode >= 3 && !outs.empty() && events.size() == 1) {
+        st.cut_before = st.cut_after = std::max(0, events[0].block_size - 1);
+        const int peak_budget = target_width_budget();
+        if (peak_budget >= 0 && st.cut_after + 1 > peak_budget) {
+            std::cerr << "WARNING: --target-width " << peak_budget
+                      << " is not reachable by reordering; best predicted peak is "
+                      << (st.cut_after + 1) << "\n";
+        }
     }
 
     // [P2.2, 2026-12-05] Decide whether to emit a reordered circuit directly in the rotation

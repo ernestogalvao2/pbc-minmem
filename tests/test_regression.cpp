@@ -524,13 +524,48 @@ int main() {
             require(!((e.u == 1 && e.v == 2) || (e.u == 2 && e.v == 1)), "spurious (1,2) edge present in sc_heavyhex.json");
         }
         const std::string hw_out = dir + "hw_clock.json";
+        const std::string hw_out2 = dir + "hw_clock2.json";
         require(shell_exit_code("./build/pbc --task1 examples/five_t.qasm --mbqc --reorder --null-backend "
-                                "--profile-latency --hw-report --target-arch sc-heavyhex --shots 10 --seed 7 "
-                                "--json " + hw_out + " > /dev/null 2>&1") == 0, "hw-report run failed");
+                                "--profile-latency --hw-report --ctrl-step-us 0.25 --target-arch sc-heavyhex --shots 10 --seed 7 "
+                                "--json " + hw_out + " > /dev/null 2>&1") == 0, "hw-report run 1 failed");
+        require(shell_exit_code("./build/pbc --task1 examples/five_t.qasm --mbqc --reorder --null-backend "
+                                "--profile-latency --hw-report --ctrl-step-us 0.25 --target-arch sc-heavyhex --shots 10 --seed 7 "
+                                "--json " + hw_out2 + " > /dev/null 2>&1") == 0, "hw-report run 2 failed");
         const std::string hjs = read_file(hw_out);
-        require(hjs.find("\"heuristic_error_proxy\"") != std::string::npos, "missing heuristic_error_proxy key");
+        const std::string hjs2 = read_file(hw_out2);
+        require(hjs.find("\"heuristic_survival_proxy\"") != std::string::npos, "missing heuristic_survival_proxy key");
+        require(hjs.find("\"heuristic_error_proxy\"") == std::string::npos, "old heuristic_error_proxy key still present");
         require(hjs.find("\"est_shot_fidelity\"") == std::string::npos, "deprecated est_shot_fidelity key still present");
-        std::cout << "[PASS] 11. Single-clock hw_report schema and sc_heavyhex.json 69-edge topology verified\n";
+        require(hjs.find("\"ctrl_step_source\":\"user\"") != std::string::npos, "missing ctrl_step_source=user");
+        require(hjs.find("\"hw_only_shot_ms\"") != std::string::npos, "missing hw_only_shot_ms");
+        // Verify hw_report slice is byte-identical across repeated runs with pinned --ctrl-step-us.
+        const auto pos1 = hjs.find("\"hw_report\":[");
+        const auto end1 = hjs.find("],\"routed_report\":", pos1);
+        const auto pos2 = hjs2.find("\"hw_report\":[");
+        const auto end2 = hjs2.find("],\"routed_report\":", pos2);
+        require(pos1 != std::string::npos && end1 != std::string::npos &&
+                pos2 != std::string::npos && end2 != std::string::npos &&
+                hjs.substr(pos1, end1 - pos1) == hjs2.substr(pos2, end2 - pos2),
+                "pinned --ctrl-step-us hw_report not byte-identical across runs");
+        // Verify BK8: all-to-all 4096q loads fast without O(N^2) blowup, and invalid profiles are rejected.
+        {
+            const auto a4096 = hw::parse_device_profile_json(
+                "{\"name\":\"dense4096\",\"topology\":\"all-to-all\",\"n_qubits\":4096}");
+            require(a4096.is_complete && a4096.hop(0, 4095) == 1 && a4096.mean_degree() == 4095.0,
+                    "all-to-all 4096 fast path failed");
+            auto expect_bad_prof = [&](const std::string& js, const char* label) {
+                bool threw = false;
+                try { (void)hw::parse_device_profile_json(js); } catch (const std::exception&) { threw = true; }
+                require(threw, std::string("expected rejection for bad profile: ") + label);
+            };
+            expect_bad_prof("{\"name\":\"g\",\"topology\":\"grid:3000x3000\"}", "grid:3000x3000");
+            expect_bad_prof("{\"name\":\"z\",\"topology\":\"qccd-zones:1x5000\"}", "qccd:1x5000");
+            expect_bad_prof("{\"name\":\"a\",\"arch_preset\":\"sc-heavy-hex\",\"topology\":\"line\",\"n_qubits\":4}", "arch_preset typo");
+            expect_bad_prof("{\"name\":\"d\",\"topology\":\"line\",\"n_qubits\":4,\"qubits\":[{\"id\":1,\"t2_us\":10},{\"id\":1,\"t2_us\":20}]}", "dup qubit id");
+            expect_bad_prof("{\"name\":\"t\",\"topology\":\"line\",\"n_qubits\":4,\"t2_us\":0}", "t2_us=0");
+            expect_bad_prof("{\"name\":\"e\",\"topology\":\"custom\",\"n_qubits\":3,\"edges\":[[0,1],[1,0],[1,2]]}", "dup edge");
+        }
+        std::cout << "[PASS] 11. Single-clock deterministic hw_report, heuristic_survival_proxy, and hw_profile guards verified\n";
     }
 
     // ------------------------------------------------------------------

@@ -1,10 +1,10 @@
 {
   "meta": {
-    "pbc_minmem_version": "PBC-MinMem 1.0.0",
-    "git_commit": "b1c4991",
-    "git_dirty": false,
-    "binary_sha256": "8014ef22b0d03dea6a71955a5045052c0ae4471305fd070c10f0d920cd7d87d8",
-    "dp_binary_sha256": "392a06f272be2ecf04f70dfaaed01ac9e2e0f483d7978467184965080e6a844b",
+    "pbc_minmem_version": "PBC-MinMem 1.1.0",
+    "git_commit": "22b5d4a",
+    "git_dirty": true,
+    "binary_sha256": "a698d0ede57c21fee059a7460b87a9d2b728a13d329c18d36f6451e770c82ac9",
+    "dp_binary_sha256": "d0ec741cc17f631ed1a9fa4c2cd2e61d4d8ef22683f0de4ee6aa3689832301f5",
     "cpu": "Apple M4",
     "ncpu": 10,
     "ram_gb": 32.0,
@@ -12,9 +12,9 @@
     "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
     "python": "3.13.7",
     "power_source": "Now drawing from 'AC Power'",
-    "date": "2026-12-23 14:38:28"
+    "date": "2026-12-25 19:35:18"
   },
-  "description": "Inter-step classical controller latency vs. growing t at fixed (n, W) under NullBackend",
+  "description": "Inter-step classical controller latency across growing depth d at fixed n (W also grows with d) under NullBackend",
   "rows": [
     {
       "family": "1D Ising n=24",
@@ -46,7 +46,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 2.367,
+      "offline_compile_ms": 4.829,
       "synthetic": true,
       "status": "ok"
     },
@@ -80,7 +80,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 2.457,
+      "offline_compile_ms": 4.906,
       "synthetic": true,
       "status": "ok"
     },
@@ -99,12 +99,12 @@
       "parity_cx_per_shot": 87.2,
       "inter_step_ctrl_us": {
         "count": 3500,
-        "mean": 0.164,
+        "mean": 0.142,
         "p50": 0.125,
         "p95": 0.25,
-        "p99": 1.75,
-        "max": 1.917,
-        "total_ms": 0.573
+        "p99": 0.251,
+        "max": 1.167,
+        "total_ms": 0.497
       },
       "qubit_lifetime_steps": {
         "count": 3550,
@@ -114,7 +114,7 @@
         "p99": 12.0,
         "max": 18.0
       },
-      "offline_compile_ms": 10.911,
+      "offline_compile_ms": 17.252,
       "synthetic": true,
       "status": "ok"
     },
@@ -133,12 +133,12 @@
       "parity_cx_per_shot": 93.0,
       "inter_step_ctrl_us": {
         "count": 3500,
-        "mean": 0.164,
+        "mean": 0.143,
         "p50": 0.125,
         "p95": 0.25,
-        "p99": 1.625,
-        "max": 2.0,
-        "total_ms": 0.575
+        "p99": 0.251,
+        "max": 0.75,
+        "total_ms": 0.502
       },
       "qubit_lifetime_steps": {
         "count": 3550,
@@ -148,7 +148,7 @@
         "p99": 3.0,
         "max": 3.0
       },
-      "offline_compile_ms": 10.671,
+      "offline_compile_ms": 17.082,
       "synthetic": true,
       "status": "ok"
     },
@@ -167,12 +167,12 @@
       "parity_cx_per_shot": 304.36,
       "inter_step_ctrl_us": {
         "count": 8200,
-        "mean": 0.151,
+        "mean": 0.136,
         "p50": 0.125,
-        "p95": 0.25,
-        "p99": 0.292,
-        "max": 3.042,
-        "total_ms": 1.237
+        "p95": 0.249,
+        "p99": 0.291,
+        "max": 0.958,
+        "total_ms": 1.116
       },
       "qubit_lifetime_steps": {
         "count": 8250,
@@ -182,7 +182,7 @@
         "p99": 42.0,
         "max": 87.0
       },
-      "offline_compile_ms": 46.537,
+      "offline_compile_ms": 64.85,
       "synthetic": true,
       "status": "ok"
     },
@@ -201,12 +201,12 @@
       "parity_cx_per_shot": 391.56,
       "inter_step_ctrl_us": {
         "count": 8200,
-        "mean": 0.154,
+        "mean": 0.14,
         "p50": 0.125,
         "p95": 0.249,
-        "p99": 0.291,
-        "max": 3.042,
-        "total_ms": 1.265
+        "p99": 0.251,
+        "max": 0.958,
+        "total_ms": 1.146
       },
       "qubit_lifetime_steps": {
         "count": 8250,
@@ -216,7 +216,7 @@
         "p99": 7.0,
         "max": 7.0
       },
-      "offline_compile_ms": 46.574,
+      "offline_compile_ms": 74.87,
       "synthetic": true,
       "status": "ok"
     },
@@ -235,12 +235,12 @@
       "parity_cx_per_shot": 558.14,
       "inter_step_ctrl_us": {
         "count": 12900,
-        "mean": 0.15,
+        "mean": 0.136,
         "p50": 0.125,
         "p95": 0.209,
         "p99": 0.291,
-        "max": 5.208,
-        "total_ms": 1.931
+        "max": 0.959,
+        "total_ms": 1.753
       },
       "qubit_lifetime_steps": {
         "count": 12950,
@@ -250,7 +250,7 @@
         "p99": 88.0,
         "max": 197.0
       },
-      "offline_compile_ms": 107.955,
+      "offline_compile_ms": 123.917,
       "synthetic": true,
       "status": "ok"
     },
@@ -269,12 +269,12 @@
       "parity_cx_per_shot": 848.82,
       "inter_step_ctrl_us": {
         "count": 12900,
-        "mean": 0.16,
+        "mean": 0.143,
         "p50": 0.125,
         "p95": 0.209,
-        "p99": 0.292,
-        "max": 5.917,
-        "total_ms": 2.066
+        "p99": 0.291,
+        "max": 1.458,
+        "total_ms": 1.842
       },
       "qubit_lifetime_steps": {
         "count": 12950,
@@ -284,7 +284,7 @@
         "p99": 11.0,
         "max": 11.0
       },
-      "offline_compile_ms": 96.099,
+      "offline_compile_ms": 122.605,
       "synthetic": true,
       "status": "ok"
     },
@@ -303,12 +303,12 @@
       "parity_cx_per_shot": 834.52,
       "inter_step_ctrl_us": {
         "count": 17600,
-        "mean": 0.148,
+        "mean": 0.137,
         "p50": 0.125,
         "p95": 0.209,
-        "p99": 0.291,
-        "max": 6.083,
-        "total_ms": 2.609
+        "p99": 0.292,
+        "max": 16.084,
+        "total_ms": 2.419
       },
       "qubit_lifetime_steps": {
         "count": 17650,
@@ -318,7 +318,7 @@
         "p99": 135.0,
         "max": 323.0
       },
-      "offline_compile_ms": 185.811,
+      "offline_compile_ms": 225.352,
       "synthetic": true,
       "status": "ok"
     },
@@ -337,12 +337,12 @@
       "parity_cx_per_shot": 1365.86,
       "inter_step_ctrl_us": {
         "count": 17600,
-        "mean": 0.16,
+        "mean": 0.147,
         "p50": 0.125,
         "p95": 0.209,
         "p99": 0.291,
-        "max": 5.334,
-        "total_ms": 2.817
+        "max": 1.0,
+        "total_ms": 2.583
       },
       "qubit_lifetime_steps": {
         "count": 17650,
@@ -352,7 +352,7 @@
         "p99": 15.0,
         "max": 15.0
       },
-      "offline_compile_ms": 183.211,
+      "offline_compile_ms": 223.466,
       "synthetic": true,
       "status": "ok"
     },
@@ -386,7 +386,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 1.802,
+      "offline_compile_ms": 2.731,
       "synthetic": true,
       "status": "ok"
     },
@@ -420,7 +420,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 1.786,
+      "offline_compile_ms": 2.741,
       "synthetic": true,
       "status": "ok"
     },
@@ -439,12 +439,12 @@
       "parity_cx_per_shot": 86.94,
       "inter_step_ctrl_us": {
         "count": 2750,
-        "mean": 0.161,
+        "mean": 0.137,
         "p50": 0.125,
         "p95": 0.25,
-        "p99": 1.5,
-        "max": 1.708,
-        "total_ms": 0.443
+        "p99": 0.251,
+        "max": 0.791,
+        "total_ms": 0.376
       },
       "qubit_lifetime_steps": {
         "count": 2800,
@@ -454,7 +454,7 @@
         "p99": 37.0,
         "max": 54.0
       },
-      "offline_compile_ms": 6.865,
+      "offline_compile_ms": 21.284,
       "synthetic": true,
       "status": "ok"
     },
@@ -473,12 +473,12 @@
       "parity_cx_per_shot": 111.0,
       "inter_step_ctrl_us": {
         "count": 2750,
-        "mean": 0.158,
+        "mean": 0.132,
         "p50": 0.125,
-        "p95": 0.25,
-        "p99": 1.375,
-        "max": 1.667,
-        "total_ms": 0.434
+        "p95": 0.209,
+        "p99": 0.251,
+        "max": 0.791,
+        "total_ms": 0.364
       },
       "qubit_lifetime_steps": {
         "count": 2800,
@@ -488,7 +488,7 @@
         "p99": 14.0,
         "max": 14.0
       },
-      "offline_compile_ms": 6.806,
+      "offline_compile_ms": 21.335,
       "synthetic": true,
       "status": "ok"
     },
@@ -507,12 +507,12 @@
       "parity_cx_per_shot": 206.02,
       "inter_step_ctrl_us": {
         "count": 4750,
-        "mean": 0.154,
+        "mean": 0.136,
         "p50": 0.125,
-        "p95": 0.25,
-        "p99": 1.916,
-        "max": 4.709,
-        "total_ms": 0.732
+        "p95": 0.209,
+        "p99": 0.291,
+        "max": 0.875,
+        "total_ms": 0.645
       },
       "qubit_lifetime_steps": {
         "count": 4800,
@@ -522,7 +522,7 @@
         "p99": 79.0,
         "max": 96.0
       },
-      "offline_compile_ms": 17.901,
+      "offline_compile_ms": 44.714,
       "synthetic": true,
       "status": "ok"
     },
@@ -541,12 +541,12 @@
       "parity_cx_per_shot": 288.42,
       "inter_step_ctrl_us": {
         "count": 4750,
-        "mean": 0.155,
+        "mean": 0.14,
         "p50": 0.125,
-        "p95": 0.249,
-        "p99": 1.708,
-        "max": 2.083,
-        "total_ms": 0.738
+        "p95": 0.209,
+        "p99": 0.291,
+        "max": 1.083,
+        "total_ms": 0.664
       },
       "qubit_lifetime_steps": {
         "count": 4800,
@@ -556,7 +556,7 @@
         "p99": 18.0,
         "max": 21.0
       },
-      "offline_compile_ms": 16.513,
+      "offline_compile_ms": 48.389,
       "synthetic": true,
       "status": "ok"
     },
@@ -575,12 +575,12 @@
       "parity_cx_per_shot": 360.8,
       "inter_step_ctrl_us": {
         "count": 6750,
-        "mean": 0.153,
+        "mean": 0.134,
         "p50": 0.125,
         "p95": 0.209,
-        "p99": 0.293,
-        "max": 3.292,
-        "total_ms": 1.032
+        "p99": 0.291,
+        "max": 1.084,
+        "total_ms": 0.903
       },
       "qubit_lifetime_steps": {
         "count": 6800,
@@ -590,7 +590,7 @@
         "p99": 120.0,
         "max": 136.0
       },
-      "offline_compile_ms": 36.918,
+      "offline_compile_ms": 74.541,
       "synthetic": true,
       "status": "ok"
     },
@@ -609,12 +609,12 @@
       "parity_cx_per_shot": 512.0,
       "inter_step_ctrl_us": {
         "count": 6750,
-        "mean": 0.164,
-        "p50": 0.126,
+        "mean": 0.148,
+        "p50": 0.125,
         "p95": 0.249,
-        "p99": 0.293,
-        "max": 2.875,
-        "total_ms": 1.107
+        "p99": 0.291,
+        "max": 1.667,
+        "total_ms": 1.002
       },
       "qubit_lifetime_steps": {
         "count": 6800,
@@ -624,7 +624,7 @@
         "p99": 25.0,
         "max": 28.0
       },
-      "offline_compile_ms": 31.557,
+      "offline_compile_ms": 75.197,
       "synthetic": true,
       "status": "ok"
     },
@@ -658,7 +658,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 22.233,
+      "offline_compile_ms": 23.695,
       "synthetic": true,
       "status": "ok"
     },
@@ -692,7 +692,7 @@
         "p99": 1.0,
         "max": 1.0
       },
-      "offline_compile_ms": 24.628,
+      "offline_compile_ms": 23.365,
       "synthetic": true,
       "status": "ok"
     },
@@ -711,12 +711,12 @@
       "parity_cx_per_shot": 401.24,
       "inter_step_ctrl_us": {
         "count": 11950,
-        "mean": 0.245,
+        "mean": 0.214,
         "p50": 0.208,
         "p95": 0.375,
         "p99": 0.458,
-        "max": 9.5,
-        "total_ms": 2.93
+        "max": 5.875,
+        "total_ms": 2.556
       },
       "qubit_lifetime_steps": {
         "count": 12000,
@@ -726,7 +726,7 @@
         "p99": 80.0,
         "max": 187.0
       },
-      "offline_compile_ms": 124.915,
+      "offline_compile_ms": 140.803,
       "synthetic": true,
       "status": "ok"
     },
@@ -745,12 +745,12 @@
       "parity_cx_per_shot": 648.2,
       "inter_step_ctrl_us": {
         "count": 11950,
-        "mean": 0.274,
+        "mean": 0.243,
         "p50": 0.209,
         "p95": 0.417,
-        "p99": 0.501,
-        "max": 9.625,
-        "total_ms": 3.276
+        "p99": 0.5,
+        "max": 1.375,
+        "total_ms": 2.909
       },
       "qubit_lifetime_steps": {
         "count": 12000,
@@ -760,7 +760,7 @@
         "p99": 32.0,
         "max": 42.0
       },
-      "offline_compile_ms": 120.138,
+      "offline_compile_ms": 125.098,
       "synthetic": true,
       "status": "ok"
     },
@@ -779,12 +779,12 @@
       "parity_cx_per_shot": 1004.4,
       "inter_step_ctrl_us": {
         "count": 8300,
-        "mean": 0.244,
+        "mean": 0.217,
         "p50": 0.208,
-        "p95": 0.376,
+        "p95": 0.416,
         "p99": 0.459,
-        "max": 14.583,
-        "total_ms": 2.024
+        "max": 6.334,
+        "total_ms": 1.799
       },
       "qubit_lifetime_steps": {
         "count": 8320,
@@ -794,7 +794,7 @@
         "p99": 194.0,
         "max": 411.0
       },
-      "offline_compile_ms": 297.326,
+      "offline_compile_ms": 307.036,
       "synthetic": true,
       "status": "ok"
     },
@@ -813,12 +813,12 @@
       "parity_cx_per_shot": 1678.95,
       "inter_step_ctrl_us": {
         "count": 8300,
-        "mean": 0.284,
+        "mean": 0.258,
         "p50": 0.25,
         "p95": 0.458,
-        "p99": 0.543,
-        "max": 13.167,
-        "total_ms": 2.361
+        "p99": 0.542,
+        "max": 1.792,
+        "total_ms": 2.145
       },
       "qubit_lifetime_steps": {
         "count": 8320,
@@ -828,7 +828,7 @@
         "p99": 88.0,
         "max": 89.0
       },
-      "offline_compile_ms": 298.154,
+      "offline_compile_ms": 309.08,
       "synthetic": true,
       "status": "ok"
     }

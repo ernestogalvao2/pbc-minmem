@@ -489,6 +489,14 @@ public:
         return detail::summarize_ns_as_us(
             inter_step_samples_, inter_step_count_, inter_step_sum_ns_, inter_step_max_ns_).p50;
     }
+    double inter_step_p99_us() const {
+        return detail::summarize_ns_as_us(
+            inter_step_samples_, inter_step_count_, inter_step_sum_ns_, inter_step_max_ns_).p99;
+    }
+    double post_shot_p50_us() const {
+        return detail::summarize_ns_as_us(
+            post_shot_samples_, post_shot_count_, post_shot_sum_ns_, post_shot_max_ns_).p50;
+    }
     uint64_t inter_step_count() const { return inter_step_count_; }
 
     void write_json(std::ostream& out) const {

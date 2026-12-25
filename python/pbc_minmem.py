@@ -435,7 +435,12 @@ def _split_qasm_statements(text: str) -> list[tuple[int, str]]:
             buf.clear()
             i += 1
             continue
-        if not buf and not ch.isspace():
+        if not buf and ch.isspace():
+            if ch == "\n":
+                line_no += 1
+            i += 1
+            continue
+        if not buf:
             stmt_start_line = line_no
         if ch == "\n":
             line_no += 1

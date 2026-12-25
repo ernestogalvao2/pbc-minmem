@@ -116,6 +116,9 @@ ParsedCirc parse_canonical_lines(const std::vector<std::string>& lines, int q_co
     pc.q_count = q_count_hint;
     bool seen_meas = false;
 
+    // Track measured qubits so trailing gates on UNMEASURED wires emitted by
+    // optimize_t_count after measure statements do not disable the prepass.
+    std::vector<char> measured_wire(static_cast<size_t>(std::max(1, q_count_hint)), 0);
     for (const auto& raw : lines) {
         std::string s = raw;
         while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
@@ -129,6 +132,8 @@ ParsedCirc parse_canonical_lines(const std::vector<std::string>& lines, int q_co
             int nq = 0; size_t ep = 0;
             if (!parse_bracket_int(s, 0, nq, ep)) return {};
             pc.q_count = nq;
+            if (nq > static_cast<int>(measured_wire.size()))
+                measured_wire.resize(static_cast<size_t>(nq), 0);
             pc.qreg_idx = static_cast<int>(pc.headers.size());
             pc.headers.push_back(raw);
             continue;
@@ -151,15 +156,23 @@ ParsedCirc parse_canonical_lines(const std::vector<std::string>& lines, int q_co
             if (qp == std::string::npos || cp == std::string::npos) return {};
             int qi = 0, ci = 0; size_t e1 = 0, e2 = 0;
             if (!parse_bracket_int(s, qp, qi, e1) || !parse_bracket_int(s, cp, ci, e2)) return {};
+            if (qi >= 0 && qi < static_cast<int>(measured_wire.size())) measured_wire[qi] = 1;
             pc.meas.push_back({qi, ci});
             continue;
         }
-        if (seen_meas) return {};  // mid-circuit measurement not supported here
 
         const size_t sp = s.find(' ');
         if (sp == std::string::npos) return {};
         const std::string gate = s.substr(0, sp);
         auto qs = extract_q_stab_indices(s);
+        if (seen_meas) {
+            // Reject mid-circuit measurement (a gate acting on an already-measured wire),
+            // but allow trailing operations on unmeasured wires.
+            for (int qi : qs) {
+                if (qi >= 0 && qi < static_cast<int>(measured_wire.size()) && measured_wire[qi])
+                    return {};
+            }
+        }
         if (gate == "h" || gate == "s" || gate == "t" || gate == "tdg") {
             if (qs.size() != 1) return {};
             if (gate == "t" || gate == "tdg") ++pc.n_t;
@@ -2039,25 +2052,17 @@ bool candidate_beats_best(const GroupPassStats& cand,
     if (!cand.ran) return false;
     if (!best.ran) return true;
 
+    // In modes >= 3, never accept a candidate whose predicted cut_after increases.
+    if (group_mode >= 3 && cand.cut_after > best.cut_after) return false;
+
     // 1. Rotations always come first (RUS ladders are expensive).
     if (cand.rot_out != best.rot_out) return cand.rot_out < best.rot_out;
 
-    // 2. If candidate has MORE magic qubits: reject unless mode >= 3 AND live cut drops by >= 2.
-    if (cand.magic_out > best.magic_out) {
-        return (group_mode >= 3 && cand.cut_after + 2 <= best.cut_after);
-    }
+    // 2. Never accept more magic qubits than baseline.
+    if (cand.magic_out > best.magic_out) return false;
 
-    // 3. If candidate has FEWER magic qubits:
-    if (cand.magic_out < best.magic_out) {
-        if (group_mode < 3) return true;
-        if (cand.cut_after <= best.cut_after) return true;
-        // Allow +1 peak live qubit only when magic drops by >= 20% (e.g., Shor21_m6 -23%, rand3 -37%).
-        if (cand.cut_after <= best.cut_after + 1 &&
-            cand.magic_out * 5 <= best.magic_out * 4) {
-            return true;
-        }
-        return false;
-    }
+    // 3. Strictly fewer magic qubits (with cut_after <= best.cut_after already guaranteed above).
+    if (cand.magic_out < best.magic_out) return true;
 
     // 4. Equal magic_out and rot_out: prefer strictly smaller cut_after, then smaller area_after.
     if (group_mode >= 3) {
@@ -2374,11 +2379,21 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     best_scr.q = orig_q;
     best_scr.screen_st = base_screen_st;
 
-    auto screen_beats = [](const GroupPassStats& a, const GroupPassStats& b) {
+    std::vector<ScreenedCand> passing_screen;
+
+    auto screen_beats = [](const GroupPassStats& a, int qa, const GroupPassStats& b, int qb) {
         if (!a.ran) return false;
         if (!b.ran) return true;
         if (a.rot_out != b.rot_out) return a.rot_out < b.rot_out;
-        return a.magic_out < b.magic_out;
+        if (a.magic_out != b.magic_out) return a.magic_out < b.magic_out;
+        return qa < qb;
+    };
+
+    auto screen_strictly_better_than_base = [&](const GroupPassStats& a) {
+        if (!a.ran) return false;
+        if (!base_screen_st.ran) return true;
+        if (a.rot_out != base_screen_st.rot_out) return a.rot_out < base_screen_st.rot_out;
+        return a.magic_out < base_screen_st.magic_out;
     };
 
     auto screen_candidate = [&](const std::string& tag,
@@ -2396,7 +2411,19 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
             cst.magic_in = orig_magic_in;
             cst.rot_in = orig_rot_in;
         }
-        if (screen_beats(cst, best_scr.screen_st)) {
+        if (screen_strictly_better_than_base(cst)) {
+            ScreenedCand sc;
+            sc.tag = tag;
+            sc.raw_lines = cand_raw;
+            sc.screen_lines = sl;
+            sc.q = cand_q;
+            sc.pure_cliff = pure_cliff;
+            sc.splits = splits;
+            sc.rr = rr;
+            sc.screen_st = cst;
+            passing_screen.push_back(std::move(sc));
+        }
+        if (screen_beats(cst, cand_q, best_scr.screen_st, best_scr.q)) {
             best_scr.tag = tag;
             best_scr.raw_lines = cand_raw;
             best_scr.screen_lines = std::move(sl);
@@ -2477,7 +2504,7 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     }
 
     // Stage 2: Final emission at requested `group_mode` + final cut-safety guard vs baseline!
-    if (best_scr.tag == "baseline") {
+    if (passing_screen.empty()) {
         GroupPassStats full_st = (group_mode == screen_mode)
             ? best_scr.screen_st
             : free_group_pass(lines, q_count, group_mode, complete_mode, no_t_merge);
@@ -2487,52 +2514,102 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         return full_st;
     }
 
-    // Emit winning candidate at full group_mode.
-    std::vector<std::string> win_lines = best_scr.raw_lines;
-    int win_q = best_scr.q;
-    GroupPassStats win_st;
-    if (best_scr.pure_cliff) {
-        win_st = make_pure_cliff_stats(0, 0);
-    } else if (group_mode == screen_mode) {
-        win_lines = std::move(best_scr.screen_lines);
-        win_st = best_scr.screen_st;
-    } else {
-        win_st = free_group_pass(win_lines, win_q, group_mode, complete_mode, no_t_merge);
-        if (win_st.ran) {
-            win_st.magic_in = orig_magic_in;
-            win_st.rot_in = orig_rot_in;
-        }
-    }
+    // Sort all screened candidates by (rot_out, magic_out, wire_count) ascending.
+    std::stable_sort(passing_screen.begin(), passing_screen.end(),
+                     [&](const ScreenedCand& a, const ScreenedCand& b) {
+                         return screen_beats(a.screen_st, a.q, b.screen_st, b.q);
+                     });
 
-    // For mode >= 3, run a final cut-safety guard against baseline (skipped when winner hit 0 magic + 0 rot!).
-    bool accept_win = true;
-    if (group_mode >= 3 && !(win_st.ran && win_st.magic_out == 0 && win_st.rot_out == 0)) {
-        std::vector<std::string> base_full_lines = orig_lines;
-        const GroupPassStats base_full_st =
-            free_group_pass(base_full_lines, orig_q, group_mode, complete_mode, no_t_merge);
-        if (!candidate_beats_best(win_st, base_full_st, group_mode)) {
-            accept_win = false;
-            lines = std::move(base_full_lines);
-            q_count = orig_q;
-            ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            if (pstats) *pstats = ps;
-            return base_full_st;
+    // If the top candidate hits 0 magic + 0 rot, accept immediately without compiling baseline.
+    const ScreenedCand& top0 = passing_screen[0];
+    if (top0.pure_cliff || (top0.screen_st.ran && top0.screen_st.magic_out == 0 && top0.screen_st.rot_out == 0)) {
+        std::vector<std::string> win_lines = top0.raw_lines;
+        int win_q = top0.q;
+        GroupPassStats win_st;
+        if (top0.pure_cliff) {
+            win_st = make_pure_cliff_stats(0, 0);
+        } else if (group_mode == screen_mode) {
+            win_lines = top0.screen_lines;
+            win_st = top0.screen_st;
+        } else {
+            win_st = free_group_pass(win_lines, win_q, group_mode, complete_mode, no_t_merge);
+            if (win_st.ran) {
+                win_st.magic_in = orig_magic_in;
+                win_st.rot_in = orig_rot_in;
+            }
         }
-    }
-
-    if (accept_win) {
+        if (win_st.ran && win_st.magic_out == 0 && win_st.rot_out == 0) {
+            win_st.cut_after = 0;
+        }
         lines = std::move(win_lines);
         q_count = win_q;
-        ps.winner = best_scr.tag;
+        ps.winner = top0.tag;
         ps.q_out = win_q;
-        ps.ssa_splits = best_scr.splits;
-        ps.resynth_iters = best_scr.rr.iters;
-        ps.resynth_subspace_subs = best_scr.rr.subspace_subs;
-        ps.resynth_radical_clusters = best_scr.rr.radical_clusters;
-        ps.resynth_clique_clusters = best_scr.rr.clique_clusters;
-        ps.resynth_todd_clusters = best_scr.rr.todd_clusters;
+        ps.ssa_splits = top0.splits;
+        ps.resynth_iters = top0.rr.iters;
+        ps.resynth_subspace_subs = top0.rr.subspace_subs;
+        ps.resynth_radical_clusters = top0.rr.radical_clusters;
+        ps.resynth_clique_clusters = top0.rr.clique_clusters;
+        ps.resynth_todd_clusters = top0.rr.todd_clusters;
+        ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (pstats) *pstats = ps;
+        return win_st;
     }
+
+    // For mode >= 3, compute baseline at full group_mode once and test up to the
+    // top 3 screened candidates in order so a rejected top candidate falls through
+    // to runner-ups (e.g. resynth when SSA failed the cut guard).
+    std::vector<std::string> base_full_lines;
+    GroupPassStats base_full_st;
+    bool have_base_full = false;
+    if (group_mode >= 3) {
+        base_full_lines = orig_lines;
+        base_full_st = free_group_pass(base_full_lines, orig_q, group_mode, complete_mode, no_t_merge);
+        have_base_full = true;
+    }
+
+    const size_t max_try = std::min<size_t>(passing_screen.size(), 3);
+    for (size_t idx = 0; idx < max_try; ++idx) {
+        const ScreenedCand& sc = passing_screen[idx];
+        std::vector<std::string> win_lines = sc.raw_lines;
+        int win_q = sc.q;
+        GroupPassStats win_st;
+        if (sc.pure_cliff) {
+            win_st = make_pure_cliff_stats(0, 0);
+        } else if (group_mode == screen_mode) {
+            win_lines = sc.screen_lines;
+            win_st = sc.screen_st;
+        } else {
+            win_st = free_group_pass(win_lines, win_q, group_mode, complete_mode, no_t_merge);
+            if (win_st.ran) {
+                win_st.magic_in = orig_magic_in;
+                win_st.rot_in = orig_rot_in;
+            }
+        }
+        if (win_st.ran && win_st.magic_out == 0 && win_st.rot_out == 0) {
+            win_st.cut_after = 0;
+        }
+        if (!have_base_full || candidate_beats_best(win_st, base_full_st, group_mode)) {
+            lines = std::move(win_lines);
+            q_count = win_q;
+            ps.winner = sc.tag;
+            ps.q_out = win_q;
+            ps.ssa_splits = sc.splits;
+            ps.resynth_iters = sc.rr.iters;
+            ps.resynth_subspace_subs = sc.rr.subspace_subs;
+            ps.resynth_radical_clusters = sc.rr.radical_clusters;
+            ps.resynth_clique_clusters = sc.rr.clique_clusters;
+            ps.resynth_todd_clusters = sc.rr.todd_clusters;
+            ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (pstats) *pstats = ps;
+            return win_st;
+        }
+    }
+
+    // All tried candidates failed the final guard: return baseline.
+    lines = std::move(base_full_lines);
+    q_count = orig_q;
     ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (pstats) *pstats = ps;
-    return win_st;
+    return base_full_st;
 }

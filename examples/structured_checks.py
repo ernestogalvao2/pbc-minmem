@@ -73,7 +73,7 @@ def main():
         require(path.exists(), f"Missing fixture {path}")
         q_raw = count_qreg(path)
 
-        d_off = run_pbc(path, "off", cr=cr, shots=0)
+        d_off = run_pbc(path, "off", cr=cr, shots=shots)
         d_aut = run_pbc(path, "auto", cr=cr, shots=shots)
 
         mag_in = d_off["group_pass"]["magic_in"]
@@ -87,9 +87,12 @@ def main():
         pp = d_aut.get("prepass", {})
         winner = pp.get("winner", "baseline")
 
-        # Strict non-regression invariants
+        # Strict non-regression invariants (same backend, shots, and seed)
         require(mag_aut <= mag_off, f"{fn}: magic regressed {mag_off} -> {mag_aut}")
         require(w_aut <= w_off, f"{fn}: peak width regressed {w_off} -> {w_aut}")
+        if winner == "baseline":
+            require(mag_aut == mag_off and w_aut == w_off and cx_aut == cx_off,
+                    f"{fn}: baseline winner differs from off ({mag_off},{w_off},{cx_off}) vs ({mag_aut},{w_aut},{cx_aut})")
         require(w_aut <= max_w, f"{fn}: expected W <= {max_w}, got {w_aut}")
         require(mag_aut <= max_mag, f"{fn}: expected magic <= {max_mag}, got {mag_aut}")
         if exp_win is not None:

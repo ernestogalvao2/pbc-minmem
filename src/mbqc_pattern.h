@@ -74,8 +74,8 @@ struct MbqcMeasurement {
     // [item 1] The classical target is in c_stab (an output bit of the circuit).
     // Last members default-initialized: from_msi uses positional initialization.
     bool output = false;
-    // True when this measurement gates a conditional Clifford correction or a
-    // later conditional measurement (real-time adaptive feed-forward).
+    // True when this measurement gates an explicit conditional Clifford correction
+    // or a later conditional measurement (Pauli-frame sign updates alone are not flagged).
     bool gates_feedback = false;
     // [E1] True when this measurement is immediately followed by an in-place reset on qubit_idx.
     bool retire_on_measure = false;

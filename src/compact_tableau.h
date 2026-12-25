@@ -112,6 +112,19 @@ struct CompactPatternMeta {
     std::vector<uint64_t> prefix_rz;
     std::vector<uint8_t>  prefix_sign;
 
+    // Precomputed trailing terminal data-measurement Paulis conjugated backwards through
+    // the purely data-wire Clifford tail U_tail (enables releasing all remaining live magic
+    // qubits BEFORE applying U_tail, eliminating the deterministic trailing-Clifford gap).
+    struct TailPauli {
+        std::vector<std::pair<int, uint8_t>> terms;  // (orig_q, pauli: 1=X, 2=Z, 3=Y)
+        uint8_t sign = 0;
+    };
+    int tail_gate_start = 0;
+    int tail_meas_start = 0;
+    bool tail_valid = false;
+    std::vector<TailPauli> tail_paulis;               // length = n_meas - tail_meas_start
+    std::vector<std::vector<int>> tail_wire_to_idx;   // orig_q -> tail indices touching orig_q
+
     static CompactPatternMeta build(const MbqcPattern& pat, bool enable_prefix = true);
 };
 
@@ -317,6 +330,10 @@ private:
     void apply_col_update_sparse(int skip_wire, int k_col, int o_be, bool project_flip,
                                  const uint64_t* sh_m, const uint64_t* bh_m,
                                  const uint64_t* fan_m);
+
+    void apply_col_update_unitary(int k_col, int o_be,
+                                  const uint64_t* sh_m, const uint64_t* bh_m,
+                                  const uint64_t* fan_m);
 
     template <int W_ACTIVE>
     void apply_fan_cx_and_clear_z(int skip_wire, int j0, const uint64_t* fan_m);
