@@ -91,7 +91,7 @@ MbqcPattern MbqcPattern::from_msi(const MsiResult& msi) {
     pat.circuit_list = msi.circuit_list;
     pat.tdg_indices  = msi.tdg_indices;
     pat.magic_blocks = msi.magic_blocks;
-    pat.rus_mode     = msi.n_rot > 0;
+    pat.rus_mode     = msi.n_rus_qubits > 0;
 
     // [magic fork] classical-bit ids, assigned in order of first appearance.
     std::map<std::string, int> bit_id;
@@ -210,6 +210,46 @@ MbqcPattern MbqcPattern::from_msi(const MsiResult& msi) {
                 pat.gates.push_back({'c', c, t, i});
                 touch(c, i);
                 touch(t, i);
+            } else if (starts_with(line, "rz(")) {
+                auto rp = line.find(") ");
+                double ang = std::stod(line.substr(3, rp - 3));
+                auto pos = line.find("q_stab[", rp);
+                auto end = line.find(']', pos);
+                int a = std::stoi(line.substr(pos + 7, end - pos - 7));
+                MbqcGate g{'r', a, -1, i, ang, 0.0, 0.0, 0.0};
+                pat.gates.push_back(g);
+                pat.direct_sim_ops = true;
+                touch(a, i);
+            } else if (starts_with(line, "reset ")) {
+                auto pos = line.find("q_stab[");
+                auto end = line.find(']', pos);
+                int a = std::stoi(line.substr(pos + 7, end - pos - 7));
+                MbqcGate g{'0', a, -1, i, 0.0, 0.0, 0.0, 0.0};
+                pat.gates.push_back(g);
+                pat.direct_sim_ops = true;
+                // Mark the most recent measurement on qubit `a` as retiring before reset.
+                for (int mi = static_cast<int>(pat.measurements.size()) - 1; mi >= 0; --mi) {
+                    if (pat.measurements[mi].qubit_idx == a) {
+                        pat.measurements[mi].retire_on_measure = true;
+                        break;
+                    }
+                }
+                touch(a, i);
+            } else if (starts_with(line, "pauli_noise(")) {
+                auto rp = line.find(") ");
+                std::string pstr = line.substr(12, rp - 12);
+                auto c1 = pstr.find(',');
+                auto c2 = pstr.find(',', c1 + 1);
+                double px = std::stod(pstr.substr(0, c1));
+                double py = std::stod(pstr.substr(c1 + 1, c2 - c1 - 1));
+                double pz = std::stod(pstr.substr(c2 + 1));
+                auto pos = line.find("q_stab[", rp);
+                auto end = line.find(']', pos);
+                int a = std::stoi(line.substr(pos + 7, end - pos - 7));
+                MbqcGate g{'n', a, -1, i, 0.0, px, py, pz};
+                pat.gates.push_back(g);
+                pat.direct_sim_ops = true;
+                touch(a, i);
             }
         }
     }

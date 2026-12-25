@@ -40,7 +40,7 @@
 #include <unistd.h>
 #include <vector>
 
-#define PBC_MINMEM_VERSION "1.0.0"
+#define PBC_MINMEM_VERSION "1.1.0"
 
 namespace {
 struct ScopedScratchDir {
@@ -170,6 +170,15 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --allow-rus-failure\n"
         << "                     Exit 0 instead of 2 on physical runs when bounded RUS ladders\n"
         << "                     incur failures (Task 1) or eps_sys >= precision (Task 2)\n"
+        << "  --sim-direct-rz    Opt-in classical simulation mode (Task 1 CompactTableau): inject\n"
+        << "                     rz(theta), t, and tdg deterministically onto the compressed live\n"
+        << "                     statevector without 20-rung RUS ladders (zero RUS error, -1 live\n"
+        << "                     qubit on surface/QLDPC codes; supports native reset and per-shot\n"
+        << "                     Pauli noise x_err/y_err/z_err/depol1/pauli_noise)\n"
+        << "  --sv-fp32          Use single-precision std::complex<float> in CompactTableau's\n"
+        << "                     compressed live statevector (2x less RAM, raises live cap to 30)\n"
+        << "  --out-b8 FILE      Write Task 1 shot bitstrings in Stim-compatible bit-packed .b8\n"
+        << "                     format (LSB-first per shot) for PyMatching / ldpc ingestion\n"
         << "  --free-gadgets     Delete free T/T\u2020 gadgets before compiling (output law unchanged);\n"
         << "                     Task 1 also reduces CS/CCZ blocks with a free qubit to Clifford +\n"
         << "                     Z measurement. No rotations (use --free-groups). Any Task 1\n"
@@ -378,6 +387,9 @@ int main(int argc, char* argv[]) {
     std::string resources_name = "Resources_data";
     int rus_cap = 20;
     bool allow_rus_failure = false;
+    bool sim_direct_rz = false;
+    bool sv_fp32 = false;
+    std::string out_b8_path;
     SvMode sv_mode = SvMode::Auto;
     bool use_mbqc = false;
     bool use_mbqc_set = false;
@@ -572,6 +584,12 @@ int main(int argc, char* argv[]) {
                     throw std::invalid_argument("--rus-cap must be between 1 and 52");
             } else if (match(argv[i], "--allow-rus-failure")) {
                 allow_rus_failure = true;
+            } else if (match(argv[i], "--sim-direct-rz")) {
+                sim_direct_rz = true;
+            } else if (match(argv[i], "--sv-fp32")) {
+                sv_fp32 = true;
+            } else if (match(argv[i], "--out-b8")) {
+                out_b8_path = require_value(i, argc, argv, "--out-b8");
             } else if (match(argv[i], "--sv-mode")) {
                 sv_mode = parse_sv_mode(require_value(i, argc, argv, "--sv-mode"));
             } else if (match(argv[i], "--max-magic")) {
@@ -804,6 +822,9 @@ int main(int argc, char* argv[]) {
         }
 
         pivot_policy_default() = pivot_policy;
+        QuCirc::sim_direct_rz_default() = sim_direct_rz;
+        sv_fp32_default() = sv_fp32;
+        out_b8_path_default() = out_b8_path;
         pivot_max_age_default() = pivot_max_age;
         pivot_age_weight_default() = pivot_age_weight;
         pivot_horizon_default() = pivot_horizon;
@@ -1199,7 +1220,7 @@ int main(int argc, char* argv[]) {
                 << "  H+S: " << result.compiled_hs
                 << "  CNOTs: " << result.compiled_cx << "\n";
             const bool want_report_only = null_backend || dummy;
-            if (result.n_rot > 0) {
+            if (result.n_rus_qubits > 0) {
                 const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, rus_cap);
                 out << "Gadget measurements per shot: " << result.avg_gadget_meas
                     << "  RUS failures: " << result.rus_failures
@@ -1239,6 +1260,8 @@ int main(int argc, char* argv[]) {
                 << "  (per shot: " << result.total_time_s / shots << " s)\n\n";
             if (null_backend) {
                 out << "Histogram: (omitted -- synthetic --null-backend dry run; no physical outcomes)\n";
+            } else if (!out_b8_path.empty()) {
+                out << "Histogram: (written in Stim .b8 format to " << out_b8_path << ")\n";
             } else {
                 out << "Histogram:\n";
                 for (const auto& [outcome, count] : result.histogram) {
@@ -1282,7 +1305,7 @@ int main(int argc, char* argv[]) {
                 }
             }
             if (ran_blast && want_blast_radius) blast_rep.print_table(out);
-            const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, rus_cap);
+            const double rus_p_bound = (result.n_rus_qubits > 0) ? rus_per_shot_failure_bound(result.n_rot, rus_cap) : 0.0;
             if (!json_out_path.empty()) {
                 std::ostringstream js;
                 js << std::fixed << std::setprecision(6)

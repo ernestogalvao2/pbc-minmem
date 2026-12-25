@@ -12,6 +12,7 @@ namespace pbc_compact {
 namespace {
 
 constexpr int COMPACT_SV_MAX_LIVE = 26;
+constexpr int COMPACT_SV_F32_MAX_LIVE = 30;
 
 inline void set_bit(uint64_t* arr, int bit) {
     arr[bit >> 6] |= (uint64_t(1) << (bit & 63));
@@ -195,6 +196,7 @@ CompactPatternMeta CompactPatternMeta::build(const MbqcPattern& pat, bool enable
         int gk = 0;
         while (gk < n_gates && pat.gates[gk].circuit_pos < first_meas_pos) {
             const auto& g = pat.gates[gk];
+            if (g.op != 'h' && g.op != 's' && g.op != 'd' && g.op != 'c') break;
             if (g.a >= pat.q_count || (g.op == 'c' && g.b >= pat.q_count)) break;
             ++gk;
             ensure_prefix_wire(g.a);
@@ -350,14 +352,15 @@ void CompactTableau::init_from_meta(const CompactPatternMeta& meta,
         backend_limit_ = std::min(MAX_BE_SLOTS,
                                   std::min(cfg.backend_limit, cfg.backend->max_live_qubits()));
     } else if (!cfg.dummy) {
-        backend_limit_ = COMPACT_SV_MAX_LIVE;
+        backend_limit_ = cfg.sv_fp32 ? COMPACT_SV_F32_MAX_LIVE : COMPACT_SV_MAX_LIVE;
     } else {
         backend_limit_ = std::numeric_limits<int>::max() / 2;
     }
     has_deferred_ = false;
     deferred_live_ = -1;
     amps_.clear();
-    eager_rng_ = meta.pattern ? !meta.pattern->rus_mode : false;
+    amps_f32_.clear();
+    eager_rng_ = meta.pattern ? (!meta.pattern->rus_mode && !meta.pattern->direct_sim_ops) : false;
     first_qm_ = false;
 
     const int n_cbits = meta.pattern ? meta.pattern->num_cbits : 0;
@@ -618,15 +621,27 @@ void CompactTableau::reclaim_wire(int orig_q, int p) {
 
 void CompactTableau::materialize_deferred() {
     if (!has_deferred_) return;
-    const size_t d_old = amps_.size();
     const int sv_thr = cfg_ ? cfg_->sv_threads : 1;
-    if (d_old == 0) {
-        amps_.assign(def_amps_.begin(), def_amps_.end());
+    if (cfg_ && cfg_->sv_fp32) {
+        const size_t d_old = amps_f32_.size();
+        if (d_old == 0) {
+            amps_f32_.assign(def_amps_f32_.begin(), def_amps_f32_.end());
+        } else {
+            scratch_amps_f32_.resize(d_old * 2);
+            sv_f32_tensor_magic_block(amps_f32_.data(), d_old, def_amps_f32_.data(), 2,
+                                      scratch_amps_f32_.data(), sv_thr);
+            amps_f32_.swap(scratch_amps_f32_);
+        }
     } else {
-        scratch_amps_.resize(d_old * 2);
-        sv_tensor_magic_block(amps_.data(), d_old, def_amps_.data(), 2,
-                              scratch_amps_.data(), sv_thr);
-        amps_.swap(scratch_amps_);
+        const size_t d_old = amps_.size();
+        if (d_old == 0) {
+            amps_.assign(def_amps_.begin(), def_amps_.end());
+        } else {
+            scratch_amps_.resize(d_old * 2);
+            sv_tensor_magic_block(amps_.data(), d_old, def_amps_.data(), 2,
+                                  scratch_amps_.data(), sv_thr);
+            amps_.swap(scratch_amps_);
+        }
     }
     has_deferred_ = false;
     deferred_live_ = -1;
@@ -676,6 +691,29 @@ void CompactTableau::activate_block(int bi, bool allow_defer) {
     std::array<Statevector::Complex, 8> blk_amps{};
     size_t bdim = 0;
     fill_magic_block_amps(blk, blk_amps, bdim);
+    if (cfg_->sv_fp32) {
+        std::array<ComplexF32, 8> blk_f32{};
+        for (size_t i = 0; i < bdim; ++i)
+            blk_f32[i] = {static_cast<float>(blk_amps[i].real()), static_cast<float>(blk_amps[i].imag())};
+        if (allow_defer && blk.size == 1 && !has_deferred_) {
+            def_amps_f32_[0] = blk_f32[0];
+            def_amps_f32_[1] = blk_f32[1];
+            deferred_live_ = first_be;
+            has_deferred_ = true;
+        } else {
+            materialize_deferred();
+            if (amps_f32_.empty()) {
+                amps_f32_.assign(blk_f32.data(), blk_f32.data() + bdim);
+            } else {
+                const size_t d_old = amps_f32_.size();
+                scratch_amps_f32_.resize(d_old * bdim);
+                sv_f32_tensor_magic_block(amps_f32_.data(), d_old, blk_f32.data(), bdim,
+                                          scratch_amps_f32_.data(), cfg_->sv_threads);
+                amps_f32_.swap(scratch_amps_f32_);
+            }
+        }
+        return;
+    }
     if (allow_defer && blk.size == 1 && !has_deferred_) {
         def_amps_[0] = blk_amps[0];
         def_amps_[1] = blk_amps[1];
@@ -838,6 +876,28 @@ int CompactTableau::measure_sv_builtin(int k, uint64_t x_mask, uint64_t y_mask,
     int raw = 0;
     uint64_t bit = 0;
     const uint64_t k_mask = uint64_t(1) << k;
+
+    if (cfg_->sv_fp32) {
+        materialize_deferred();
+        const size_t d = amps_f32_.size();
+        const size_t half = d >> 1;
+        sv_f32_apply_h_hs_masks(amps_f32_.data(), d, x_mask, y_mask, sv_thr);
+        const double pk0 = sv_f32_fused_prob0(amps_f32_.data(), d, k, other_mask, sv_thr);
+        const double p0 = std::clamp((sp_phase == 0) ? pk0 : 1.0 - pk0, 0.0, 1.0);
+        raw = (dist(rng_) < p0) ? 0 : 1;
+        bit = static_cast<uint64_t>(raw ^ (sp_phase == 2 ? 1 : 0));
+        const double prob = std::max(1e-30, (raw == 0) ? p0 : 1.0 - p0);
+        const float inv = static_cast<float>(1.0 / std::sqrt(prob));
+        if (half == 1) {
+            amps_f32_.clear();
+        } else {
+            scratch_amps_f32_.resize(half);
+            sv_f32_fused_shrink(amps_f32_.data(), d, k, other_mask, bit, inv,
+                                scratch_amps_f32_.data(), sv_thr);
+            amps_f32_.swap(scratch_amps_f32_);
+        }
+        return static_cast<int>(bit);
+    }
 
     if (has_deferred_ && k == deferred_live_) {
         constexpr double INV_S2 = 0.7071067811865475;
@@ -1515,6 +1575,244 @@ int CompactTableau::measure_wire(int orig_q, bool retire, bool gates_feedback,
     return o_p;
 }
 
+// ── Extensions E2, E1, E5: Direct RZ, In-place Reset, Stochastic Pauli Noise ─
+
+void CompactTableau::apply_direct_rz(int orig_q, double theta) {
+    if (std::abs(theta) < 1e-15) return;
+    if (orig_q < q_count_ && wire_state_[orig_q] == 0) return;  // Z|0> = +|0> (global phase)
+    if (cfg_->backend) {
+        throw std::logic_error("--sim-direct-rz requires built-in statevector (no external LiveBackend)");
+    }
+    const int p = find_wire(orig_q);
+    if (p < 0) throw std::logic_error("CompactTableau::apply_direct_rz: wire not active");
+
+    const int stride = nw_;
+    const int anw = active_nw_;
+    const size_t pr = static_cast<size_t>(2 * p + 1) * stride;
+    std::copy_n(&rx_[pr], anw, px_.data());
+    std::copy_n(&rz_[pr], anw, pz_.data());
+    uint8_t psign = sign_[2 * p + 1];
+
+    // Activate any unprepared magic blocks touched by P (for mixed CS/CCZ + direct-rz).
+    to_activate_blocks_.clear();
+    int n_new_blk = 0;
+    for (int w = 0; w < anw; ++w) {
+        uint64_t m = (px_[w] | pz_[w]) & unprep_mask_[w];
+        while (m) {
+            const int col = (w << 6) + __builtin_ctzll(m);
+            m &= m - 1;
+            const int bi = col_block_[col];
+            if (std::find(to_activate_blocks_.begin(), to_activate_blocks_.end(), bi) ==
+                to_activate_blocks_.end()) {
+                to_activate_blocks_.push_back(bi);
+                const int bsz = (bi >= 0 && bi < static_cast<int>(meta_->blocks.size()))
+                                    ? meta_->blocks[bi].size : 1;
+                n_new_blk += bsz;
+            }
+        }
+    }
+    if (n_new_blk > 0) {
+        if (!cfg_->dummy && n_live_be_ + n_new_blk > backend_limit_) {
+            throw std::runtime_error("direct-rz: live register exceeds configured capacity");
+        }
+        for (int bi : to_activate_blocks_) activate_block(bi, false);
+    }
+
+    // Collect live magic support (xm_be, zm_be) in compact backend coordinates.
+    uint64_t xm_be = 0, zm_be = 0;
+    for (int w = 0; w < anw; ++w) {
+        uint64_t m = (px_[w] | pz_[w]) & prep_mask_[w];
+        while (m) {
+            const int bit = __builtin_ctzll(m);
+            m &= m - 1;
+            const int col = (w << 6) + bit;
+            const int s = col_to_be_slot_[col];
+            const uint64_t sb = uint64_t(1) << s;
+            if ((px_[w] >> bit) & 1ULL) xm_be |= sb;
+            if ((pz_[w] >> bit) & 1ULL) zm_be |= sb;
+        }
+    }
+
+    const int j0 = first_set_bit(px_.data(), stab_mask_.data(), anw);
+    const double half_theta = 0.5 * theta;
+
+    // Subcase A: Zero X/Y support on S -> P_S acts as +1 on |0>_S.
+    // Apply exp(-i * half_theta * (-1)^psign * P_M) in-place with ZERO new live qubits!
+    if (j0 < 0) {
+        if ((xm_be | zm_be) == 0) return;  // Pure global phase
+        if (cfg_->dummy) return;
+        materialize_deferred();
+        if (cfg_->sv_fp32) {
+            sv_f32_apply_pauli_rot_inplace(amps_f32_.data(), amps_f32_.size(),
+                                           xm_be, zm_be, half_theta, static_cast<int>(psign),
+                                           cfg_->sv_threads);
+        } else {
+            sv_apply_pauli_rot_inplace(amps_.data(), amps_.size(),
+                                       xm_be, zm_be, half_theta, static_cast<int>(psign),
+                                       cfg_->sv_threads);
+        }
+        return;
+    }
+
+    // Subcase B: X/Y support on S -> reduce S-support to single X_{j0} via |0>_S-preserving
+    // right-Clifford U_S = (prod S_k^dag) * (prod CX_{j0 -> k}), then promote j0 into M_prep!
+    if (!cfg_->dummy && n_live_be_ + 1 > backend_limit_) {
+        throw std::runtime_error(
+            "direct-rz: live register needs " + std::to_string(n_live_be_ + 1) +
+            " qubits, exceeding configured limit " + std::to_string(backend_limit_));
+    }
+
+    // Step B1: S_k^dag on all k in S with Y_k (turns Y_k -> -X_k while preserving |0>_S).
+    int ny_s = 0;
+    int n_sh = 0;
+    for (int w = 0; w < anw; ++w) {
+        const uint64_t ym = px_[w] & pz_[w] & stab_mask_[w];
+        if (ym) {
+            sp_sh_w_[n_sh] = w;
+            sp_sh_v_[n_sh] = ym;
+            ++n_sh;
+            ny_s += __builtin_popcountll(ym);
+        }
+    }
+    const int n_aw = static_cast<int>(active_wires_.size());
+    const int* __restrict__ aw = active_wires_.data();
+    if (n_sh > 0) {
+        for (int ai = 0; ai < n_aw; ++ai) {
+            const int q = aw[ai];
+            for (int r = 2 * q; r < 2 * q + 2; ++r) {
+                uint64_t* __restrict__ rx = &rx_[static_cast<size_t>(r) * stride];
+                uint64_t* __restrict__ rz = &rz_[static_cast<size_t>(r) * stride];
+                int fl = 0;
+                for (int i = 0; i < n_sh; ++i) {
+                    const int w = sp_sh_w_[i];
+                    const uint64_t xs = rx[w] & sp_sh_v_[i];
+                    if (xs) {
+                        fl ^= __builtin_popcountll(xs & rz[w]);
+                        rz[w] ^= xs;
+                    }
+                }
+                sign_[r] ^= static_cast<uint8_t>(fl & 1);
+            }
+        }
+        psign ^= static_cast<uint8_t>(ny_s & 1);
+    }
+
+    // Step B2: CX_{j0 -> k} for all other k in S with X_k (clears X_k while preserving |0>_S).
+    wide_sup_slots_.clear();
+    for (int w = 0; w < anw; ++w) {
+        uint64_t xm = px_[w] & stab_mask_[w];
+        if (w == (j0 >> 6)) xm &= ~(uint64_t(1) << (j0 & 63));
+        while (xm) {
+            const int bit = __builtin_ctzll(xm);
+            xm &= xm - 1;
+            wide_sup_slots_.push_back((w << 6) + bit);
+        }
+    }
+    if (!wide_sup_slots_.empty()) {
+        const int j0_w = j0 >> 6;
+        const int j0_b = j0 & 63;
+        const uint64_t j0_bit = uint64_t(1) << j0_b;
+        for (int ai = 0; ai < n_aw; ++ai) {
+            const int q = aw[ai];
+            for (int r = 2 * q; r < 2 * q + 2; ++r) {
+                uint64_t* __restrict__ rx = &rx_[static_cast<size_t>(r) * stride];
+                uint64_t* __restrict__ rz = &rz_[static_cast<size_t>(r) * stride];
+                const int xc = (rx[j0_w] & j0_bit) ? 1 : 0;
+                int zc = (rz[j0_w] & j0_bit) ? 1 : 0;
+                uint8_t fl = 0;
+                for (int kc : wide_sup_slots_) {
+                    const int kw = kc >> 6;
+                    const uint64_t kbit = uint64_t(1) << (kc & 63);
+                    const int xt = (rx[kw] & kbit) ? 1 : 0;
+                    const int zt = (rz[kw] & kbit) ? 1 : 0;
+                    if (xc & zt & (~(zc ^ xt) & 1)) fl ^= 1;
+                    if (xc) rx[kw] ^= kbit;
+                    if (zt) { rz[j0_w] ^= j0_bit; zc ^= 1; }
+                }
+                sign_[r] ^= fl;
+            }
+        }
+    }
+
+    // Step B3: Promote column j0 from S (|0>) into M_prep as compact slot s_new = n_live_be_.
+    clear_bit(stab_mask_.data(), j0);
+    set_bit(prep_mask_.data(), j0);
+    if (n_live_be_ >= static_cast<int>(be_slot_to_col_.size())) {
+        const size_t nsz = be_slot_to_col_.size() * 2 + 64;
+        be_slot_to_col_.resize(nsz, -1);
+        slot_birth_.resize(nsz, 0);
+    }
+    col_to_be_slot_[j0] = n_live_be_;
+    be_slot_to_col_[n_live_be_] = j0;
+    slot_birth_[n_live_be_] = n_qm_;
+    ++n_live_be_;
+    if (n_live_be_ > peak_live_) peak_live_ = n_live_be_;
+
+    if (cfg_->dummy) return;
+    materialize_deferred();
+
+    if (cfg_->sv_fp32) {
+        if (amps_f32_.empty()) {
+            const float c = static_cast<float>(std::cos(half_theta));
+            const float s = static_cast<float>(psign ? std::sin(half_theta) : -std::sin(half_theta));
+            amps_f32_.resize(2);
+            amps_f32_[0] = {c, 0.0f};
+            amps_f32_[1] = {0.0f, s};
+        } else {
+            const size_t d_old = amps_f32_.size();
+            scratch_amps_f32_.resize(d_old << 1);
+            sv_f32_promote_pauli_rot(amps_f32_.data(), d_old, xm_be, zm_be,
+                                     half_theta, static_cast<int>(psign),
+                                     scratch_amps_f32_.data(), cfg_->sv_threads);
+            amps_f32_.swap(scratch_amps_f32_);
+        }
+    } else {
+        if (amps_.empty()) {
+            const double c = std::cos(half_theta);
+            const double s = psign ? std::sin(half_theta) : -std::sin(half_theta);
+            amps_.resize(2);
+            amps_[0] = {c, 0.0};
+            amps_[1] = {0.0, s};
+        } else {
+            const size_t d_old = amps_.size();
+            scratch_amps_.resize(d_old << 1);
+            sv_promote_pauli_rot(amps_.data(), d_old, xm_be, zm_be,
+                                 half_theta, static_cast<int>(psign),
+                                 scratch_amps_.data(), cfg_->sv_threads);
+            amps_.swap(scratch_amps_);
+        }
+    }
+}
+
+void CompactTableau::apply_reset(int orig_q) {
+    if (orig_q < 0 || orig_q >= q_count_) {
+        throw std::logic_error("CompactTableau::apply_reset: invalid data wire");
+    }
+    if (wire_state_[orig_q] == 1) {
+        int dummy_depth = 0;
+        (void)measure_wire(orig_q, /*retire=*/true, false, 0, dummy_depth);
+    }
+    wire_state_[orig_q] = 0;  // Back to untouched |0>
+    wire_fb_depth_[orig_q] = 0;
+}
+
+void CompactTableau::apply_pauli_noise(int orig_q, double px, double py, double pz) {
+    std::uniform_real_distribution<double> dist(0.0, 1.0);
+    const double u = dist(rng_);
+    if (u < px) {
+        const int p = ensure_wire(orig_q);
+        sign_[2 * p + 1] ^= 1;  // X flips Z_p
+    } else if (u < px + py) {
+        const int p = ensure_wire(orig_q);
+        sign_[2 * p] ^= 1;      // Y flips X_p and Z_p
+        sign_[2 * p + 1] ^= 1;
+    } else if (u < px + py + pz) {
+        if (orig_q < q_count_ && wire_state_[orig_q] == 0) return;  // Z|0> = +|0>
+        const int p = find_wire(orig_q);
+        if (p >= 0) sign_[2 * p] ^= 1;  // Z flips X_p
+    }
+}
+
 // ── Full shot runner ────────────────────────────────────────────────────────
 
 CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
@@ -1557,6 +1855,18 @@ CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
                     wire_fb_depth_[wb] = d;
                     break;
                 }
+                case 'r':
+                    apply_direct_rz(g.a, g.angle);
+                    if (cfg.verify_symplectic && !verify_symplectic()) {
+                        throw std::logic_error("CompactTableau: symplectic invariant violated after direct_rz!");
+                    }
+                    break;
+                case '0':
+                    apply_reset(g.a);
+                    break;
+                case 'n':
+                    apply_pauli_noise(g.a, g.px, g.py, g.pz);
+                    break;
             }
         } else {
             const auto& m = pat.measurements[mk++];
@@ -1577,8 +1887,9 @@ CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
                 if (b >= 0 && b < static_cast<int>(cbit_fb_depth_.size()))
                     d_in = std::max(d_in, cbit_fb_depth_[b]);
             }
-            const bool retire = meta.has_last_use &&
-                                m.circuit_pos >= pat.last_use[m.qubit_idx];
+            const bool retire = m.retire_on_measure ||
+                                (meta.has_last_use &&
+                                 m.circuit_pos >= pat.last_use[m.qubit_idx]);
             int m_depth = 0;
             const int outcome = measure_wire(m.qubit_idx, retire, m.gates_feedback, d_in, m_depth);
 

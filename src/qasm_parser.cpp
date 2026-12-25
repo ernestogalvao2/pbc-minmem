@@ -219,6 +219,8 @@ struct ValidatedCircuit {
     int n_ccz = 0;
     int n_rot = 0;
     int mmt_count = 0;
+    bool has_reset = false;
+    bool has_pauli_noise = false;
 };
 
 ValidatedCircuit validate_and_canonicalize(const std::vector<std::string>& stmts,
@@ -411,6 +413,60 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<std::string>& stmts
             vc.lines.push_back(gname + "(" + expr + ") " + qtok + ";\n");
             continue;
         }
+        // [E1] Native mid-circuit reset: reset q[i];
+        if (body.rfind("reset", 0) == 0 && body.size() > 5 && (body[5] == ' ' || body[5] == '\t')) {
+            std::string rest = trim_ws(std::string_view(body).substr(5));
+            auto ops = split_args(rest);
+            if (ops.size() != 1) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": reset expects 1 operand in '" + body + "'");
+            }
+            std::string qtok = check_qubit(ops[0], stmt_no, body);
+            vc.has_reset = true;
+            vc.lines.push_back("reset " + qtok + ";\n");
+            continue;
+        }
+        // [E5] Per-shot stochastic Pauli noise: x_err(p), y_err(p), z_err(p), depol1(p), pauli_noise(px,py,pz)
+        if (body.rfind("x_err(", 0) == 0 || body.rfind("y_err(", 0) == 0 ||
+            body.rfind("z_err(", 0) == 0 || body.rfind("depol1(", 0) == 0 ||
+            body.rfind("pauli_noise(", 0) == 0) {
+            const auto lp = body.find('(');
+            const auto rp = body.find(')', lp);
+            if (rp == std::string::npos) {
+                throw NonCliffordTGenInputError(
+                    "statement " + std::to_string(stmt_no) + ": unmatched '(' in '" + body + "'");
+            }
+            std::string gname = body.substr(0, lp);
+            auto ptoks = split_args(std::string_view(body).substr(lp + 1, rp - lp - 1));
+            double px = 0.0, py = 0.0, pz = 0.0;
+            if (gname == "pauli_noise") {
+                if (ptoks.size() != 3)
+                    throw NonCliffordTGenInputError("pauli_noise expects 3 probabilities in '" + body + "'");
+                px = std::stod(ptoks[0]); py = std::stod(ptoks[1]); pz = std::stod(ptoks[2]);
+            } else {
+                if (ptoks.size() != 1)
+                    throw NonCliffordTGenInputError(gname + " expects 1 probability in '" + body + "'");
+                double p = std::stod(ptoks[0]);
+                if (gname == "x_err") px = p;
+                else if (gname == "y_err") py = p;
+                else if (gname == "z_err") pz = p;
+                else { px = py = pz = p / 3.0; }
+            }
+            if (px < -1e-12 || py < -1e-12 || pz < -1e-12 || (px + py + pz) > 1.0 + 1e-9) {
+                throw NonCliffordTGenInputError("invalid Pauli noise probabilities in '" + body + "'");
+            }
+            std::string rest = trim_ws(std::string_view(body).substr(rp + 1));
+            auto ops = split_args(rest);
+            if (ops.size() != 1) {
+                throw NonCliffordTGenInputError(gname + " expects 1 qubit operand in '" + body + "'");
+            }
+            std::string qtok = check_qubit(ops[0], stmt_no, body);
+            char buf[128];
+            std::snprintf(buf, sizeof buf, "pauli_noise(%.17g,%.17g,%.17g) ", px, py, pz);
+            vc.has_pauli_noise = true;
+            vc.lines.push_back(std::string(buf) + qtok + ";\n");
+            continue;
+        }
 
         // Standard named gate: "<op> <args>"
         const auto sp = body.find_first_of(" \t");
@@ -457,7 +513,7 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<std::string>& stmts
         vc.lines.push_back(std::move(canon));
     }
 
-    if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0)
+    if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0 && !vc.has_pauli_noise)
         throw StabilizerInputError();
     if (require_single_measurement) {
         if (vc.mmt_count != 1) {
@@ -695,7 +751,9 @@ VerifyResult QuCirc::verify_input_circuit() const {
 
     // Rename registers to q_stab / c_stab.
     rename_registers(vc.lines, vc.qreg_name, vc.creg_name);
-    hoist_final_measurements(vc.lines);
+    if (!vc.has_reset && !vc.has_pauli_noise && !(sim_direct_rz_ && group_mode_ == 0)) {
+        hoist_final_measurements(vc.lines);
+    }
 
     auto expanded = expand_magic_gates(vc.lines);
 
@@ -706,18 +764,20 @@ VerifyResult QuCirc::verify_input_circuit() const {
             if (starts_with(line, "t ") || starts_with(line, "tdg ")) ++vc.t_count;
             else if (starts_with(line, "rz(")) ++vc.n_rot;
         }
-        if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0)
+        if (vc.t_count + vc.n_cs + vc.n_ccz + vc.n_rot <= 0 && !vc.has_pauli_noise)
             throw StabilizerInputError();
     }
 
-    return {expanded, vc.q_count, vc.t_count, vc.mmt_count, vc.n_cs, vc.n_ccz, vc.n_rot};
+    return {expanded, vc.q_count, vc.t_count, vc.mmt_count, vc.n_cs, vc.n_ccz, vc.n_rot,
+            vc.has_reset, vc.has_pauli_noise};
 }
 
 MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
                               const std::string& msi_file_name,
                               bool use_h_gadget) const {
     ++g_compile_count;                         // [review 2026-12-05, P1.2]
-    auto [circuit_list, q_count, t_count, mmt_count, n_cs, n_ccz, n_rot] = verify_input_circuit();
+    auto [circuit_list, q_count, t_count, mmt_count, n_cs, n_ccz, n_rot, has_reset, has_pauli_noise] =
+        verify_input_circuit();
     if (use_h_gadget && n_cs + n_ccz + n_rot > 0)
         throw TOnlyPathError("--h-gadget");
 
@@ -731,7 +791,7 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
     }
 
     // Pre-MSI T-count optimization: commute and merge T/Tdg gates.
-    if (!skip_t_opt_) optimize_t_count(circuit_list, t_count);
+    if (!skip_t_opt_ && !has_reset && !has_pauli_noise) optimize_t_count(circuit_list, t_count);
 
     // [2b P2, 2026-12-03] Free-group pass in the rotation frame (rot_reduce.h),
     // wrapped by the general cost-guarded prepass portfolio (circuit_prepass.h).
@@ -741,6 +801,8 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
         gstats.mode = group_mode_;
         if (use_h_gadget) {
             gstats.skip = "--h-gadget";
+        } else if (has_reset || has_pauli_noise) {
+            gstats.skip = "streaming reset/pauli_noise";
         } else {
             gstats = run_prepass_and_free_group_pass(
                 circuit_list, q_count, group_mode_, complete_readouts_, no_t_merge_,
@@ -802,6 +864,78 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
             ++cx_count;
         else if (starts_with(line, "h ") || starts_with(line, "s "))
             ++hs_count;
+    }
+
+    // [E2] Direct classical rotation injection: bypass 20-rung RUS ladders (and T/Tdg gadgets)
+    // completely, keeping rz(theta) in-place for deterministic CompactTableau unitary evolution.
+    if (sim_direct_rz_) {
+        int direct_rot_count = 0;
+        for (auto& line : circuit_list) {
+            if (starts_with(line, "t ")) {
+                line = "rz(0.78539816339744831) " + line.substr(2);
+                ++direct_rot_count;
+            } else if (starts_with(line, "tdg ")) {
+                line = "rz(-0.78539816339744831) " + line.substr(4);
+                ++direct_rot_count;
+            } else if (starts_with(line, "rz(")) {
+                ++direct_rot_count;
+            }
+        }
+        t_count = 0;
+        const int magic_q = 2 * n_cs + 3 * n_ccz;
+        for (int i = 0; i < static_cast<int>(circuit_list.size()); ++i) {
+            if (starts_with(circuit_list[i], "creg ")) {
+                circuit_list.insert(circuit_list.begin() + i,
+                    "qreg q_magic[" + std::to_string(magic_q) + "];\n");
+                circuit_list.insert(circuit_list.begin() + i + 2,
+                    "creg c_magic[" + std::to_string(magic_q) + "];\n");
+                break;
+            }
+        }
+        int k = 0;
+        std::vector<int> tdg_indices;
+        std::vector<MagicBlock> magic_blocks;
+        for (int i = 0; i < static_cast<int>(circuit_list.size()); ++i) {
+            const auto& line = circuit_list[i];
+            GadgetKind kind;
+            if (starts_with(line, "cs "))        kind = GadgetKind::CS;
+            else if (starts_with(line, "csdg ")) kind = GadgetKind::CSdg;
+            else if (starts_with(line, "ccz "))  kind = GadgetKind::CCZ;
+            else continue;
+            const int size = gadget_size(kind);
+            std::vector<std::string> data = gate_operands(line), magic, cbit;
+            for (int j = 0; j < size; ++j) {
+                std::string ks = std::to_string(k + j);
+                magic.push_back("q_magic[" + ks + "]");
+                cbit.push_back("c_magic[" + ks + "]");
+            }
+            auto lines = emit_gadget(kind, data, magic, cbit);
+            circuit_list[i] = lines[0];
+            circuit_list.insert(circuit_list.begin() + i + 1, lines.begin() + 1, lines.end());
+            magic_blocks.push_back({kind, k, size});
+            i += static_cast<int>(lines.size()) - 1;
+            k += size;
+        }
+        int nr_mmts = mmt_count + magic_q;
+        MsiResult res{circuit_list, q_count, magic_q, cx_count, hs_count, nr_mmts, tdg_indices,
+                      magic_blocks, /*n_t=*/0, n_cs, n_ccz, /*virtual_blocks=*/{}, /*n_virtual_qubits=*/0,
+                      /*n_rot=*/direct_rot_count, /*n_rus_qubits=*/0};
+        res.n_rot_input = n_rot;
+        res.group = gstats;
+        res.prepass = pstats;
+        if (gstats.ran) res.n_aux = gstats.n_aux;
+        if (!msi_file_loc.empty()) {
+            std::string out_name = msi_file_name;
+            if (out_name.size() < 5 || out_name.substr(out_name.size() - 5) != ".qasm")
+                out_name += ".qasm";
+            const std::string out_path = msi_file_loc + out_name;
+            check_msi_not_overwriting_input(file_path_, from_text_, from_lines_, out_path);
+            std::ofstream out(out_path);
+            if (out.is_open()) {
+                for (const auto& line : res.circuit_list) out << line;
+            }
+        }
+        return res;
     }
 
     // [M5] Repeat-until-success ladders: rung angles and final Clifford power.
@@ -994,8 +1128,10 @@ MsiResult QuCircT2::msi_circuit(const std::string& msi_file_loc,
                                 bool use_h_gadget) const {
     ++g_compile_count;                         // [review 2026-12-05, P1.2]
     // (Task 2 rejects rotations: rz/p/u1 are not in its gate whitelist.)
-    auto [circuit_list, q_count, t_count, mmt_count, n_cs, n_ccz, n_rot_unused] =
+    auto [circuit_list, q_count, t_count, mmt_count, n_cs, n_ccz, n_rot_unused, has_reset_unused, has_pn_unused] =
         verify_input_circuit();
+    (void)has_reset_unused;
+    (void)has_pn_unused;
     (void)n_rot_unused;
     if (use_h_gadget && n_cs + n_ccz > 0)
         throw TOnlyPathError("--h-gadget");

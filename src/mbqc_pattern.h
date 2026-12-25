@@ -77,15 +77,21 @@ struct MbqcMeasurement {
     // True when this measurement gates a conditional Clifford correction or a
     // later conditional measurement (real-time adaptive feed-forward).
     bool gates_feedback = false;
+    // [E1] True when this measurement is immediately followed by an in-place reset on qubit_idx.
+    bool retire_on_measure = false;
 };
 
-// [P2.1, 2026-12-05] One pre-parsed unconditional Clifford gate in circuit_list
+// [P2.1, 2026-12-05] One pre-parsed unconditional Clifford / direct-sim op in circuit_list
 // (avoids per-shot string parsing in run_one_shot_mbqc / hybrid_pbc_mbqc).
 struct MbqcGate {
-    char op;          // 'h', 's', 'd' (sdg), 'c' (cx)
+    char op;          // 'h', 's', 'd' (sdg), 'c' (cx), 'r' (direct rz), '0' (reset), 'n' (pauli_noise)
     int a;            // qubit (control for cx)
     int b;            // cx target, else -1
     int circuit_pos;  // line index in circuit_list
+    double angle = 0.0;  // [E2] angle in radians for op == 'r'
+    double px = 0.0;     // [E5] X error prob for op == 'n'
+    double py = 0.0;     // [E5] Y error prob for op == 'n'
+    double pz = 0.0;     // [E5] Z error prob for op == 'n'
 };
 
 // ── MbqcPattern ──────────────────────────────────────────────────────────────
@@ -119,8 +125,10 @@ struct MbqcPattern {
 
     // [magic fork] Number of distinct classical bits (ids 0..num_cbits-1).
     int num_cbits = 0;
-    // [M5] True if the circuit has repeat-until-success ladders (MsiResult.n_rot > 0).
+    // [M5] True if the circuit has repeat-until-success ladders (MsiResult.n_rus_qubits > 0).
     bool rus_mode = false;
+    // [E2/E1/E5] True if the pattern uses direct-rz, in-place reset, or stochastic Pauli noise.
+    bool direct_sim_ops = false;
 
     // Total qubit count.
     int n() const { return q_count + t_count; }

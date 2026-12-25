@@ -1650,3 +1650,364 @@ void Statevector::initialize(const std::vector<Complex>& new_amps) {
     assert(static_cast<int>(new_amps.size()) == dim());
     amps = new_amps;
 }
+
+// ---------- Extension E2 & E6a: Direct Pauli rotation & fp32 SV kernels ----------
+
+namespace {
+
+template <typename RealT>
+void pauli_rot_coeffs(uint64_t x_mask, uint64_t z_mask, double half_theta, int sign,
+                      RealT& c_out, std::complex<RealT>& wi_pos_out,
+                      std::complex<RealT>& wi_neg_out, int& ny_odd_out) {
+    const double c = std::cos(half_theta);
+    const double s = std::sin(half_theta);
+    const std::complex<double> w(0.0, (sign ? +s : -s));
+    const int ny = __builtin_popcountll(x_mask & z_mask) & 3;
+    std::complex<double> ipow(1.0, 0.0);
+    if (ny == 1) ipow = {0.0, 1.0};
+    else if (ny == 2) ipow = {-1.0, 0.0};
+    else if (ny == 3) ipow = {0.0, -1.0};
+    const std::complex<double> wip = w * ipow;
+    c_out = static_cast<RealT>(c);
+    wi_pos_out = {static_cast<RealT>(wip.real()), static_cast<RealT>(wip.imag())};
+    wi_neg_out = {-wi_pos_out.real(), -wi_pos_out.imag()};
+    ny_odd_out = ny & 1;
+}
+
+template <typename ComplexT, typename RealT>
+void apply_pauli_rot_inplace_impl(ComplexT* ptr, size_t dim,
+                                  uint64_t x_mask, uint64_t z_mask,
+                                  double half_theta, int sign, int sv_threads) {
+    if (dim == 0) return;
+    const uint64_t dmask = static_cast<uint64_t>(dim) - 1ULL;
+    const uint64_t xm = x_mask & dmask;
+    const uint64_t zm = z_mask & dmask;
+    if (xm == 0) {
+        const double c = std::cos(half_theta);
+        const double s = (sign ? +std::sin(half_theta) : -std::sin(half_theta));
+        const ComplexT c0(static_cast<RealT>(c), static_cast<RealT>(s));
+        const ComplexT c1(static_cast<RealT>(c), static_cast<RealT>(-s));
+        if constexpr (std::is_same_v<RealT, double>) {
+            sv_apply_parity_diag_inplace(ptr, dim, zm, c0, c1, sv_threads);
+        } else {
+            sv_f32_apply_parity_diag_inplace(ptr, dim, zm, c0, c1, sv_threads);
+        }
+        return;
+    }
+
+    RealT c;
+    ComplexT wi_pos, wi_neg;
+    int ny_odd = 0;
+    pauli_rot_coeffs<RealT>(xm, zm, half_theta, sign, c, wi_pos, wi_neg, ny_odd);
+    const size_t hi_bit = size_t(1) << (63 - __builtin_clzll(xm));
+    const size_t stride = hi_bit << 1;
+    const size_t n_blocks = dim / stride;
+    const int nt = clamp_sv_threads(sv_threads, dim);
+
+    auto do_block = [&](size_t base) {
+        for (size_t j = 0; j < hi_bit; ++j) {
+            const size_t b = base + j;
+            const size_t b2 = b ^ static_cast<size_t>(xm);
+            const ComplexT a0 = ptr[b];
+            const ComplexT a1 = ptr[b2];
+            const ComplexT u_fwd = (__builtin_parityll(static_cast<uint64_t>(b) & zm) == 0)
+                                       ? wi_pos : wi_neg;
+            const ComplexT u_rev = ny_odd ? -u_fwd : u_fwd;
+            ptr[b]  = c * a0 + u_rev * a1;
+            ptr[b2] = c * a1 + u_fwd * a0;
+        }
+    };
+
+    if (nt <= 1) {
+        for (size_t base = 0; base < dim; base += stride) do_block(base);
+    } else if (n_blocks >= static_cast<size_t>(nt)) {
+        sv_pool().run(nt, [&](int tid, int n) {
+            const size_t b0 = (n_blocks * tid) / n;
+            const size_t b1 = (n_blocks * (tid + 1)) / n;
+            for (size_t bi = b0; bi < b1; ++bi) do_block(bi * stride);
+        });
+    } else {
+        sv_pool().run(nt, [&](int tid, int n) {
+            const size_t j0 = (hi_bit * tid) / n;
+            const size_t j1 = (hi_bit * (tid + 1)) / n;
+            for (size_t base = 0; base < dim; base += stride) {
+                for (size_t j = j0; j < j1; ++j) {
+                    const size_t b = base + j;
+                    const size_t b2 = b ^ static_cast<size_t>(xm);
+                    const ComplexT a0 = ptr[b];
+                    const ComplexT a1 = ptr[b2];
+                    const ComplexT u_fwd = (__builtin_parityll(static_cast<uint64_t>(b) & zm) == 0)
+                                               ? wi_pos : wi_neg;
+                    const ComplexT u_rev = ny_odd ? -u_fwd : u_fwd;
+                    ptr[b]  = c * a0 + u_rev * a1;
+                    ptr[b2] = c * a1 + u_fwd * a0;
+                }
+            }
+        });
+    }
+}
+
+template <typename ComplexT, typename RealT>
+void promote_pauli_rot_impl(const ComplexT* __restrict__ src, size_t old_dim,
+                            uint64_t x_mask, uint64_t z_mask,
+                            double half_theta, int sign,
+                            ComplexT* __restrict__ dst, int sv_threads) {
+    if (old_dim == 0) return;
+    const uint64_t dmask = static_cast<uint64_t>(old_dim) - 1ULL;
+    const uint64_t xm = x_mask & dmask;
+    const uint64_t zm = z_mask & dmask;
+    RealT c;
+    ComplexT wi_pos, wi_neg;
+    int ny_odd = 0;
+    pauli_rot_coeffs<RealT>(xm, zm, half_theta, sign, c, wi_pos, wi_neg, ny_odd);
+    const int nt = clamp_sv_threads(sv_threads, old_dim << 1);
+    ComplexT* __restrict__ dst_hi = dst + old_dim;
+
+    auto do_range = [&](size_t b0, size_t b1) {
+        if (xm == 0 && zm == 0) {
+            for (size_t b = b0; b < b1; ++b) {
+                const ComplexT a = src[b];
+                dst[b] = c * a;
+                dst_hi[b] = wi_pos * a;
+            }
+        } else if (xm == 0) {
+            for (size_t b = b0; b < b1; ++b) {
+                const ComplexT a = src[b];
+                dst[b] = c * a;
+                dst_hi[b] = (__builtin_parityll(static_cast<uint64_t>(b) & zm) == 0 ? wi_pos : wi_neg) * a;
+            }
+        } else {
+            for (size_t b = b0; b < b1; ++b) {
+                const ComplexT a = src[b];
+                dst[b] = c * a;
+                dst_hi[b ^ static_cast<size_t>(xm)] =
+                    (__builtin_parityll(static_cast<uint64_t>(b) & zm) == 0 ? wi_pos : wi_neg) * a;
+            }
+        }
+    };
+
+    if (nt <= 1) {
+        do_range(0, old_dim);
+    } else {
+        sv_pool().run(nt, [&](int tid, int n) {
+            const size_t b0 = (old_dim * tid) / n;
+            const size_t b1 = (old_dim * (tid + 1)) / n;
+            do_range(b0, b1);
+        });
+    }
+}
+
+}  // namespace
+
+void sv_apply_pauli_rot_inplace(Statevector::Complex* ptr, size_t dim,
+                                uint64_t x_mask, uint64_t z_mask,
+                                double half_theta, int sign, int sv_threads) {
+    apply_pauli_rot_inplace_impl<Statevector::Complex, double>(
+        ptr, dim, x_mask, z_mask, half_theta, sign, sv_threads);
+}
+
+void sv_promote_pauli_rot(const Statevector::Complex* src, size_t old_dim,
+                          uint64_t x_mask, uint64_t z_mask,
+                          double half_theta, int sign,
+                          Statevector::Complex* dst, int sv_threads) {
+    promote_pauli_rot_impl<Statevector::Complex, double>(
+        src, old_dim, x_mask, z_mask, half_theta, sign, dst, sv_threads);
+}
+
+void sv_f32_tensor_magic_block(const ComplexF32* src, size_t old_dim,
+                               const ComplexF32* blk_amps, size_t bdim,
+                               ComplexF32* dst, int sv_threads) {
+    const int nt = clamp_sv_threads(sv_threads, old_dim * bdim);
+    auto do_range = [&](size_t i0, size_t i1) {
+        for (size_t b = 0; b < bdim; ++b) {
+            const ComplexF32 f = blk_amps[b];
+            ComplexF32* __restrict__ out = dst + b * old_dim;
+            for (size_t i = i0; i < i1; ++i) out[i] = src[i] * f;
+        }
+    };
+    if (nt <= 1) do_range(0, old_dim);
+    else sv_pool().run(nt, [&](int tid, int n) {
+        do_range((old_dim * tid) / n, (old_dim * (tid + 1)) / n);
+    });
+}
+
+void sv_f32_apply_h_hs_masks(ComplexF32* ptr, size_t dim,
+                             uint64_t x_mask, uint64_t y_mask, int sv_threads) {
+    constexpr float INV_S2_F = 0.7071067811865475244f;
+    const int nt = clamp_sv_threads(sv_threads, dim);
+    uint64_t m = (x_mask | y_mask) & (static_cast<uint64_t>(dim) - 1ULL);
+    while (m) {
+        const int q = __builtin_ctzll(m);
+        m &= m - 1ULL;
+        const bool is_y = ((y_mask >> q) & 1ULL) != 0;
+        const size_t step = size_t(1) << q;
+        const size_t stride = step << 1;
+        const size_t n_blocks = dim / stride;
+        auto do_block = [&](size_t base) {
+            ComplexF32* __restrict__ p0 = ptr + base;
+            ComplexF32* __restrict__ p1 = p0 + step;
+            if (!is_y) {
+                for (size_t j = 0; j < step; ++j) {
+                    const ComplexF32 a = p0[j], b = p1[j];
+                    p0[j] = (a + b) * INV_S2_F;
+                    p1[j] = (a - b) * INV_S2_F;
+                }
+            } else {
+                for (size_t j = 0; j < step; ++j) {
+                    const ComplexF32 a = p0[j];
+                    const ComplexF32 b(-p1[j].imag(), p1[j].real());
+                    p0[j] = (a + b) * INV_S2_F;
+                    p1[j] = (a - b) * INV_S2_F;
+                }
+            }
+        };
+        if (nt <= 1) {
+            for (size_t base = 0; base < dim; base += stride) do_block(base);
+        } else if (n_blocks >= static_cast<size_t>(nt)) {
+            sv_pool().run(nt, [&](int tid, int n) {
+                const size_t b0 = (n_blocks * tid) / n;
+                const size_t b1 = (n_blocks * (tid + 1)) / n;
+                for (size_t bi = b0; bi < b1; ++bi) do_block(bi * stride);
+            });
+        } else {
+            sv_pool().run(nt, [&](int tid, int n) {
+                const size_t j0 = (step * tid) / n;
+                const size_t j1 = (step * (tid + 1)) / n;
+                for (size_t base = 0; base < dim; base += stride) {
+                    ComplexF32* __restrict__ p0 = ptr + base;
+                    ComplexF32* __restrict__ p1 = p0 + step;
+                    if (!is_y) {
+                        for (size_t j = j0; j < j1; ++j) {
+                            const ComplexF32 a = p0[j], b = p1[j];
+                            p0[j] = (a + b) * INV_S2_F;
+                            p1[j] = (a - b) * INV_S2_F;
+                        }
+                    } else {
+                        for (size_t j = j0; j < j1; ++j) {
+                            const ComplexF32 a = p0[j];
+                            const ComplexF32 b(-p1[j].imag(), p1[j].real());
+                            p0[j] = (a + b) * INV_S2_F;
+                            p1[j] = (a - b) * INV_S2_F;
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+double sv_f32_fused_prob0(const ComplexF32* ptr, size_t dim,
+                          int k, uint64_t other_mask, int sv_threads) {
+    const uint64_t full_mask = (other_mask | (uint64_t(1) << k)) & (static_cast<uint64_t>(dim) - 1ULL);
+    return sv_f32_parity0_prob(ptr, dim, full_mask, sv_threads);
+}
+
+void sv_f32_fused_shrink(const ComplexF32* __restrict__ ptr, size_t dim,
+                         int k, uint64_t other_mask, uint64_t bit, float inv_norm,
+                         ComplexF32* __restrict__ out, int sv_threads) {
+    const size_t step = size_t(1) << k;
+    const size_t stride = step << 1;
+    const size_t n_blocks = dim / stride;
+    const uint64_t eff_other = other_mask & (static_cast<uint64_t>(dim) - 1ULL);
+    const int nt = clamp_sv_threads(sv_threads, dim);
+
+    auto do_block = [&](size_t bi) {
+        const size_t base = bi * stride;
+        const size_t out_base = bi * step;
+        const ComplexF32* __restrict__ p0 = ptr + base;
+        const ComplexF32* __restrict__ p1 = p0 + step;
+        ComplexF32* __restrict__ od = out + out_base;
+        for (size_t j = 0; j < step; ++j) {
+            const uint64_t par = static_cast<uint64_t>(
+                __builtin_parityll(static_cast<uint64_t>(base + j) & eff_other));
+            const ComplexF32 v = ((par ^ bit) == 0) ? p0[j] : p1[j];
+            od[j] = v * inv_norm;
+        }
+    };
+
+    if (nt <= 1) {
+        for (size_t bi = 0; bi < n_blocks; ++bi) do_block(bi);
+    } else if (n_blocks >= static_cast<size_t>(nt)) {
+        sv_pool().run(nt, [&](int tid, int n) {
+            const size_t b0 = (n_blocks * tid) / n;
+            const size_t b1 = (n_blocks * (tid + 1)) / n;
+            for (size_t bi = b0; bi < b1; ++bi) do_block(bi);
+        });
+    } else {
+        sv_pool().run(nt, [&](int tid, int n) {
+            const size_t j0 = (step * tid) / n;
+            const size_t j1 = (step * (tid + 1)) / n;
+            for (size_t bi = 0; bi < n_blocks; ++bi) {
+                const size_t base = bi * stride;
+                const size_t out_base = bi * step;
+                const ComplexF32* __restrict__ p0 = ptr + base;
+                const ComplexF32* __restrict__ p1 = p0 + step;
+                ComplexF32* __restrict__ od = out + out_base;
+                for (size_t j = j0; j < j1; ++j) {
+                    const uint64_t par = static_cast<uint64_t>(
+                        __builtin_parityll(static_cast<uint64_t>(base + j) & eff_other));
+                    const ComplexF32 v = ((par ^ bit) == 0) ? p0[j] : p1[j];
+                    od[j] = v * inv_norm;
+                }
+            }
+        });
+    }
+}
+
+double sv_f32_parity0_prob(const ComplexF32* ptr, size_t dim,
+                           uint64_t mask, int sv_threads) {
+    if (dim == 0) return 0.0;
+    const uint64_t eff_mask = mask & (static_cast<uint64_t>(dim) - 1ULL);
+    const int nt = clamp_sv_threads(sv_threads, dim);
+    auto do_range = [&](size_t i0, size_t i1) -> double {
+        double acc = 0.0;
+        for (size_t i = i0; i < i1; ++i) {
+            if (__builtin_parityll(static_cast<uint64_t>(i) & eff_mask) == 0) {
+                const double re = ptr[i].real(), im = ptr[i].imag();
+                acc += re * re + im * im;
+            }
+        }
+        return acc;
+    };
+    if (nt <= 1) return do_range(0, dim);
+    std::vector<double> partial(nt, 0.0);
+    sv_pool().run(nt, [&](int tid, int n) {
+        partial[tid] = do_range((dim * tid) / n, (dim * (tid + 1)) / n);
+    });
+    double acc = 0.0;
+    for (double v : partial) acc += v;
+    return acc;
+}
+
+void sv_f32_apply_parity_diag_inplace(ComplexF32* ptr, size_t dim,
+                                      uint64_t mask, ComplexF32 c0,
+                                      ComplexF32 c1, int sv_threads) {
+    if (dim == 0) return;
+    const uint64_t eff_mask = mask & (static_cast<uint64_t>(dim) - 1ULL);
+    const int nt = clamp_sv_threads(sv_threads, dim);
+    auto do_range = [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) {
+            const ComplexF32 f = (__builtin_parityll(static_cast<uint64_t>(i) & eff_mask) == 0) ? c0 : c1;
+            ptr[i] *= f;
+        }
+    };
+    if (nt <= 1) do_range(0, dim);
+    else sv_pool().run(nt, [&](int tid, int n) {
+        do_range((dim * tid) / n, (dim * (tid + 1)) / n);
+    });
+}
+
+void sv_f32_apply_pauli_rot_inplace(ComplexF32* ptr, size_t dim,
+                                    uint64_t x_mask, uint64_t z_mask,
+                                    double half_theta, int sign, int sv_threads) {
+    apply_pauli_rot_inplace_impl<ComplexF32, float>(
+        ptr, dim, x_mask, z_mask, half_theta, sign, sv_threads);
+}
+
+void sv_f32_promote_pauli_rot(const ComplexF32* src, size_t old_dim,
+                              uint64_t x_mask, uint64_t z_mask,
+                              double half_theta, int sign,
+                              ComplexF32* dst, int sv_threads) {
+    promote_pauli_rot_impl<ComplexF32, float>(
+        src, old_dim, x_mask, z_mask, half_theta, sign, dst, sv_threads);
+}

@@ -117,6 +117,7 @@ struct CompactPatternMeta {
 
 struct CompactShotConfig {
     bool dummy = false;
+    bool sv_fp32 = false;
     LiveBackend* backend = nullptr;
     int backend_limit = 63;
     int sv_threads = 1;
@@ -161,6 +162,12 @@ public:
     void apply_s(int p);
     void apply_sdg(int p);
     void apply_cx(int c, int t);
+    // [E2] Direct deterministic rotation exp(-i * theta/2 * Z_orig_q) on live SV.
+    void apply_direct_rz(int orig_q, double theta);
+    // [E1] In-place reset of data wire orig_q back to |0>.
+    void apply_reset(int orig_q);
+    // [E5] Per-shot stochastic single-qubit Pauli noise directly on inverse tableau signs.
+    void apply_pauli_noise(int orig_q, double px, double py, double pz);
 
     // Ensure orig_q is mapped to an active physical wire (lazily allocates data wire or MagicBlock).
     int ensure_wire(int orig_q);
@@ -247,6 +254,9 @@ private:
     std::array<Statevector::Complex, 2> def_amps_{};
     std::vector<Statevector::Complex> amps_;
     std::vector<Statevector::Complex> scratch_amps_;
+    std::array<ComplexF32, 2> def_amps_f32_{};
+    std::vector<ComplexF32> amps_f32_;
+    std::vector<ComplexF32> scratch_amps_f32_;
     bool eager_rng_ = false;
     bool first_qm_ = false;
 

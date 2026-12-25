@@ -105,6 +105,8 @@ enum class PivotPolicy { Newest, Oldest, Deadline, Weighted, Lookahead, HwAware 
 const char* pivot_policy_name(PivotPolicy p);
 PivotPolicy parse_pivot_policy(const std::string& s);
 PivotPolicy& pivot_policy_default();
+bool& sv_fp32_default();
+std::string& out_b8_path_default();
 int& pivot_max_age_default();
 double& pivot_age_weight_default();
 int& pivot_horizon_default();

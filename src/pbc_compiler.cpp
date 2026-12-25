@@ -1092,6 +1092,16 @@ PivotPolicy& pivot_policy_default() {
     return p;
 }
 
+bool& sv_fp32_default() {
+    static bool on = false;
+    return on;
+}
+
+std::string& out_b8_path_default() {
+    static std::string path;
+    return path;
+}
+
 int& pivot_max_age_default() {
     static int k = 0;
     return k;
@@ -3135,11 +3145,29 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
     int sv_max_live = 0;                     // [#2]
     int live_min = 0, live_max = 0, live_mismatch = 0;   // [C5]
     int skel_mismatch = 0;                                // [P5]
-    const bool rus = msi.n_rot > 0;
+    const bool rus = msi.n_rus_qubits > 0;
+    const std::string& b8_path = out_b8_path_default();
+    if (!b8_path.empty() && !shot_results.empty()) {
+        std::ofstream b8(b8_path, std::ios::binary);
+        if (!b8.is_open()) {
+            throw std::runtime_error("Cannot open --out-b8 file: " + b8_path);
+        }
+        const size_t n_bits = shot_results[0].outcome_str.size();
+        const size_t n_bytes = (n_bits + 7) / 8;
+        std::vector<uint8_t> buf(n_bytes, 0);
+        for (int shot = 0; shot < shots; ++shot) {
+            std::fill(buf.begin(), buf.end(), uint8_t(0));
+            const std::string& s = shot_results[shot].outcome_str;
+            for (size_t b = 0; b < s.size(); ++b) {
+                if (s[b] == '1') buf[b >> 3] |= static_cast<uint8_t>(1u << (b & 7));
+            }
+            b8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(n_bytes));
+        }
+    }
 
     for (int shot = 0; shot < shots; ++shot) {
         const auto& sr = shot_results[shot];
-        results[sr.outcome_str]++;
+        if (b8_path.empty()) results[sr.outcome_str]++;
         sum_compiled_depth += sr.compiled_depth;
         sum_compiled_hs += sr.compiled_hs;
         sum_compiled_cx += sr.compiled_cx;
@@ -3790,7 +3818,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
 
     // Dephased skeleton counts from the compiled circuit.
     const SkeletonCounts skel =
-        use_h_gadget ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
+        (use_h_gadget || pattern.direct_sim_ops) ? SkeletonCounts{} : dephased_skeleton_counts(msi.circuit_list, q_count);
 
     // [compact tableau] Default Task-1 --mbqc engine: O((q_count + b_max)^2) rolling
     // inverse Clifford tableau with zero BitMatrix/nullspace/rem_x growth in t.
@@ -3799,7 +3827,9 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const bool use_compact = (greedy_order < 0) &&
                              (paths_to_file <= 0) &&
                              (dummy || sv_eff == SvMode::Compressed);
-    const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits()) : COMPRESSED_MAX_LIVE;
+    const bool sv_fp32 = sv_fp32_default();
+    const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits())
+                                 : (sv_fp32 ? 30 : COMPRESSED_MAX_LIVE);
 
     int live_probe = 0;
     pbc_compact::CompactPatternMeta compact_meta;
@@ -3852,6 +3882,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     if (use_compact) {
         pbc_compact::CompactShotConfig cfg;
         cfg.dummy = dummy;
+        cfg.sv_fp32 = sv_fp32;
         cfg.backend = backend;
         cfg.backend_limit = live_cap;
         cfg.sv_threads = sv_threads;
@@ -3928,11 +3959,29 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int sv_max_live = 0;                     // [#2]
     int live_min = 0, live_max = 0, live_mismatch = 0;   // [C5]
     int skel_mismatch = 0;                                // [P5]
-    const bool rus = msi.n_rot > 0;
+    const bool rus = msi.n_rus_qubits > 0;
+    const std::string& b8_path = out_b8_path_default();
+    if (!b8_path.empty() && !shot_results.empty()) {
+        std::ofstream b8(b8_path, std::ios::binary);
+        if (!b8.is_open()) {
+            throw std::runtime_error("Cannot open --out-b8 file: " + b8_path);
+        }
+        const size_t n_bits = shot_results[0].outcome_str.size();
+        const size_t n_bytes = (n_bits + 7) / 8;
+        std::vector<uint8_t> buf(n_bytes, 0);
+        for (int shot = 0; shot < shots; ++shot) {
+            std::fill(buf.begin(), buf.end(), uint8_t(0));
+            const std::string& s = shot_results[shot].outcome_str;
+            for (size_t b = 0; b < s.size(); ++b) {
+                if (s[b] == '1') buf[b >> 3] |= static_cast<uint8_t>(1u << (b & 7));
+            }
+            b8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(n_bytes));
+        }
+    }
 
     for (int shot = 0; shot < shots; ++shot) {
         const auto& sr = shot_results[shot];
-        results[sr.outcome_str]++;
+        if (b8_path.empty()) results[sr.outcome_str]++;
         sum_compiled_depth += sr.compiled_depth;
         sum_compiled_hs += sr.compiled_hs;
         sum_compiled_cx += sr.compiled_cx;

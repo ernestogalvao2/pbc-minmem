@@ -4,7 +4,7 @@ By **Ernesto F. Galvão**
 
 **Adaptive Pauli-based computation, hybrid estimation, and controller-latency profiling**
 
-Repository: <https://github.com/ernestogalvao2/pbc-minmem> (Version `1.0.0`)
+Repository: <https://github.com/ernestogalvao2/pbc-minmem> (Version `1.1.0`)
 
 PBC-MinMem compiles a fixed quantum circuit into an adaptive sequence of classically controlled Pauli measurements. Use it for **Task 1** (exact sampling from the circuit's output distribution with qubit reuse), **Task 2** (hybrid estimation of an output probability or QWC-grouped multi-observable Hamiltonian under a live magic-qubit cap), or **controller latency, topology routing, qubit-lifetime, and MCMR blast-radius profiling** for HPC–QPU integration. The compiler, SIMD deferred-top compressed CPU simulator, C/Python API (`libpbc`), reference adapter, declarative hardware profiles, and profiling tools have zero external dependencies beyond a GCC/Clang C++17 compiler and Make.
 
@@ -23,6 +23,11 @@ The C++ implementation builds on Filipa C. R. Peres's [CompHybPBC](https://githu
 - Live-memory-capped Task 2 with adaptive trees, optimal importance sampling, QWC-grouped multi-observable batching (`--observables`, shipped example `examples/observables_tfim6.txt`), hardware-aware virtualization (`--hw-virt`, `--over-cap`), and `--max-v` up to `48` (`60` internally).
 - 63-qubit `LiveBackend` masks, lifetime–CNOT Pareto pivot policies (`newest`, `oldest`, `deadline`, `weighted`, `lookahead`, `hw-aware`), explicit feedback depth, unified single-clock `--hw-report` scorecards, four preset profiles (`profiles/`) with KMB 2-approx Steiner-tree routing accounting (`--target-arch`, `--hw-profile`), and modular opt-in `--noisy-backend` / `--blast-radius` diagnostics.
 - Thin mutex-serialized C ABI + zero-dependency Python wrapper (`libpbc`, [`python/pbc_minmem.py`](python/pbc_minmem.py)) and separate opt-in simulation plug-ins under [`backends/mpi/`](backends/mpi/), [`backends/gpu/`](backends/gpu/), and [`backends/mps/`](backends/mps/).
+- **New in v1.1.0 (opt-in multi-round coherent-QEC classical simulation extensions):** Zero-regression classical simulation modes inside `CompactTableau` leaving all v1.0.0 hardware-compilation and Task 2 paths unchanged:
+  - `--sim-direct-rz`: exact deterministic unitary Pauli rotation injection for `rz(theta)`, `t`, and `tdg` directly on the compressed live statevector (eliminates 20-rung RUS ladders, zero RUS error, drops peak live width by 1 qubit on surface and QLDPC codes).
+  - `--sv-fp32`: single-precision `std::complex<float>` live statevector kernels (`2×` lower RAM, raises single-node live cap to `W <= 30`).
+  - Native mid-circuit `reset q[a];` in OpenQASM 2.0: in-place ancilla retirement and `|0>` re-initialization in `CompactTableau` ($O(1)$ wires and $O(R)$ compile time across arbitrary QEC rounds $R$).
+  - Zero-width per-shot stochastic Pauli noise (`x_err(p)`, `y_err(p)`, `z_err(p)`, `depol1(p)`, `pauli_noise(px,py,pz)`) flipped directly on inverse-tableau signs, plus `--out-b8 <file.b8>` Stim-compatible bit-packed shot output for `PyMatching` / `ldpc`.
 
 ## Try it in three minutes
 

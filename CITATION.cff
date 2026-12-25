@@ -2,8 +2,8 @@ cff-version: 1.2.0
 title: "PBC-MinMem: Adaptive Pauli-based computation, hybrid estimation, and controller-latency profiling"
 message: "If you use PBC-MinMem in your research or HPC–QPU benchmarking, please cite this software and the companion theory paper."
 type: software
-version: "1.0.0"
-date-released: "2026-12-22"
+version: "1.1.0"
+date-released: "2026-12-25"
 repository-code: "https://github.com/ernestogalvao2/pbc-minmem"
 authors:
   - family-names: "Galvão"
@@ -23,7 +23,7 @@ preferred-citation:
   authors:
     - family-names: "Galvão"
       given-names: "Ernesto F."
-  version: "1.0.0"
+  version: "1.1.0"
   year: 2026
   repository-code: "https://github.com/ernestogalvao2/pbc-minmem"
 references:

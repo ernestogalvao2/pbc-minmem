@@ -96,7 +96,7 @@ TEST_PRE_BIN   := $(BUILDDIR)/test_circuit_prepass
 MAIN_SRC       := $(SRCDIR)/main.cpp
 MAIN_BIN       := $(BUILDDIR)/pbc
 
-.PHONY: all pbc test test_compact_tableau test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check structured-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
+.PHONY: all pbc test test_compact_tableau test_coherent_qec_ext test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_h_gadget test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression bench bench_sv bench_hybrid_vq bench_1wqc bench_greedy bench_structured bench_per_shot bench_greedy_order bench_t_opt bench_phase_poly bench_h_gadget bench_mbqc bench_magic bench-dp-fair demo-adapter libpbc diag_theorem1 diag_anticomm test_graph_pbc bench_graph_pbc bench_large_pipeline bench_nullspace bench_nullspace_micro bench_rho diag_lc bench_lc_weight diag_rungs paper-check structured-check pbc-mpi test_mpi_backend pbc-mps test_mps_backend check-gpu-headers clean
 
 all: pbc test
 
@@ -220,12 +220,18 @@ test_statevector: $(TEST_SV_BIN)
 test_hybrid: $(TEST_HYB_BIN)
 	./$(TEST_HYB_BIN)
 
-test: test_compact_tableau test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression test_mps_backend
+test: test_compact_tableau test_coherent_qec_ext test_review_fixes test_iter_free_merge test_circuit_prepass test_readout_only_m1 test_task2_ro_m1 test_cli test_hybrid_cap test_nf_tree test_gadgets test_magic_gadgets test_rus test_hybrid_magic test_pauli test_qasm test_compiler test_statevector test_hybrid test_t_opt test_phase_poly test_statistical test_threading test_onewqc test_clifford_tableau test_mbqc_pattern test_mbqc_compiler test_graph_state test_mbqc_statistical test_hybrid_mbqc test_lc test_live_backend test_latency_and_pivot test_session1 test_session2 test_session3 test_session4 test_session5 test_session6 test_regression test_mps_backend
 
 test_compact_tableau: $(BUILDDIR)/test_compact_tableau
 	./$(BUILDDIR)/test_compact_tableau
 
 $(BUILDDIR)/test_compact_tableau: $(TESTDIR)/test_compact_tableau.cpp $(HEADERS) $(OBJS) | $(BUILDDIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@
+
+test_coherent_qec_ext: $(BUILDDIR)/test_coherent_qec_ext
+	./$(BUILDDIR)/test_coherent_qec_ext
+
+$(BUILDDIR)/test_coherent_qec_ext: $(TESTDIR)/test_coherent_qec_ext.cpp $(HEADERS) $(OBJS) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) $< $(OBJS) -o $@
 
 $(TEST_TOPT_BIN): $(TEST_TOPT_SRC) $(BUILDDIR)/t_opt.o $(BUILDDIR)/phase_poly.o | $(BUILDDIR)

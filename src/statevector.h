@@ -97,3 +97,50 @@ void sv_apply_parity_diag_inplace(Statevector::Complex* ptr, size_t dim,
 double sv_apply_low_h_hs_and_parity0(Statevector::Complex* ptr, size_t dim,
                                      uint64_t lo_x, uint64_t lo_y,
                                      uint64_t parity_mask, int sv_threads = 1);
+
+// ---------- Extension E2: Direct Pauli rotation & 1-slot promotion kernels ----------
+// Apply exp(-i * half_theta * (-1)^sign * P_M) in-place on `ptr` (length dim),
+// where P_M has X-support `x_mask` and Z-support `z_mask` (Y = iXZ where both set).
+void sv_apply_pauli_rot_inplace(Statevector::Complex* ptr, size_t dim,
+                                uint64_t x_mask, uint64_t z_mask,
+                                double half_theta, int sign, int sv_threads = 1);
+
+// Compute exp(-i * half_theta * (-1)^sign * (X_new (x) P_M)) (|0>_new (x) src)
+// into `dst` (length 2 * old_dim, new qubit at MSB index old_dim).
+void sv_promote_pauli_rot(const Statevector::Complex* src, size_t old_dim,
+                          uint64_t x_mask, uint64_t z_mask,
+                          double half_theta, int sign,
+                          Statevector::Complex* dst, int sv_threads = 1);
+
+// ---------- Extension E6a: Single-precision (fp32) compressed SV kernels ----------
+using ComplexF32 = std::complex<float>;
+
+void sv_f32_tensor_magic_block(const ComplexF32* src, size_t old_dim,
+                               const ComplexF32* blk_amps, size_t bdim,
+                               ComplexF32* dst, int sv_threads = 1);
+
+void sv_f32_apply_h_hs_masks(ComplexF32* ptr, size_t dim,
+                             uint64_t x_mask, uint64_t y_mask, int sv_threads = 1);
+
+double sv_f32_fused_prob0(const ComplexF32* ptr, size_t dim,
+                          int k, uint64_t other_mask, int sv_threads = 1);
+
+void sv_f32_fused_shrink(const ComplexF32* ptr, size_t dim,
+                         int k, uint64_t other_mask, uint64_t bit, float inv_norm,
+                         ComplexF32* out, int sv_threads = 1);
+
+double sv_f32_parity0_prob(const ComplexF32* ptr, size_t dim,
+                           uint64_t mask, int sv_threads = 1);
+
+void sv_f32_apply_parity_diag_inplace(ComplexF32* ptr, size_t dim,
+                                      uint64_t mask, ComplexF32 c0,
+                                      ComplexF32 c1, int sv_threads = 1);
+
+void sv_f32_apply_pauli_rot_inplace(ComplexF32* ptr, size_t dim,
+                                    uint64_t x_mask, uint64_t z_mask,
+                                    double half_theta, int sign, int sv_threads = 1);
+
+void sv_f32_promote_pauli_rot(const ComplexF32* src, size_t old_dim,
+                              uint64_t x_mask, uint64_t z_mask,
+                              double half_theta, int sign,
+                              ComplexF32* dst, int sv_threads = 1);

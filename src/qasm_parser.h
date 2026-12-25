@@ -87,6 +87,8 @@ struct VerifyResult {
     int n_cs = 0;  // [magic fork] cs + csdg gates
     int n_ccz = 0; // [magic fork] ccz + ccx gates (ccx expanded to h·ccz·h)
     int n_rot = 0; // [M5] rz/p/u1 rotations left after rewriting multiples of pi/4
+    bool has_reset = false;       // [E1] native mid-circuit reset q[i];
+    bool has_pauli_noise = false; // [E5] native per-shot stochastic Pauli noise
 };
 
 // ---------- MSI (magic-state injection) result ----------
@@ -197,6 +199,8 @@ public:
     void set_complete_readouts(int mode) { complete_readouts_ = mode; }
     void set_skip_t_opt(bool on) { skip_t_opt_ = on; }
     void set_no_t_merge(bool on) { no_t_merge_ = on; }
+    void set_sim_direct_rz(bool on) { sim_direct_rz_ = on; }
+    static bool& sim_direct_rz_default() { static bool on = false; return on; }
 
     void set_rus_cap(int cap) {
         if (cap < 1 || cap > 52)
@@ -216,6 +220,7 @@ protected:
     int complete_readouts_ = -1;                   // [C10] -1 = use global complete_readouts_mode()
     bool skip_t_opt_ = false;                      // [C10-C1] preserve lowered/pinned block order
     bool no_t_merge_ = false;                      // [C10-C1] single-block schedule in free_group_pass
+    bool sim_direct_rz_ = sim_direct_rz_default(); // [E2] direct classical rotation injection (no RUS)
     bool from_lines_ = false;
     std::vector<std::string> lines_;
 
