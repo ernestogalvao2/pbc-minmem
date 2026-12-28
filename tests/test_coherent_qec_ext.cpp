@@ -11,6 +11,7 @@
 #include "../src/qasm_parser.h"
 #include "../src/statevector.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

@@ -23,6 +23,7 @@
 #include "../src/qasm_parser.h"
 #include "test_dirs.h"   // [2026-12-02] per-binary input folders (make -j4 race)
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <filesystem>

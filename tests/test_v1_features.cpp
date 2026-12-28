@@ -8,8 +8,11 @@
 #include "../src/reference_backend.h"
 #include "../src/rot_reduce.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>

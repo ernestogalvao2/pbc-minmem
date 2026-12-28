@@ -6,6 +6,7 @@
 #include "../src/qasm_parser.h"
 #include "../src/rot_reduce.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <map>
