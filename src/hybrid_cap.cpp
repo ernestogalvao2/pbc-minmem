@@ -4981,12 +4981,13 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
             const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
             std::vector<PbcStateMbqc> shot_ws;
             shot_ws.reserve(n_shot_thr);
+            const ExecConfig ec = opt.use_exec_cfg ? opt.exec_cfg : ExecConfig::from_globals();
             for (int t = 0; t < n_shot_thr; ++t) {
                 shot_ws.emplace_back(0);
-                shot_ws.back().comp.pivot_policy = pivot_policy_default();
-                shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
-                shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
-                shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+                shot_ws.back().comp.pivot_policy = ec.pivot_policy;
+                shot_ws.back().comp.pivot_max_age = ec.pivot_max_age;
+                shot_ws.back().comp.pivot_age_weight = ec.pivot_age_weight;
+                shot_ws.back().comp.pivot_horizon = ec.pivot_horizon;
             }
             if (opt.backend) {
                 shot_ws.front().comp.backend = opt.backend;
@@ -5656,12 +5657,13 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
     const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
     std::vector<PbcStateMbqc> shot_ws;
     shot_ws.reserve(n_shot_thr);
+    const ExecConfig ec = opt.use_exec_cfg ? opt.exec_cfg : ExecConfig::from_globals();
     for (int t = 0; t < n_shot_thr; ++t) {
         shot_ws.emplace_back(0);
-        shot_ws.back().comp.pivot_policy = pivot_policy_default();
-        shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
-        shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
-        shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+        shot_ws.back().comp.pivot_policy = ec.pivot_policy;
+        shot_ws.back().comp.pivot_max_age = ec.pivot_max_age;
+        shot_ws.back().comp.pivot_age_weight = ec.pivot_age_weight;
+        shot_ws.back().comp.pivot_horizon = ec.pivot_horizon;
     }
     if (opt.backend) {
         shot_ws.front().comp.backend = opt.backend;
@@ -6334,12 +6336,13 @@ BatchCapResult hybrid_cap_batch(const std::string& file_loc, const std::string& 
         const int n_shot_thr = std::max(1, std::min(opt.num_threads, std::max(1, N)));
         std::vector<PbcStateMbqc> shot_ws;
         shot_ws.reserve(static_cast<size_t>(n_shot_thr));
+        const ExecConfig ec = opt.use_exec_cfg ? opt.exec_cfg : ExecConfig::from_globals();
         for (int th = 0; th < n_shot_thr; ++th) {
             shot_ws.emplace_back(0);
-            shot_ws.back().comp.pivot_policy = pivot_policy_default();
-            shot_ws.back().comp.pivot_max_age = pivot_max_age_default();
-            shot_ws.back().comp.pivot_age_weight = pivot_age_weight_default();
-            shot_ws.back().comp.pivot_horizon = pivot_horizon_default();
+            shot_ws.back().comp.pivot_policy = ec.pivot_policy;
+            shot_ws.back().comp.pivot_max_age = ec.pivot_max_age;
+            shot_ws.back().comp.pivot_age_weight = ec.pivot_age_weight;
+            shot_ws.back().comp.pivot_horizon = ec.pivot_horizon;
         }
         if (opt.backend) {
             shot_ws.front().comp.backend = opt.backend;

@@ -1108,6 +1108,85 @@ ReorderOpt parse_reorder_opt(const std::string& s) {
 
 int& target_width_budget() { static int w = -1; return w; }
 ReorderOpt& reorder_opt_mode() { static ReorderOpt o = ReorderOpt::Width; return o; }
+int& reorder_exact_k_default() { static int k = 0; return k; }
+
+RotReduceConfig RotReduceConfig::from_globals() {
+    RotReduceConfig cfg;
+    cfg.complete_readouts = complete_readouts_mode();
+    cfg.min_area = min_area_mode();
+    cfg.target_width = target_width_budget();
+    cfg.reorder_opt = reorder_opt_mode();
+    cfg.group_rank_cap = ::group_rank_cap();
+    cfg.reorder_exact_k = reorder_exact_k_default();
+    cfg.no_t_merge = false;
+    cfg.iter_free_merge = iter_free_merge_mode();
+    return cfg;
+}
+
+std::string compiled_schedule_to_json(const CompiledSchedule& sched) {
+    auto esc = [](const std::string& s) {
+        std::string out;
+        out.reserve(s.size() + 8);
+        for (unsigned char c : s) {
+            switch (c) {
+                case '"':  out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:   out.push_back(static_cast<char>(c)); break;
+            }
+        }
+        return out;
+    };
+    std::ostringstream js;
+    js << "{"
+       << "\"schema\":" << sched.schema
+       << ",\"q_in\":" << sched.q_in
+       << ",\"q_out\":" << sched.q_out
+       << ",\"mode\":" << sched.mode
+       << ",\"k_events\":" << sched.k_events
+       << ",\"magic_in\":" << sched.magic_in
+       << ",\"magic_out\":" << sched.magic_out
+       << ",\"rot_in\":" << sched.rot_in
+       << ",\"rot_out\":" << sched.rot_out
+       << ",\"n_aux\":" << sched.n_aux
+       << ",\"n_early\":" << sched.n_early
+       << ",\"n_completed\":" << sched.n_completed
+       << ",\"cut_before\":" << sched.cut_before
+       << ",\"cut_after\":" << sched.cut_after
+       << ",\"peak_before\":" << sched.peak_before
+       << ",\"peak_after\":" << sched.peak_after
+       << ",\"area_before\":" << sched.area_before
+       << ",\"area_after\":" << sched.area_after
+       << ",\"fb_rounds_before\":" << sched.fb_rounds_before
+       << ",\"fb_rounds_after\":" << sched.fb_rounds_after
+       << ",\"moved\":" << sched.moved
+       << ",\"exact_dp_used\":" << (sched.exact_dp_used ? "true" : "false")
+       << ",\"prepass_winner\":\"" << esc(sched.prepass_winner) << "\""
+       << ",\"events\":[";
+    for (size_t i = 0; i < sched.events.size(); ++i) {
+        const auto& ev = sched.events[i];
+        if (i) js << ",";
+        js << "{"
+           << "\"id\":" << ev.id
+           << ",\"scheduled_pos\":" << ev.scheduled_pos
+           << ",\"kind\":\"" << esc(ev.kind) << "\""
+           << ",\"block_size\":" << ev.block_size
+           << ",\"l_before\":" << ev.l_before
+           << ",\"l_after\":" << ev.l_after
+           << ",\"peak_step\":" << ev.peak_step
+           << ",\"early_readouts\":" << ev.early_readouts
+           << ",\"preds\":[";
+        for (size_t j = 0; j < ev.preds.size(); ++j) {
+            if (j) js << ",";
+            js << ev.preds[j];
+        }
+        js << "]}";
+    }
+    js << "]}\n";
+    return js.str();
+}
 
 int& complete_readouts_test_bad() { static int b = 0; return b; }
 
@@ -1239,7 +1318,10 @@ bool is_clifford_diag_table(const std::vector<int>& f, int k,
 } // namespace
 
 static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int q_count, int mode,
-                                           int complete_mode, bool no_t_merge, bool aux_free_only) {
+                                           const RotReduceConfig& cfg, bool aux_free_only,
+                                           CompiledSchedule* schedule_out = nullptr) {
+    const int complete_mode = cfg.complete_readouts;
+    const bool no_t_merge = cfg.no_t_merge;
     GroupPassStats st;
     st.mode = mode;
     const int n = q_count;
@@ -1307,7 +1389,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
     // ---------------------------------------------------------------- groups
     // [review 2026-12-05, P1.1] largest rank of a T-group: group_rank_cap(), default 63 (the
     // full Mask width; polynomial kernel_masks / coset_min eliminate the old 2^12 cap).
-    const int KMAX = std::max(1, std::min(group_rank_cap(), 63));
+    const int KMAX = std::max(1, std::min(cfg.group_rank_cap, 63));
     std::vector<Entry> E;
     for (int j = 0; j < static_cast<int>(gates.size()); ++j) {
         const Gate& G = gates[j];
@@ -1986,7 +2068,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
     // still deletes all causally irrelevant magic gates). By monotonicity, L^comp(D) <= L(D) at
     // every cut D, and since m_comp == n, GammaCut also activates for --reorder. Final circuit
     // measure lines remain strictly the m true readouts.
-    const int eff_complete = (complete_mode >= 0) ? complete_mode : complete_readouts_mode();
+    const int eff_complete = (complete_mode >= 0) ? complete_mode : cfg.complete_readouts;
     const std::vector<SP> outs_orig = outs;
     bool did_joint_completion = false;
     std::vector<SP> extra_joint_in;
@@ -2145,10 +2227,10 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
             for (int w = 0; w < kw; ++w) if (pred[j][w] & ~D[w]) return false;
             return true;
         };
-        const int peak_budget = target_width_budget();
+        const int peak_budget = cfg.target_width;
         // target_width W is in peak-live units (max L + 1); convert to max-L budget.
         const int cut_budget = (peak_budget >= 0) ? std::max(0, peak_budget - 1) : -1;
-        const ReorderOpt opt_m = reorder_opt_mode();
+        const ReorderOpt opt_m = cfg.reorder_opt;
         const bool default_obj = (cut_budget < 0 && opt_m == ReorderOpt::Width);
         (void)succ_mask;
         (void)ev_overlap;
@@ -2183,7 +2265,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
         auto better_metrics = [&](const OrderMetrics& a, const OrderMetrics& b) -> bool {
             if (default_obj) {
                 if (a.mx != b.mx) return a.mx < b.mx;
-                return min_area_mode() && a.area < b.area;
+                return cfg.min_area && a.area < b.area;
             }
             const int ea = excess_of(a.mx), eb = excess_of(b.mx);
             if (ea != eb) return ea < eb;
@@ -2753,6 +2835,68 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 }
                 consider_cand(std::move(loc_ord));
             }
+
+            // Candidate 6 (opt-in): exact bitmask DP over valid DAG prefixes when K <= reorder_exact_k.
+            const int exact_k_cap = std::min(cfg.reorder_exact_k, 20);
+            if (exact_k_cap > 0 && K <= exact_k_cap && !did_joint_completion) {
+                constexpr long kExactDpLimit = 250000;
+                struct DpState {
+                    int mx = 0;
+                    int cur = 0;
+                    long area = 0;
+                    int last_ev = -1;
+                };
+                std::vector<std::map<Bits, DpState>> layers(K + 1);
+                layers[0].emplace(empty, DpState{block_aware ? 0 : L0, L0, L0, -1});
+                long total_states = 1;
+                bool dp_ok = true;
+                for (int step = 0; step < K && dp_ok; ++step) {
+                    auto& cur_l = layers[step];
+                    auto& nxt_l = layers[step + 1];
+                    for (const auto& [D, st_d] : cur_l) {
+                        int SD = 0;
+                        if (use_gc && step + 1 < K) SD = gc.set_entropy_kernel(D, ker);
+                        for (int j = 0; j < K; ++j) {
+                            if (!available(D, j)) continue;
+                            Bits D2 = D;
+                            flipb(D2, j);
+                            int cur_next = 0;
+                            if (step + 1 < K) {
+                                cur_next = use_gc ? (SD + gc.delta_at(ker, j)) : cf.L(D2);
+                            }
+                            const int mx_next = block_aware
+                                ? std::max(st_d.mx, events[j].block_size > 0
+                                                        ? std::max(0, st_d.cur + events[j].block_size - 1)
+                                                        : st_d.cur)
+                                : std::max(st_d.mx, cur_next);
+                            const long area_next = st_d.area + cur_next;
+                            auto it = nxt_l.find(D2);
+                            if (it == nxt_l.end()) {
+                                nxt_l.emplace(std::move(D2), DpState{mx_next, cur_next, area_next, j});
+                            } else if (mx_next < it->second.mx ||
+                                       (mx_next == it->second.mx && area_next < it->second.area)) {
+                                it->second = DpState{mx_next, cur_next, area_next, j};
+                            }
+                        }
+                        if (static_cast<long>(nxt_l.size()) + total_states > kExactDpLimit) {
+                            dp_ok = false;
+                            break;
+                        }
+                    }
+                    total_states += static_cast<long>(nxt_l.size());
+                }
+                if (dp_ok && layers[K].size() == 1) {
+                    std::vector<int> dp_ord(K);
+                    Bits cur_mask = layers[K].begin()->first;
+                    for (int step = K; step >= 1; --step) {
+                        const int ev_j = layers[step].at(cur_mask).last_ev;
+                        dp_ord[step - 1] = ev_j;
+                        flipb(cur_mask, ev_j);
+                    }
+                    consider_cand(std::move(dp_ord));
+                    st.exact_dp_used = true;
+                }
+            }
             return res;
         };
 
@@ -2781,7 +2925,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 OrderMetrics cm;
                 eval_order_with_outs(cand_outs, cand_ord, cm);
                 const bool strictly_better = default_obj
-                    ? ((cm.mx < best_m.mx) || (min_area_mode() && cm.mx == best_m.mx && cm.area < best_m.area) ||
+                    ? ((cm.mx < best_m.mx) || (cfg.min_area && cm.mx == best_m.mx && cm.area < best_m.area) ||
                        (reordered && cm.mx == best_m.mx && cm.area < best_m.area))
                     : better_metrics(cm, best_m);
                 if (strictly_better) {
@@ -2913,6 +3057,63 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                 }
                 gord_audit = gord;
                 try_candidate(gord);
+
+                // Opt-in exact DP over L_*(D) for joint completion when K <= reorder_exact_k.
+                const int exact_k_cap = std::min(cfg.reorder_exact_k, 20);
+                if (exact_k_cap > 0 && K <= exact_k_cap) {
+                    constexpr long kExactDpLimit = 250000;
+                    struct DpLsState {
+                        int mx = 0;
+                        int cur = 0;
+                        long area = 0;
+                        int last_ev = -1;
+                    };
+                    std::vector<std::map<Bits, DpLsState>> layers(K + 1);
+                    layers[0].emplace(empty, DpLsState{block_aware ? 0 : L0, L0, L0, -1});
+                    long total_states = 1;
+                    bool dp_ok = true;
+                    for (int step = 0; step < K && dp_ok; ++step) {
+                        auto& cur_l = layers[step];
+                        auto& nxt_l = layers[step + 1];
+                        for (const auto& [D, st_d] : cur_l) {
+                            for (int j = 0; j < K; ++j) {
+                                if (!available(D, j)) continue;
+                                Bits D2 = D;
+                                flipb(D2, j);
+                                const int cur_next = (step + 1 < K) ? lsc.L(D2) : 0;
+                                const int mx_next = block_aware
+                                    ? std::max(st_d.mx, events[j].block_size > 0
+                                                            ? std::max(0, st_d.cur + events[j].block_size - 1)
+                                                            : st_d.cur)
+                                    : std::max(st_d.mx, cur_next);
+                                const long area_next = st_d.area + cur_next;
+                                auto it = nxt_l.find(D2);
+                                if (it == nxt_l.end()) {
+                                    nxt_l.emplace(std::move(D2), DpLsState{mx_next, cur_next, area_next, j});
+                                } else if (mx_next < it->second.mx ||
+                                           (mx_next == it->second.mx && area_next < it->second.area)) {
+                                    it->second = DpLsState{mx_next, cur_next, area_next, j};
+                                }
+                            }
+                            if (static_cast<long>(nxt_l.size()) + total_states > kExactDpLimit) {
+                                dp_ok = false;
+                                break;
+                            }
+                        }
+                        total_states += static_cast<long>(nxt_l.size());
+                    }
+                    if (dp_ok && layers[K].size() == 1) {
+                        std::vector<int> dp_ls_ord(K);
+                        Bits cur_mask = layers[K].begin()->first;
+                        for (int step = K; step >= 1; --step) {
+                            const int ev_j = layers[step].at(cur_mask).last_ev;
+                            dp_ls_ord[step - 1] = ev_j;
+                            flipb(cur_mask, ev_j);
+                        }
+                        try_candidate(dp_ls_ord);
+                        st.exact_dp_used = true;
+                    }
+                }
             }
 
             if (reordered) {
@@ -3049,9 +3250,22 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
         std::vector<Event> ev2;
         for (int i : order) ev2.push_back(events[i]);
         events = std::move(ev2);
+        // Save reorder metadata for optional schedule export.
+        if (schedule_out) {
+            schedule_out->events.clear();
+            schedule_out->events.resize(K);
+            for (int step = 0; step < K; ++step) {
+                const int orig_e = order[step];
+                schedule_out->events[step].id = orig_e;
+                schedule_out->events[step].scheduled_pos = step;
+                for (int pe = 0; pe < K; ++pe) {
+                    if (getb(pred[orig_e], pe)) schedule_out->events[step].preds.push_back(pe);
+                }
+            }
+        }
     } else if (mode >= 3 && !outs.empty() && events.size() == 1) {
         st.cut_before = st.cut_after = std::max(0, events[0].block_size - 1);
-        const int peak_budget = target_width_budget();
+        const int peak_budget = cfg.target_width;
         if (peak_budget >= 0 && st.cut_after + 1 > peak_budget) {
             std::cerr << "WARNING: --target-width " << peak_budget
                       << " is not reachable by reordering; best predicted peak is "
@@ -3099,6 +3313,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
     }
 
     std::vector<std::vector<SP>> early_rot(events.size());
+    std::vector<int> early_counts(events.size(), 0);
     if (mode >= 3 && !outs.empty() && events.size() >= 2) {
         const int K = static_cast<int>(events.size());
         const int m = static_cast<int>(outs.size());
@@ -3170,6 +3385,7 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
                     measure_pauli(ins, post, forward(z, events[pos].op), bit);
                     ins.insert(ins.end(), post.begin(), post.end());
                 }
+                ++early_counts[pos];
                 ++st.n_early;
             }
             if (!use_rot_frame && !ins.empty()) {
@@ -3426,26 +3642,136 @@ static GroupPassStats free_group_pass_once(std::vector<std::string>& lines, int 
     }
     st.n_aux = n_aux;
     st.ran = 1;
+
+    if (schedule_out && !aux_free_only) {
+        const int K = static_cast<int>(events.size());
+        CompiledSchedule& sc = *schedule_out;
+        sc.schema = 1;
+        sc.q_in = n;
+        sc.q_out = n + n_aux;
+        sc.mode = mode;
+        sc.k_events = K;
+        sc.magic_in = st.magic_in;
+        sc.magic_out = st.magic_out;
+        sc.rot_in = st.rot_in;
+        sc.rot_out = st.rot_out;
+        sc.n_aux = st.n_aux;
+        sc.n_early = st.n_early;
+        sc.n_completed = st.n_completed;
+        sc.cut_before = st.cut_before;
+        sc.cut_after = st.cut_after;
+        sc.area_before = st.area_before;
+        sc.area_after = st.area_after;
+        sc.fb_rounds_before = st.fb_rounds_before;
+        sc.fb_rounds_after = st.fb_rounds_after;
+        sc.moved = st.moved;
+        sc.exact_dp_used = st.exact_dp_used;
+        if (static_cast<int>(sc.events.size()) != K) {
+            sc.events.assign(K, ScheduleEventInfo{});
+            for (int step = 0; step < K; ++step) {
+                sc.events[step].id = step;
+                sc.events[step].scheduled_pos = step;
+            }
+            if (K <= 2048) {
+                for (int f = 0; f < K; ++f) {
+                    for (int e = 0; e < f; ++e) {
+                        bool anti = false;
+                        for (const SP& A : events[e].prec)
+                            for (const SP& B : events[f].prec)
+                                if (symp(A, B)) { anti = true; break; }
+                        if (anti) sc.events[f].preds.push_back(e);
+                    }
+                }
+            }
+        }
+        // Compute exact L(D) profile along the emitted schedule order.
+        int max_pk = 0;
+        if (K > 0) {
+            const int m = static_cast<int>(outs.size());
+            const int mw = (m + 63) / 64;
+            const int kw = (K + 63) / 64;
+            CutFn cf;
+            GammaCut gc;
+            bool use_gc = false;
+            if (m == n && m > 0) {
+                std::vector<std::vector<SP>> ev_axes(K);
+                for (int e = 0; e < K; ++e) ev_axes[e] = events[e].prec;
+                gc = GammaCut::build_grouped(n, ev_axes, outs);
+                use_gc = gc.valid;
+            }
+            if (!use_gc && m > 0) {
+                cf.n = n; cf.m = m; cf.K = K; cf.nw = nw; cf.outs = outs;
+                cf.xr.resize(K); cf.om.resize(K);
+                for (int e = 0; e < K; ++e) {
+                    for (const SP& A : events[e].prec) {
+                        cf.xr[e].push_back(A.x);
+                        Bits r(mw, 0);
+                        for (int k = 0; k < m; ++k) if (symp(outs[k], A)) flipb(r, k);
+                        cf.om[e].push_back(std::move(r));
+                    }
+                }
+            }
+            Bits D(kw, 0);
+            for (int step = 0; step < K; ++step) {
+                auto& info = sc.events[step];
+                const Event& ev = events[step];
+                if (ev.is_rz) info.kind = "rz";
+                else if (ev.is_tclass) info.kind = "t_class";
+                else if (ev.block_size == 2) info.kind = "cs";
+                else if (ev.block_size == 3) info.kind = "ccz";
+                else info.kind = "block";
+                info.block_size = ev.block_size;
+                info.early_readouts = early_counts[step];
+                info.l_before = (m > 0) ? (use_gc ? gc.L(D) : cf.L(D)) : 0;
+                info.peak_step = (ev.block_size > 0) ? (info.l_before + ev.block_size) : info.l_before;
+                max_pk = std::max(max_pk, info.peak_step);
+                flipb(D, step);
+                info.l_after = (m > 0 && step + 1 < K) ? (use_gc ? gc.L(D) : cf.L(D)) : 0;
+            }
+        }
+        sc.peak_after = max_pk;
+        sc.peak_before = (K == 0) ? 0 : (st.cut_before + 1);
+    }
     return st;
 }
 
 GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int mode,
-                               int complete_mode, bool no_t_merge) {
-    if (iter_free_merge_mode() == 0 || mode <= 0 ||
+                               const RotReduceConfig& cfg,
+                               CompiledSchedule* schedule_out) {
+    auto fill_empty_sched = [&](const GroupPassStats& s) {
+        if (!schedule_out) return;
+        CompiledSchedule sc;
+        sc.schema = 1;
+        sc.q_in = q_count;
+        sc.q_out = q_count + s.n_aux;
+        sc.mode = mode;
+        sc.k_events = 0;
+        sc.magic_in = s.magic_in;
+        sc.magic_out = 0;
+        sc.rot_in = s.rot_in;
+        sc.rot_out = 0;
+        sc.n_aux = s.n_aux;
+        sc.n_early = s.n_early;
+        sc.n_completed = s.n_completed;
+        sc.exact_dp_used = s.exact_dp_used;
+        *schedule_out = std::move(sc);
+    };
+
+    if (cfg.iter_free_merge == 0 || mode <= 0 ||
         identity_event_test_keep() || rot_test_mutation() || two_sided_test_shift()) {
-        return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+        return free_group_pass_once(lines, q_count, mode, cfg, false, schedule_out);
     }
 
     // Probe sweep 1 (aux-free single-axis merge + free deletion).
     std::vector<std::string> cand = lines;
-    const GroupPassStats s1 = free_group_pass_once(cand, q_count, mode, complete_mode, no_t_merge, true);
+    const GroupPassStats s1 = free_group_pass_once(cand, q_count, mode, cfg, true);
     if (!s1.ran || (s1.magic_out == s1.magic_in && s1.rot_out == s1.rot_in)) {
-        return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+        return free_group_pass_once(lines, q_count, mode, cfg, false, schedule_out);
     }
 
     // Probe sweep 2: only enter iterated cascade if a second aux-free sweep unlocks further reduction.
     std::vector<std::string> cand2 = cand;
-    const GroupPassStats s2 = free_group_pass_once(cand2, q_count, mode, complete_mode, no_t_merge, true);
+    const GroupPassStats s2 = free_group_pass_once(cand2, q_count, mode, cfg, true);
     if (!s2.ran || (s2.magic_out == s2.magic_in && s2.rot_out == s2.rot_in)) {
         // Reuse sweep-1 deletions/merges instead of discarding them and re-running the same closure.
         if (s1.magic_out == 0 && s1.rot_out == 0) {
@@ -3467,9 +3793,10 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
             r.ran = 1;
             r.cut_before = 0;
             r.cut_after = 0;
+            fill_empty_sched(r);
             return r;
         }
-        auto r = free_group_pass_once(cand, q_count, mode, complete_mode, no_t_merge, false);
+        auto r = free_group_pass_once(cand, q_count, mode, cfg, false, schedule_out);
         if (g_active_audit != nullptr) g_active_audit->t_in = s1.magic_in;
         r.ran = 1;
         r.magic_in = s1.magic_in;
@@ -3482,6 +3809,10 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         r.sweeps += s1.sweeps;
         r.max_group = std::max(r.max_group, s1.max_group);
         r.max_rank = std::max(r.max_rank, s1.max_rank);
+        if (schedule_out) {
+            schedule_out->magic_in = r.magic_in;
+            schedule_out->rot_in = r.rot_in;
+        }
         lines = std::move(cand);
         return r;
     }
@@ -3501,7 +3832,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     constexpr int max_iter = 64;
     for (int it = 2; it < max_iter && (last_magic > 0 || last_rot > 0); ++it) {
         std::vector<std::string> next = cand;
-        const GroupPassStats sk = free_group_pass_once(next, q_count, mode, complete_mode, no_t_merge, true);
+        const GroupPassStats sk = free_group_pass_once(next, q_count, mode, cfg, true);
         if (!sk.ran || (sk.magic_out == sk.magic_in && sk.rot_out == sk.rot_in)) break;
         cand = std::move(next);
         pre_merged += sk.merged;
@@ -3522,6 +3853,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
 
     std::vector<std::string> cand_final = cand;
     GroupPassStats st_casc;
+    CompiledSchedule casc_sched;
     if (last_magic == 0 && last_rot == 0) {
         st_casc.ran = 1;
         st_casc.mode = mode;
@@ -3541,7 +3873,8 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         st_casc.cut_before = 0;
         st_casc.cut_after = 0;
     } else {
-        st_casc = free_group_pass_once(cand_final, q_count, mode, complete_mode, no_t_merge, false);
+        st_casc = free_group_pass_once(cand_final, q_count, mode, cfg, false,
+                                       schedule_out ? &casc_sched : nullptr);
         st_casc.magic_in = s1.magic_in;
         st_casc.rot_in = s1.rot_in;
         st_casc.merged += pre_merged;
@@ -3552,6 +3885,10 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
         st_casc.sweeps += pre_sweeps;
         st_casc.max_group = std::max(st_casc.max_group, pre_max_group);
         st_casc.max_rank = std::max(st_casc.max_rank, pre_max_rank);
+        if (schedule_out) {
+            casc_sched.magic_in = st_casc.magic_in;
+            casc_sched.rot_in = st_casc.rot_in;
+        }
     }
 
     bool use_casc = true;
@@ -3563,18 +3900,18 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                (a.rot_out == b.rot_out && a.magic_out > b.magic_out) ||
                (a.rot_out == b.rot_out && a.magic_out == b.magic_out && m >= 3 && a.cut_after > b.cut_after);
     };
-    if (iter_free_merge_mode() == 1 && !(st_casc.magic_out == 0 && st_casc.rot_out == 0)) {
+    if (cfg.iter_free_merge == 1 && !(st_casc.magic_out == 0 && st_casc.rot_out == 0)) {
         std::vector<std::string> ref2_lines = lines;
-        const GroupPassStats st_ref2 = free_group_pass_once(ref2_lines, q_count, std::min(mode, 2), complete_mode, no_t_merge, false);
+        const GroupPassStats st_ref2 = free_group_pass_once(ref2_lines, q_count, std::min(mode, 2), cfg, false);
         const bool need_full = !(st_ref2.ran && strictly_better_counts(st_casc, st_ref2));
         if (need_full) {
             std::vector<std::string> ref_lines = lines;
-            const GroupPassStats st_ref = free_group_pass_once(ref_lines, q_count, mode, complete_mode, no_t_merge, false);
+            const GroupPassStats st_ref = free_group_pass_once(ref_lines, q_count, mode, cfg, false);
             if (st_ref.ran && worse_cost(st_casc, st_ref, mode)) {
                 use_casc = false;
                 g_active_audit = saved_audit;
                 g_active_dp_limit = saved_dp_limit;
-                return free_group_pass_once(lines, q_count, mode, complete_mode, no_t_merge, false);
+                return free_group_pass_once(lines, q_count, mode, cfg, false, schedule_out);
             }
         }
     }
@@ -3596,7 +3933,7 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
                 saved_audit->qreuse_only_peak = saved_audit->combined_peak = 0;
         } else {
             std::vector<std::string> cand_audit = cand;
-            (void)free_group_pass_once(cand_audit, q_count, mode, complete_mode, no_t_merge, false);
+            (void)free_group_pass_once(cand_audit, q_count, mode, cfg, false);
             saved_audit->t_in = s1.magic_in;
         }
     } else {
@@ -3605,7 +3942,19 @@ GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int
     }
 
     lines = std::move(cand_final);
+    if (schedule_out) {
+        if (last_magic == 0 && last_rot == 0) fill_empty_sched(st_casc);
+        else *schedule_out = std::move(casc_sched);
+    }
     return st_casc;
+}
+
+GroupPassStats free_group_pass(std::vector<std::string>& lines, int q_count, int mode,
+                               int complete_mode, bool no_t_merge) {
+    RotReduceConfig cfg = RotReduceConfig::from_globals();
+    if (complete_mode >= 0) cfg.complete_readouts = complete_mode;
+    cfg.no_t_merge = no_t_merge;
+    return free_group_pass(lines, q_count, mode, cfg, nullptr);
 }
 
 ReorderAudit audit_reorder_post_reduction(const std::vector<std::string>& lines_in,

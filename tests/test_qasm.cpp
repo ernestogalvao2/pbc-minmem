@@ -5,6 +5,8 @@
 #include "test_dirs.h"   // [2026-12-02] per-binary input folders (make -j4 race)
 
 #include <cassert>
+#include <cmath>
+#include <complex>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -162,13 +164,13 @@ void test_error_no_measurement() {
 }
 
 void test_error_bad_gate() {
-    TEST("verify rejects circuit with non-Clifford+T gate");
+    TEST("verify rejects circuit with unsupported gate");
     write_temp("test_badgate.qasm",
         "OPENQASM 2.0;\n"
         "include \"qelib1.inc\";\n"
         "qreg q[1];\n"
         "creg c[1];\n"
-        "rx(0.5) q[0];\n"
+        "unknown_gate(0.5) q[0];\n"
         "t q[0];\n"
         "measure q[0] -> c[0];\n");
     QuCirc qc("build/test_dirs/test_qasm/", "test_badgate");
@@ -345,6 +347,283 @@ void test_b1_hoist_t2() {
     PASS();
 }
 
+// ---------- Tests: expanded qelib1.inc gates & rpauli ----------
+
+namespace {
+using Cpx = std::complex<double>;
+constexpr double kPi = 3.14159265358979323846;
+
+static std::vector<Cpx> apply_1q(const std::vector<Cpx>& st, int n, int q,
+                                 Cpx u00, Cpx u01, Cpx u10, Cpx u11) {
+    std::vector<Cpx> out = st;
+    const size_t dim = size_t{1} << n;
+    const size_t bit = size_t{1} << q;
+    for (size_t i = 0; i < dim; ++i) {
+        if (i & bit) continue;
+        const size_t j = i | bit;
+        Cpx a = st[i], b = st[j];
+        out[i] = u00 * a + u01 * b;
+        out[j] = u10 * a + u11 * b;
+    }
+    return out;
+}
+
+static std::vector<Cpx> apply_cx(const std::vector<Cpx>& st, int n, int c, int t) {
+    std::vector<Cpx> out = st;
+    const size_t dim = size_t{1} << n;
+    const size_t cbit = size_t{1} << c;
+    const size_t tbit = size_t{1} << t;
+    for (size_t i = 0; i < dim; ++i) {
+        if ((i & cbit) && !(i & tbit)) std::swap(out[i], out[i | tbit]);
+    }
+    return out;
+}
+
+static std::vector<Cpx> eval_lowered_circuit(const std::vector<std::string>& lines, int n) {
+    std::vector<Cpx> st(size_t{1} << n, Cpx(0.0, 0.0));
+    st[0] = Cpx(1.0, 0.0);
+    const double inv_s2 = 1.0 / std::sqrt(2.0);
+    auto parse_q = [](const std::string& tok) {
+        auto lb = tok.find('['), rb = tok.find(']');
+        return std::stoi(tok.substr(lb + 1, rb - lb - 1));
+    };
+    for (const auto& raw : lines) {
+        if (raw.rfind("OPENQASM", 0) == 0 || raw.rfind("include", 0) == 0 ||
+            raw.rfind("qreg", 0) == 0 || raw.rfind("creg", 0) == 0 ||
+            raw.rfind("measure", 0) == 0 || raw.rfind("barrier", 0) == 0)
+            continue;
+        auto sp = raw.find(' ');
+        auto semi = raw.find(';');
+        std::string op = raw.substr(0, sp);
+        std::string args = raw.substr(sp + 1, semi - sp - 1);
+        if (op == "h") {
+            st = apply_1q(st, n, parse_q(args), inv_s2, inv_s2, inv_s2, -inv_s2);
+        } else if (op == "s") {
+            st = apply_1q(st, n, parse_q(args), 1.0, 0.0, 0.0, Cpx(0.0, 1.0));
+        } else if (op == "t") {
+            st = apply_1q(st, n, parse_q(args), 1.0, 0.0, 0.0, std::exp(Cpx(0.0, kPi / 4.0)));
+        } else if (op == "tdg") {
+            st = apply_1q(st, n, parse_q(args), 1.0, 0.0, 0.0, std::exp(Cpx(0.0, -kPi / 4.0)));
+        } else if (op == "cx") {
+            auto cm = args.find(',');
+            st = apply_cx(st, n, parse_q(args.substr(0, cm)), parse_q(args.substr(cm + 1)));
+        } else if (op.rfind("rz(", 0) == 0) {
+            auto rp = op.find(')');
+            double th = std::stod(op.substr(3, rp - 3));
+            st = apply_1q(st, n, parse_q(args), 1.0, 0.0, 0.0, std::exp(Cpx(0.0, th)));
+        } else {
+            assert(false && "unexpected lowered gate in eval_lowered_circuit");
+        }
+    }
+    return st;
+}
+
+static double state_tvd(const std::vector<Cpx>& a, const std::vector<Cpx>& b) {
+    assert(a.size() == b.size());
+    double s = 0.0;
+    for (size_t i = 0; i < a.size(); ++i) s += std::abs(std::norm(a[i]) - std::norm(b[i]));
+    return 0.5 * s;
+}
+
+static std::vector<Cpx> apply_pauli_rot(const std::vector<Cpx>& st, int n,
+                                        double theta, const std::string& pstr,
+                                        const std::vector<int>& qs) {
+    const size_t dim = size_t{1} << n;
+    std::vector<Cpx> p_st(dim, Cpx(0.0, 0.0));
+    for (size_t i = 0; i < dim; ++i) {
+        size_t j = i;
+        Cpx coeff = st[i];
+        for (size_t k = 0; k < pstr.size(); ++k) {
+            const char c = pstr[k];
+            const size_t bit = size_t{1} << qs[k];
+            const bool one = (i & bit) != 0;
+            if (c == 'X') {
+                j ^= bit;
+            } else if (c == 'Y') {
+                j ^= bit;
+                coeff *= one ? Cpx(0.0, -1.0) : Cpx(0.0, 1.0);
+            } else if (c == 'Z') {
+                if (one) coeff = -coeff;
+            }
+        }
+        p_st[j] += coeff;
+    }
+    const double ca = std::cos(theta / 2.0);
+    const Cpx sa(0.0, -std::sin(theta / 2.0));
+    std::vector<Cpx> out(dim);
+    for (size_t i = 0; i < dim; ++i) out[i] = ca * st[i] + sa * p_st[i];
+    return out;
+}
+}  // namespace
+
+void test_qelib1_extended_gates_exact() {
+    TEST("qelib1 extended gates (id, y, sx, sxdg, cy, swap, rx, ry, u2, u3, u, rzz, rxx, ryy) exact");
+    const std::string qasm =
+        "OPENQASM 2.0;\n"
+        "include \"qelib1.inc\";\n"
+        "qreg q[3];\n"
+        "creg c[3];\n"
+        "h q[0];\n"
+        "t q[0];\n"
+        "id q[1];\n"
+        "y q[0];\n"
+        "sx q[1];\n"
+        "sxdg q[2];\n"
+        "cy q[0], q[1];\n"
+        "swap q[1], q[2];\n"
+        "rx(0.7) q[0];\n"
+        "ry(-1.1) q[1];\n"
+        "u2(0.4, -0.9) q[2];\n"
+        "u3(0.8, 1.2, -0.5) q[0];\n"
+        "u(0.3, -0.6, 1.4) q[1];\n"
+        "rzz(0.9) q[0], q[1];\n"
+        "rxx(-0.65) q[1], q[2];\n"
+        "ryy(1.25) q[0], q[2];\n"
+        "h q[0];\n"
+        "measure q[0] -> c[0];\n"
+        "measure q[1] -> c[1];\n"
+        "measure q[2] -> c[2];\n";
+
+    auto vr = QuCirc::from_text(qasm).verify_input_circuit();
+    assert(vr.q_count == 3);
+    assert(vr.mmt_count == 3);
+    assert(vr.n_rot > 0);
+    auto got = eval_lowered_circuit(vr.circuit_list, 3);
+
+    // Direct reference statevector using exact textbook matrices.
+    std::vector<Cpx> ref(8, Cpx(0.0, 0.0));
+    ref[0] = 1.0;
+    const double inv_s2 = 1.0 / std::sqrt(2.0);
+    auto u3_apply = [&](int q, double th, double ph, double la) {
+        const double ct = std::cos(th / 2.0), st = std::sin(th / 2.0);
+        ref = apply_1q(ref, 3, q,
+                       Cpx(ct, 0.0), -std::exp(Cpx(0.0, la)) * st,
+                       std::exp(Cpx(0.0, ph)) * st, std::exp(Cpx(0.0, ph + la)) * ct);
+    };
+    ref = apply_1q(ref, 3, 0, inv_s2, inv_s2, inv_s2, -inv_s2);                  // h q[0]
+    ref = apply_1q(ref, 3, 0, 1.0, 0.0, 0.0, std::exp(Cpx(0.0, kPi / 4.0)));     // t q[0]
+    ref = apply_1q(ref, 3, 0, 0.0, Cpx(0.0, -1.0), Cpx(0.0, 1.0), 0.0);          // y q[0]
+    ref = apply_1q(ref, 3, 1, Cpx(0.5, 0.5), Cpx(0.5, -0.5), Cpx(0.5, -0.5), Cpx(0.5, 0.5));   // sx q[1]
+    ref = apply_1q(ref, 3, 2, Cpx(0.5, -0.5), Cpx(0.5, 0.5), Cpx(0.5, 0.5), Cpx(0.5, -0.5));   // sxdg q[2]
+    // cy q[0], q[1]
+    {
+        std::vector<Cpx> next = ref;
+        for (size_t i = 0; i < 8; ++i) {
+            if ((i & 1u) && !(i & 2u)) {
+                Cpx a = ref[i], b = ref[i | 2u];
+                next[i] = Cpx(0.0, -1.0) * b;
+                next[i | 2u] = Cpx(0.0, 1.0) * a;
+            }
+        }
+        ref = std::move(next);
+    }
+    // swap q[1], q[2]
+    {
+        std::vector<Cpx> next = ref;
+        for (size_t i = 0; i < 8; ++i) {
+            bool b1 = (i & 2u) != 0, b2 = (i & 4u) != 0;
+            if (b1 != b2) next[i ^ 6u] = ref[i];
+        }
+        ref = std::move(next);
+    }
+    ref = apply_pauli_rot(ref, 3, 0.7, "X", {0});          // rx(0.7) q[0]
+    ref = apply_pauli_rot(ref, 3, -1.1, "Y", {1});         // ry(-1.1) q[1]
+    u3_apply(2, kPi / 2.0, 0.4, -0.9);                     // u2(0.4, -0.9) q[2]
+    u3_apply(0, 0.8, 1.2, -0.5);                           // u3(0.8, 1.2, -0.5) q[0]
+    u3_apply(1, 0.3, -0.6, 1.4);                           // u(0.3, -0.6, 1.4) q[1]
+    ref = apply_pauli_rot(ref, 3, 0.9, "ZZ", {0, 1});      // rzz(0.9) q[0], q[1]
+    ref = apply_pauli_rot(ref, 3, -0.65, "XX", {1, 2});    // rxx(-0.65) q[1], q[2]
+    ref = apply_pauli_rot(ref, 3, 1.25, "YY", {0, 2});     // ryy(1.25) q[0], q[2]
+    ref = apply_1q(ref, 3, 0, inv_s2, inv_s2, inv_s2, -inv_s2);
+
+    assert(state_tvd(got, ref) < 1e-12);
+    PASS();
+}
+
+void test_rpauli_exact_and_special_angles() {
+    TEST("rpauli(theta, P) exact unitary, signs, I-entries, Clifford+T folding & error paths");
+    const std::string qasm =
+        "OPENQASM 2.0;\n"
+        "include \"qelib1.inc\";\n"
+        "qreg q[3];\n"
+        "creg c[3];\n"
+        "h q[0];\n"
+        "rpauli(pi/4, \"XZY\") q[0], q[1], q[2];\n"
+        "rpauli(0.55, \"-yIx\") q[0], q[1], q[2];\n"
+        "rpauli(-0.4, \"ZZ\") q[1], q[2];\n"
+        "rpauli(pi/2, \"+XY\") q[0], q[1];\n"
+        "rpauli(0.3, \"III\") q[0], q[1], q[2];\n"
+        "measure q[0] -> c[0];\n"
+        "measure q[1] -> c[1];\n"
+        "measure q[2] -> c[2];\n";
+
+    auto vr = QuCirc::from_text(qasm).verify_input_circuit();
+    // pi/4 -> 1 T gate; pi/2 -> Clifford; 0.55 and -0.4 -> 2 rz rotations; III -> no-op
+    assert(vr.t_count == 1);
+    assert(vr.n_rot == 2);
+    auto got = eval_lowered_circuit(vr.circuit_list, 3);
+
+    std::vector<Cpx> ref(8, Cpx(0.0, 0.0));
+    ref[0] = 1.0;
+    const double inv_s2 = 1.0 / std::sqrt(2.0);
+    ref = apply_1q(ref, 3, 0, inv_s2, inv_s2, inv_s2, -inv_s2);
+    ref = apply_pauli_rot(ref, 3, kPi / 4.0, "XZY", {0, 1, 2});
+    ref = apply_pauli_rot(ref, 3, -0.55, "YIX", {0, 1, 2});
+    ref = apply_pauli_rot(ref, 3, -0.4, "ZZ", {1, 2});
+    ref = apply_pauli_rot(ref, 3, kPi / 2.0, "XY", {0, 1});
+    assert(state_tvd(got, ref) < 1e-12);
+
+    // Commuting rpauli(pi/4, "XYZ") + rpauli(-pi/4, "XYZ") + extra T in rot_reduce cancels cleanly.
+    const std::string cancel_qasm =
+        "OPENQASM 2.0;\n"
+        "include \"qelib1.inc\";\n"
+        "qreg q[3];\n"
+        "creg c[3];\n"
+        "h q[0];\n"
+        "t q[0];\n"
+        "rpauli(pi/4, \"XYZ\") q[0], q[1], q[2];\n"
+        "rpauli(-pi/4, \"XYZ\") q[0], q[1], q[2];\n"
+        "h q[0];\n"
+        "measure q[0] -> c[0];\n"
+        "measure q[1] -> c[1];\n"
+        "measure q[2] -> c[2];\n";
+    auto qc_red = QuCirc::from_text(cancel_qasm);
+    qc_red.set_group_mode(4);
+    auto msi = qc_red.msi_circuit("", "");
+    assert(msi.t_count == 1);  // the +/- pi/4 XYZ pair cancels identically in rot_reduce
+
+    // Task 2 accepts Clifford+T rpauli(pi/4, ...) and rejects arbitrary-angle rpauli(0.3, ...).
+    write_temp("rpauli_t2_ok.qasm",
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+        "h q[0];\nrpauli(pi/4, \"XZ\") q[0], q[1];\nrpauli(pi/4, \"YX\") q[0], q[1];\n"
+        "measure q[0] -> c[0];\n");
+    auto vr_t2 = QuCircT2("build/test_dirs/test_qasm/", "rpauli_t2_ok", 1).verify_input_circuit();
+    assert(vr_t2.t_count == 2);
+
+    write_temp("rpauli_t2_bad.qasm",
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+        "h q[0];\nt q[0];\nrpauli(0.3, \"XZ\") q[0], q[1];\nmeasure q[0] -> c[0];\n");
+    bool t2_rejected = false;
+    try { QuCircT2("build/test_dirs/test_qasm/", "rpauli_t2_bad", 1).verify_input_circuit(); }
+    catch (const NonCliffordTGenInputError&) { t2_rejected = true; }
+    assert(t2_rejected);
+
+    // Negative error paths for rpauli: bad letter, wrong arity, repeated qubit.
+    auto check_bad = [](const std::string& stmt, bool expect_repeat) {
+        const std::string s = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[1];\n"
+                              "t q[0];\n" + stmt + "\nmeasure q[0] -> c[0];\n";
+        bool ok = false;
+        try { QuCirc::from_text(s).verify_input_circuit(); }
+        catch (const RepeatedOperandError&) { ok = expect_repeat; }
+        catch (const NonCliffordTGenInputError&) { ok = !expect_repeat; }
+        assert(ok);
+    };
+    check_bad("rpauli(0.3, \"XQ\") q[0], q[1];", false);
+    check_bad("rpauli(0.3, \"XYZ\") q[0], q[1];", false);
+    check_bad("rpauli(0.3, \"XZ\") q[0], q[0];", true);
+    PASS();
+}
+
 // ---------- Main ----------
 
 int main() {
@@ -376,6 +655,10 @@ int main() {
     test_b1_unchanged();
     test_b1_mid_circuit_rejected();
     test_b1_hoist_t2();
+
+    // Expanded OpenQASM 2.0 (qelib1.inc) gates & native rpauli
+    test_qelib1_extended_gates_exact();
+    test_rpauli_exact_and_special_angles();
 
     std::cout << "\n" << tests_passed << "/" << tests_run
               << " tests passed." << std::endl;

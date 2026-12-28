@@ -1,0 +1,19 @@
+[build-system]
+requires = []
+build-backend = "_pbc_build_backend"
+backend-path = ["."]
+
+[project]
+name = "pbc-minmem"
+version = "1.0.0"
+description = "Adaptive Pauli-based computation, hybrid estimation, and controller-latency profiling"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Ernesto F. Galvão"}
+]
+requires-python = ">=3.10"
+keywords = ["quantum-computing", "pauli-based-computation", "quantum-compiler", "hpc-qpu"]
+
+[project.urls]
+Repository = "https://github.com/ernestogalvao2/pbc-minmem"

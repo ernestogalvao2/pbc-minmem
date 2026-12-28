@@ -31,6 +31,15 @@ struct LiveBackend {
     // Apply basis changes and parity network, read and release pivot.
     // Preserve the other wires in order, with indices above pivot shifted down.
     virtual int measure_release(const LiveRead& read) = 0;
+    // Optional parallel commuting-batch round delimiters.
+    // Between begin_batch_round() and end_batch_round(), all prepare() calls
+    // represent simultaneous magic-block preparations and all measure_release()
+    // calls form a single jointly-diagonalized Clifford circuit followed by one
+    // simultaneous Z-readout and one controller RTT. Backends that do not override
+    // these hooks execute each prepare() and measure_release() sequentially with
+    // identical quantum semantics.
+    virtual void begin_batch_round() {}
+    virtual void end_batch_round() {}
     // Optional hardware-assisted pivot selector for PivotPolicy::HwAware.
     // Returns a compact slot index in live_sup, or -1 to fall back to default scoring.
     virtual int choose_pivot(uint64_t /*live_sup*/, const int* /*slot_ages*/, int /*width*/) {

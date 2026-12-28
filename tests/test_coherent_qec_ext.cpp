@@ -1,4 +1,4 @@
-// test_coherent_qec_ext.cpp — Unit and statistical verification tests for PBC-MinMem v1.1.0
+// test_coherent_qec_ext.cpp — Unit and statistical verification tests for PBC-MinMem v1.0.0
 // opt-in coherent-QEC classical simulation extensions:
 //   E2  (--sim-direct-rz): Direct deterministic Pauli rotation injection in CompactTableau
 //   E6a (--sv-fp32):       Single-precision std::complex<float> live statevector kernels
@@ -316,7 +316,7 @@ void test_e5_pauli_noise_and_b8() {
 }  // namespace
 
 int main() {
-    std::cout << "=== PBC-MinMem v1.1.0 Coherent-QEC Extensions Tests (E1/E2/E5/E6a) ===\n";
+    std::cout << "=== PBC-MinMem v1.0.0 Coherent-QEC Extensions Tests (E1/E2/E5/E6a) ===\n";
     test_e2_e6a_random_circuits();
     test_e1_native_reset();
     test_e5_pauli_noise_and_b8();

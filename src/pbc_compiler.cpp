@@ -1092,6 +1092,32 @@ PivotPolicy& pivot_policy_default() {
     return p;
 }
 
+const char* batch_readout_name(BatchReadoutMode m) {
+    switch (m) {
+        case BatchReadoutMode::Off:    return "off";
+        case BatchReadoutMode::Strict: return "strict";
+        case BatchReadoutMode::Dag:    return "dag";
+    }
+    return "off";
+}
+
+BatchReadoutMode parse_batch_readout(const std::string& s) {
+    if (s == "off" || s == "none" || s == "0") return BatchReadoutMode::Off;
+    if (s == "strict" || s == "inorder") return BatchReadoutMode::Strict;
+    if (s == "dag" || s == "on" || s == "1") return BatchReadoutMode::Dag;
+    throw std::invalid_argument("--batch-readout must be off, strict, or dag");
+}
+
+BatchReadoutMode& batch_readout_default() {
+    static BatchReadoutMode m = BatchReadoutMode::Off;
+    return m;
+}
+
+int& batch_width_cap_default() {
+    static int w = 0;
+    return w;
+}
+
 bool& sv_fp32_default() {
     static bool on = false;
     return on;
@@ -1115,6 +1141,19 @@ double& pivot_age_weight_default() {
 int& pivot_horizon_default() {
     static int h = 2;
     return h;
+}
+
+ExecConfig ExecConfig::from_globals() {
+    ExecConfig e;
+    e.pivot_policy = pivot_policy_default();
+    e.pivot_max_age = pivot_max_age_default();
+    e.pivot_age_weight = pivot_age_weight_default();
+    e.pivot_horizon = pivot_horizon_default();
+    e.batch_readout = batch_readout_default();
+    e.batch_width_cap = batch_width_cap_default();
+    e.sv_fp32 = sv_fp32_default();
+    e.out_b8_path = out_b8_path_default();
+    return e;
 }
 
 static void compute_post_h_hs_gens(const CompressedMagicState& st,
@@ -3077,9 +3116,11 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
         }
     }
 
-    // Create output directory.
+    // Create output directory only when caller requested file outputs or provided a directory.
+    const bool write_disk_outputs = !file_loc.empty() || !output_file_name.empty() ||
+                                    !resources_file_name.empty() || paths_to_file > 0;
     std::string output_dir = file_loc + "output";
-    fs::create_directories(output_dir);
+    if (write_disk_outputs) fs::create_directories(output_dir);
 
     // Pre-compute per-shot seeds for determinism regardless of thread count.
     std::vector<unsigned> shot_seeds(shots);
@@ -3269,8 +3310,8 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
         res << "Classical runtime per shot: " << total_time / shots << "s\n";
     }
 
-    // Write histogram JSON.
-    {
+    // Write histogram JSON when disk outputs are enabled.
+    if (write_disk_outputs) {
         std::string name = input_file_name;
         if (name.size() >= 5 && name.substr(name.size() - 5) == ".qasm")
             name = name.substr(0, name.size() - 5);
@@ -3591,9 +3632,11 @@ PbcResult run_pbc_1wqc_prebuilt(const std::string& file_loc,
     auto meas_order = build_measurement_order(gadgets, comp_meas, layers, order);
     const std::vector<int> out_jj = output_positions_1wqc(clifford, meas_order);  // [2026-12-02]
 
-    // Create output directory.
+    // Create output directory only when caller requested file outputs or provided a directory.
+    const bool write_disk_outputs = !file_loc.empty() || !output_file_name.empty() ||
+                                    !resources_file_name.empty() || paths_to_file > 0;
     std::string output_dir = file_loc + "output";
-    fs::create_directories(output_dir);
+    if (write_disk_outputs) fs::create_directories(output_dir);
 
     // Pre-compute per-shot seeds for determinism regardless of thread count.
     std::vector<unsigned> shot_seeds(shots);
@@ -3713,8 +3756,8 @@ PbcResult run_pbc_1wqc_prebuilt(const std::string& file_loc,
         res << "Classical runtime per shot: " << total_time / shots << "s\n";
     }
 
-    // Write histogram JSON.
-    {
+    // Write histogram JSON when disk outputs are enabled.
+    if (write_disk_outputs) {
         std::string name = input_file_name;
         if (name.size() >= 5 && name.substr(name.size() - 5) == ".qasm")
             name = name.substr(0, name.size() - 5);
@@ -3767,7 +3810,9 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
                         bool use_h_gadget,
                   int rus_cap,
                   SvMode sv_mode,
-                  const MsiResult* prebuilt, LiveBackend* backend) {
+                  const MsiResult* prebuilt, LiveBackend* backend,
+                  const ExecConfig* exec_cfg_in) {
+    const ExecConfig exec_cfg = exec_cfg_in ? *exec_cfg_in : ExecConfig::from_globals();
     if (backend && (num_threads != 1 || dummy || use_h_gadget ||
                     (sv_mode != SvMode::Auto && sv_mode != SvMode::Compressed)))
         throw std::invalid_argument("live backend requires one compressed MBQC worker");
@@ -3801,9 +3846,11 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int hs_count = pattern.hs_count;
     int nr_mmts  = pattern.nr_mmts;
 
-    // Create output directory.
+    // Create output directory only when caller requested file outputs or provided a directory.
+    const bool write_disk_outputs = !file_loc.empty() || !output_file_name.empty() ||
+                                    !resources_file_name.empty() || paths_to_file > 0;
     std::string output_dir = file_loc + "output";
-    fs::create_directories(output_dir);
+    if (write_disk_outputs) fs::create_directories(output_dir);
 
     // Pre-compute per-shot seeds for determinism regardless of thread count.
     std::vector<unsigned> shot_seeds(shots);
@@ -3827,11 +3874,12 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const bool use_compact = (greedy_order < 0) &&
                              (paths_to_file <= 0) &&
                              (dummy || sv_eff == SvMode::Compressed);
-    const bool sv_fp32 = sv_fp32_default();
+    const bool sv_fp32 = exec_cfg.sv_fp32;
     const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits())
                                  : (sv_fp32 ? 30 : COMPRESSED_MAX_LIVE);
 
     int live_probe = 0;
+    int effective_batch_cap = 0;
     pbc_compact::CompactPatternMeta compact_meta;
     MbqcPrefix prefix_cache;
     const MbqcPrefix* prefix_ptr = nullptr;
@@ -3841,14 +3889,27 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         probe_cfg.dummy = true;
         probe_cfg.backend = nullptr;
         probe_cfg.backend_limit = live_cap;
-        probe_cfg.pivot_policy = pivot_policy_default();
-        probe_cfg.pivot_max_age = pivot_max_age_default();
-        probe_cfg.pivot_age_weight = pivot_age_weight_default();
-        probe_cfg.pivot_horizon = pivot_horizon_default();
+        probe_cfg.pivot_policy = exec_cfg.pivot_policy;
+        probe_cfg.pivot_max_age = exec_cfg.pivot_max_age;
+        probe_cfg.pivot_age_weight = exec_cfg.pivot_age_weight;
+        probe_cfg.pivot_horizon = exec_cfg.pivot_horizon;
         probe_cfg.compute_stats = false;
         pbc_compact::CompactTableau probe_ws;
         live_probe = probe_ws.run_shot(compact_meta, probe_cfg,
                                        shot_seeds.empty() ? 1u : shot_seeds[0]).peak_live;
+        if (exec_cfg.batch_readout != BatchReadoutMode::Off) {
+            if (exec_cfg.batch_width_cap > 0) {
+                effective_batch_cap = dummy ? exec_cfg.batch_width_cap
+                                            : std::min(exec_cfg.batch_width_cap, live_cap);
+            } else {
+                const int seq_w = std::max(1, live_probe);
+                effective_batch_cap = dummy ? seq_w : std::min(seq_w, live_cap);
+            }
+            probe_cfg.batch_readout = exec_cfg.batch_readout;
+            probe_cfg.batch_width_cap = effective_batch_cap;
+            live_probe = probe_ws.run_shot(compact_meta, probe_cfg,
+                                           shot_seeds.empty() ? 1u : shot_seeds[0]).peak_live;
+        }
     } else {
         const bool use_prefix_cache = !(pattern.rus_mode && pattern.t_count > 64 &&
                                         sv_eff != SvMode::Eager);
@@ -3886,10 +3947,12 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         cfg.backend = backend;
         cfg.backend_limit = live_cap;
         cfg.sv_threads = sv_threads;
-        cfg.pivot_policy = pivot_policy_default();
-        cfg.pivot_max_age = pivot_max_age_default();
-        cfg.pivot_age_weight = pivot_age_weight_default();
-        cfg.pivot_horizon = pivot_horizon_default();
+        cfg.pivot_policy = exec_cfg.pivot_policy;
+        cfg.pivot_max_age = exec_cfg.pivot_max_age;
+        cfg.pivot_age_weight = exec_cfg.pivot_age_weight;
+        cfg.pivot_horizon = exec_cfg.pivot_horizon;
+        cfg.batch_readout = exec_cfg.batch_readout;
+        cfg.batch_width_cap = effective_batch_cap;
         cfg.compute_stats = true;
 
         std::vector<pbc_compact::CompactTableau> c_workspaces(nthreads);
@@ -3919,10 +3982,10 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         workspaces.reserve(nthreads);
         for (int t = 0; t < nthreads; ++t) {
             workspaces.emplace_back(0);
-            workspaces.back().comp.pivot_policy = pivot_policy_default();
-            workspaces.back().comp.pivot_max_age = pivot_max_age_default();
-            workspaces.back().comp.pivot_age_weight = pivot_age_weight_default();
-            workspaces.back().comp.pivot_horizon = pivot_horizon_default();
+            workspaces.back().comp.pivot_policy = exec_cfg.pivot_policy;
+            workspaces.back().comp.pivot_max_age = exec_cfg.pivot_max_age;
+            workspaces.back().comp.pivot_age_weight = exec_cfg.pivot_age_weight;
+            workspaces.back().comp.pivot_horizon = exec_cfg.pivot_horizon;
             workspaces.back().comp.sv_threads = sv_threads;
         }
         if (backend) {
@@ -3960,7 +4023,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int live_min = 0, live_max = 0, live_mismatch = 0;   // [C5]
     int skel_mismatch = 0;                                // [P5]
     const bool rus = msi.n_rus_qubits > 0;
-    const std::string& b8_path = out_b8_path_default();
+    const std::string& b8_path = exec_cfg.out_b8_path;
     if (!b8_path.empty() && !shot_results.empty()) {
         std::ofstream b8(b8_path, std::ios::binary);
         if (!b8.is_open()) {
@@ -4083,8 +4146,8 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
         res << "Classical runtime per shot: " << total_time / shots << "s\n";
     }
 
-    // Write histogram JSON.
-    {
+    // Write histogram JSON when disk outputs are enabled.
+    if (write_disk_outputs) {
         std::string name = input_file_name;
         if (name.size() >= 5 && name.substr(name.size() - 5) == ".qasm")
             name = name.substr(0, name.size() - 5);
@@ -4290,7 +4353,7 @@ HybridPbcResult hybrid_pbc_prebuilt(const std::string& file_loc,
 
     // Create output directory.
     std::string output_dir = file_loc + "output";
-    fs::create_directories(output_dir);
+    if (!file_loc.empty() || !resources_file_name.empty()) fs::create_directories(output_dir);
 
     // Pre-compute all sample inputs from master RNG (preserves determinism).
     std::mt19937 master_rng(seed == 0 ? std::random_device{}() : seed);
@@ -4543,7 +4606,7 @@ HybridPbcResult hybrid_pbc_mbqc_prebuilt(const std::string& file_loc,
 
     // Create output directory.
     std::string output_dir = file_loc + "output";
-    fs::create_directories(output_dir);
+    if (!file_loc.empty() || !resources_file_name.empty()) fs::create_directories(output_dir);
 
     // Pre-compute all sample inputs from master RNG (preserves determinism).
     std::mt19937 master_rng(seed == 0 ? std::random_device{}() : seed);

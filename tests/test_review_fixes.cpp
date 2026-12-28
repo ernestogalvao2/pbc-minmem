@@ -954,11 +954,12 @@ static void group8() {
         const std::string a = kind("cz q[0],q[0];\n"), b = kind("x q[0],q[1];\n"), c = kind("cz q[0];\n");
         CHECK(a == "repeated" && b == "input" && c == "input", a + " / " + b + " / " + c);
     }
-    TEST("gates outside the set are still rejected (y, sx, cy, swap)");
+    TEST("gates outside the set are still rejected (cswap, cu, foo, bar)");
     {
         int rejected = 0;
-        for (const char* g : {"y q[0];\n", "sx q[0];\n", "cy q[0],q[1];\n", "swap q[0],q[1];\n"}) {
-            write_text("alias_bad", circuit_text(2, 1, std::string("h q[0];\nt q[0];\n") + g + "measure q[0] -> c[0];\n"));
+        for (const char* g : {"cswap q[0],q[1],q[2];\n", "cu(0.1,0.2,0.3,0.4) q[0],q[1];\n",
+                              "foo q[0];\n", "bar q[0],q[1];\n"}) {
+            write_text("alias_bad", circuit_text(3, 1, std::string("h q[0];\nt q[0];\n") + g + "measure q[0] -> c[0];\n"));
             try { QuCirc(DIR, "alias_bad").verify_input_circuit(); }
             catch (const NonCliffordTGenInputError&) { ++rejected; }
             catch (...) {}

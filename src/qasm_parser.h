@@ -143,6 +143,23 @@ struct MsiResult {
     GroupPassStats group{};
     // General-purpose cost-guarded pre-compilation portfolio (--prepass, circuit_prepass.h).
     PrepassStats prepass{};
+    // Optional compiled adaptive schedule IR (populated when CompileConfig::capture_schedule is true).
+    CompiledSchedule schedule{};
+    bool has_schedule = false;
+};
+
+// Thread-safe per-call compilation configuration for QuCirc (bypasses process-wide globals).
+struct CompileConfig {
+    int group_mode = 0;
+    PrepassMode prepass_mode = PrepassMode::Off;
+    bool free_gadgets = false;
+    int rus_cap = 20;
+    bool skip_t_opt = false;
+    bool sim_direct_rz = false;
+    bool capture_schedule = false;
+    RotReduceConfig rot{};
+
+    static CompileConfig from_globals();
 };
 
 // [magic fork] Throw TOnlyPathError unless every gadget is T/T†.
@@ -203,6 +220,24 @@ public:
     void set_no_t_merge(bool on) { no_t_merge_ = on; }
     void set_sim_direct_rz(bool on) { sim_direct_rz_ = on; }
     static bool& sim_direct_rz_default() { static bool on = false; return on; }
+    void set_reorder_exact_k(int k) { reorder_exact_k_ = k; }
+    void set_capture_schedule(bool on) { capture_schedule_ = on; }
+
+    // Apply a complete thread-safe CompileConfig (bypasses all process-wide globals).
+    void set_compile_config(const CompileConfig& cfg) {
+        explicit_cfg_ = cfg;
+        use_explicit_cfg_ = true;
+        group_mode_ = cfg.group_mode;
+        prepass_mode_ = cfg.prepass_mode;
+        free_gadgets_ = cfg.free_gadgets;
+        set_rus_cap(cfg.rus_cap);
+        skip_t_opt_ = cfg.skip_t_opt;
+        no_t_merge_ = cfg.rot.no_t_merge;
+        complete_readouts_ = cfg.rot.complete_readouts;
+        sim_direct_rz_ = cfg.sim_direct_rz;
+        reorder_exact_k_ = cfg.rot.reorder_exact_k;
+        capture_schedule_ = cfg.capture_schedule;
+    }
 
     void set_rus_cap(int cap) {
         if (cap < 1 || cap > 52)
@@ -223,6 +258,10 @@ protected:
     bool skip_t_opt_ = false;                      // [C10-C1] preserve lowered/pinned block order
     bool no_t_merge_ = false;                      // [C10-C1] single-block schedule in free_group_pass
     bool sim_direct_rz_ = sim_direct_rz_default(); // [E2] direct classical rotation injection (no RUS)
+    int reorder_exact_k_ = -1;                     // -1 = use global reorder_exact_k_default()
+    bool capture_schedule_ = false;                // populate MsiResult::schedule
+    bool use_explicit_cfg_ = false;
+    CompileConfig explicit_cfg_{};
     bool from_lines_ = false;
     std::vector<std::string> lines_;
 

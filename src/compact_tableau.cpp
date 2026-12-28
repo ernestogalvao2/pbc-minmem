@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <queue>
 #include <stdexcept>
 
 namespace pbc_compact {
@@ -2025,6 +2026,440 @@ CompactShotResult CompactTableau::run_shot(const CompactPatternMeta& meta,
     const int n_meas = static_cast<int>(pat.measurements.size());
     int gk = meta.prefix_valid ? meta.prefix_gate_end : 0;
     int mk = 0;
+
+    if (cfg.batch_readout != BatchReadoutMode::Off) {
+        // ── Exact Causal-DAG Parallel Commuting-Batch Execution ──────────────
+        enum class NodeKind : uint8_t { Gate, Read, Corr };
+        struct DagNode {
+            NodeKind kind;
+            int idx;
+        };
+        std::vector<DagNode> nodes;
+        nodes.reserve(static_cast<size_t>((n_gates - gk) + 2 * n_meas));
+        std::vector<int> meas_out_pos(static_cast<size_t>(n_meas), -1);
+        int total_outputs = 0;
+        for (int i = 0; i < n_meas; ++i) {
+            if (pat.measurements[static_cast<size_t>(i)].output) {
+                meas_out_pos[static_cast<size_t>(i)] = total_outputs++;
+            }
+        }
+        outcome_str_.assign(static_cast<size_t>(total_outputs), '0');
+
+        const int total_wires = pat.q_count + pat.t_count;
+        std::vector<int> last_on_wire(static_cast<size_t>(std::max(1, total_wires)), -1);
+        std::vector<int> writer_cbit(static_cast<size_t>(std::max(1, pat.num_cbits)), -1);
+        std::vector<std::vector<int>> readers_cbit(static_cast<size_t>(std::max(1, pat.num_cbits)));
+        std::vector<int> meas_read_node(static_cast<size_t>(n_meas), -1);
+        std::vector<std::vector<int>> adj;
+        std::vector<int> indeg;
+
+        auto add_edge = [&](int u, int v) {
+            if (u < 0 || u == v) return;
+            auto& lst = adj[static_cast<size_t>(u)];
+            if (std::find(lst.begin(), lst.end(), v) == lst.end()) {
+                lst.push_back(v);
+                ++indeg[static_cast<size_t>(v)];
+            }
+        };
+        auto touch_wire = [&](int w, int nid) {
+            if (w < 0 || w >= total_wires) return;
+            add_edge(last_on_wire[static_cast<size_t>(w)], nid);
+            last_on_wire[static_cast<size_t>(w)] = nid;
+        };
+        auto read_cbit_dep = [&](int b, int nid) {
+            if (b < 0 || b >= static_cast<int>(writer_cbit.size())) return;
+            add_edge(writer_cbit[static_cast<size_t>(b)], nid);
+            readers_cbit[static_cast<size_t>(b)].push_back(nid);
+        };
+        auto write_cbit_dep = [&](int b, int nid) {
+            if (b < 0 || b >= static_cast<int>(writer_cbit.size())) return;
+            // Serialize against prior writer (WAW) and all prior readers (WAR).
+            add_edge(writer_cbit[static_cast<size_t>(b)], nid);
+            for (int r : readers_cbit[static_cast<size_t>(b)]) add_edge(r, nid);
+            readers_cbit[static_cast<size_t>(b)].clear();
+            writer_cbit[static_cast<size_t>(b)] = nid;
+        };
+
+        int g_it = gk, m_it = 0;
+        while (g_it < n_gates || m_it < n_meas) {
+            if (g_it < n_gates &&
+                (m_it >= n_meas ||
+                 pat.gates[static_cast<size_t>(g_it)].circuit_pos <
+                     pat.measurements[static_cast<size_t>(m_it)].circuit_pos)) {
+                const int nid = static_cast<int>(nodes.size());
+                const auto& g = pat.gates[static_cast<size_t>(g_it)];
+                nodes.push_back({NodeKind::Gate, g_it});
+                adj.emplace_back();
+                indeg.push_back(0);
+                touch_wire(g.a, nid);
+                if (g.op == 'c') touch_wire(g.b, nid);
+                ++g_it;
+            } else {
+                const auto& m = pat.measurements[static_cast<size_t>(m_it)];
+                const int read_id = static_cast<int>(nodes.size());
+                nodes.push_back({NodeKind::Read, m_it});
+                meas_read_node[static_cast<size_t>(m_it)] = read_id;
+                adj.emplace_back();
+                indeg.push_back(0);
+                touch_wire(m.qubit_idx, read_id);
+                for (int b : m.cond) read_cbit_dep(b, read_id);
+                if (m.cbit >= 0) write_cbit_dep(m.cbit, read_id);
+
+                if (!m.corrections.empty()) {
+                    const int corr_id = static_cast<int>(nodes.size());
+                    nodes.push_back({NodeKind::Corr, m_it});
+                    adj.emplace_back();
+                    indeg.push_back(0);
+                    add_edge(read_id, corr_id);
+                    for (const auto& c : m.corrections) {
+                        for (int b : c.cond) read_cbit_dep(b, corr_id);
+                        if (c.op != 'f') {
+                            touch_wire(c.a, corr_id);
+                            if (c.op == 'c') touch_wire(c.b, corr_id);
+                        }
+                    }
+                }
+                ++m_it;
+            }
+        }
+
+        const int N = static_cast<int>(nodes.size());
+        std::vector<uint8_t> done(static_cast<size_t>(N), 0);
+        std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+        for (int i = 0; i < N; ++i) {
+            if (indeg[static_cast<size_t>(i)] == 0) ready.push(i);
+        }
+
+        auto complete_node = [&](int u) {
+            done[static_cast<size_t>(u)] = 1;
+            for (int v : adj[static_cast<size_t>(u)]) {
+                if (--indeg[static_cast<size_t>(v)] == 0) ready.push(v);
+            }
+        };
+
+        auto is_read_classical = [&](int mi) -> bool {
+            const auto& m = pat.measurements[static_cast<size_t>(mi)];
+            for (int b : m.cond) {
+                if (cbits_[static_cast<size_t>(b)] != 1) return true;
+            }
+            if (m.qubit_idx < q_count_ && wire_state_[static_cast<size_t>(m.qubit_idx)] == 0)
+                return true;
+            const int p = find_wire(m.qubit_idx);
+            if (p < 0) return true;
+            const size_t pr = static_cast<size_t>(2 * p + 1) * nw_;
+            const int anw = active_nw_;
+            if (first_set_bit(&rx_[pr], stab_mask_.data(), anw) >= 0) return true;
+            for (int w = 0; w < anw; ++w) {
+                if ((rx_[pr + w] | rz_[pr + w]) & (unprep_mask_[w] | prep_mask_[w]))
+                    return false;
+            }
+            return true;
+        };
+
+        auto has_unprep_block = [&](int mi) -> bool {
+            const auto& m = pat.measurements[static_cast<size_t>(mi)];
+            const int p = find_wire(m.qubit_idx);
+            if (p < 0) return false;
+            const size_t pr = static_cast<size_t>(2 * p + 1) * nw_;
+            const int anw = active_nw_;
+            for (int w = 0; w < anw; ++w) {
+                if ((rx_[pr + w] | rz_[pr + w]) & unprep_mask_[w]) return true;
+            }
+            return false;
+        };
+
+        auto collect_unprep_blocks = [&](int mi, std::vector<int>& out_blocks) {
+            const auto& m = pat.measurements[static_cast<size_t>(mi)];
+            const int p = find_wire(m.qubit_idx);
+            if (p < 0) return;
+            const size_t pr = static_cast<size_t>(2 * p + 1) * nw_;
+            const int anw = active_nw_;
+            for (int w = 0; w < anw; ++w) {
+                uint64_t mask = (rx_[pr + w] | rz_[pr + w]) & unprep_mask_[w];
+                while (mask) {
+                    const int col = (w << 6) + __builtin_ctzll(mask);
+                    mask &= mask - 1ULL;
+                    const int bi = col_block_[static_cast<size_t>(col)];
+                    if (std::find(out_blocks.begin(), out_blocks.end(), bi) == out_blocks.end())
+                        out_blocks.push_back(bi);
+                }
+            }
+        };
+
+        auto exec_gate = [&](int gi) {
+            const auto& g = pat.gates[static_cast<size_t>(gi)];
+            switch (g.op) {
+                case 'h': apply_h(ensure_wire(g.a)); break;
+                case 's': apply_s(ensure_wire(g.a)); break;
+                case 'd': apply_sdg(ensure_wire(g.a)); break;
+                case 'c': {
+                    const int wa = ensure_wire(g.a);
+                    const int wb = ensure_wire(g.b);
+                    apply_cx(wa, wb);
+                    const int d = std::max(wire_fb_depth_[wa], wire_fb_depth_[wb]);
+                    wire_fb_depth_[wa] = d;
+                    wire_fb_depth_[wb] = d;
+                    break;
+                }
+                case 'r':
+                    apply_direct_rz(g.a, g.angle);
+                    if (cfg.verify_symplectic && !verify_symplectic())
+                        throw std::logic_error("CompactTableau: symplectic invariant violated after direct_rz!");
+                    break;
+                case '0': apply_reset(g.a); break;
+                case 'n': apply_pauli_noise(g.a, g.px, g.py, g.pz); break;
+            }
+        };
+
+        auto exec_corr = [&](int mi) {
+            const auto& m = pat.measurements[static_cast<size_t>(mi)];
+            const int m_depth = (m.cbit >= 0 && m.cbit < static_cast<int>(cbit_fb_depth_.size()))
+                                    ? cbit_fb_depth_[static_cast<size_t>(m.cbit)] : 0;
+            for (const auto& c : m.corrections) {
+                if (c.op != 'f') {
+                    int cd = m_depth;
+                    for (int b : c.cond) {
+                        if (b >= 0 && b < static_cast<int>(cbit_fb_depth_.size()))
+                            cd = std::max(cd, cbit_fb_depth_[static_cast<size_t>(b)]);
+                    }
+                    const int wa = find_wire(c.a);
+                    if (wa >= 0) wire_fb_depth_[wa] = std::max(wire_fb_depth_[wa], cd);
+                    if (c.op == 'c') {
+                        const int wb = find_wire(c.b);
+                        if (wa >= 0 && wb >= 0) {
+                            const int mx = std::max(wire_fb_depth_[wa], wire_fb_depth_[wb]);
+                            wire_fb_depth_[wa] = wire_fb_depth_[wb] = std::max(mx, cd);
+                        }
+                    }
+                }
+                bool apply = true;
+                for (int b : c.cond) {
+                    if (b >= static_cast<int>(cbits_.size()) || cbits_[static_cast<size_t>(b)] < 0)
+                        throw std::logic_error("compiling_mbqc: correction depends on an unmeasured bit");
+                    if (cbits_[static_cast<size_t>(b)] != 1) { apply = false; break; }
+                }
+                if (!apply) continue;
+                switch (c.op) {
+                    case 'h': apply_h(ensure_wire(c.a)); break;
+                    case 's': apply_s(ensure_wire(c.a)); break;
+                    case 'c': {
+                        const int wa = ensure_wire(c.a);
+                        const int wb = ensure_wire(c.b);
+                        apply_cx(wa, wb);
+                        break;
+                    }
+                    case 'f': ++rus_failures_; break;
+                    default: throw std::logic_error("compiling_mbqc: bad correction op");
+                }
+            }
+        };
+
+        auto exec_read_now = [&](int mi) {
+            const auto& m = pat.measurements[static_cast<size_t>(mi)];
+            bool run = true;
+            for (int b : m.cond) {
+                if (cbits_[static_cast<size_t>(b)] < 0)
+                    throw std::logic_error("run_one_shot_mbqc: condition on an unmeasured bit");
+                if (cbits_[static_cast<size_t>(b)] != 1) { run = false; break; }
+            }
+            if (!run) {
+                if (m.cbit >= 0) cbits_[static_cast<size_t>(m.cbit)] = 0;
+                return;
+            }
+            const int mw = find_wire(m.qubit_idx);
+            int d_in = (mw >= 0) ? wire_fb_depth_[mw] : 0;
+            for (int b : m.cond) {
+                if (b >= 0 && b < static_cast<int>(cbit_fb_depth_.size()))
+                    d_in = std::max(d_in, cbit_fb_depth_[static_cast<size_t>(b)]);
+            }
+            const bool retire = m.retire_on_measure ||
+                                (meta.has_last_use &&
+                                 m.circuit_pos >= pat.last_use[static_cast<size_t>(m.qubit_idx)]);
+            int m_depth = 0;
+            const int outcome = measure_wire(m.qubit_idx, retire, m.gates_feedback, d_in, m_depth);
+            if (cfg.verify_symplectic && !verify_symplectic())
+                throw std::logic_error("CompactTableau: symplectic invariant violated!");
+            if (m.qubit_idx >= q_count_) ++n_gadget_meas_;
+            if (m.output) {
+                outcome_str_[static_cast<size_t>(meas_out_pos[static_cast<size_t>(mi)])] =
+                    static_cast<char>('0' + outcome);
+            }
+            if (m.cbit >= 0) {
+                cbits_[static_cast<size_t>(m.cbit)] = static_cast<int8_t>(outcome);
+                cbit_fb_depth_[static_cast<size_t>(m.cbit)] = m_depth;
+            }
+        };
+
+        const int w_cap_eff = cfg.dummy
+            ? (cfg.batch_width_cap > 0 ? cfg.batch_width_cap : 1000000)
+            : ((cfg.batch_width_cap > 0) ? std::min(cfg.batch_width_cap, backend_limit_) : backend_limit_);
+        const int win_sz = std::max(32, 6 * std::min(w_cap_eff, 256));
+        const bool strict_mode = (cfg.batch_readout == BatchReadoutMode::Strict);
+
+        std::vector<int> ready_qreads;
+        std::vector<int> cand_nodes;
+        std::vector<int> batch_nodes;
+        std::vector<int> batch_blocks;
+        std::vector<int> req_blocks;
+        std::vector<uint8_t> is_rq(static_cast<size_t>(N), 0);
+        std::vector<uint8_t> in_cand(static_cast<size_t>(N), 0);
+        int strict_cursor = 0;
+
+        auto block_size_of = [&](int bi) -> int {
+            return (bi >= 0 && bi < static_cast<int>(meta_->blocks.size()))
+                       ? meta_->blocks[static_cast<size_t>(bi)].size : 1;
+        };
+
+        while (true) {
+            // Phase 1: Drain all ready classical nodes (Gate, Corr, skipped/Case1/Case3 Read).
+            ready_qreads.clear();
+            while (!ready.empty()) {
+                const int u = ready.top();
+                ready.pop();
+                if (done[static_cast<size_t>(u)]) continue;
+                const auto& nd = nodes[static_cast<size_t>(u)];
+                if (nd.kind == NodeKind::Gate) {
+                    exec_gate(nd.idx);
+                    complete_node(u);
+                } else if (nd.kind == NodeKind::Corr) {
+                    exec_corr(nd.idx);
+                    complete_node(u);
+                } else {
+                    if (is_read_classical(nd.idx)) {
+                        exec_read_now(nd.idx);
+                        complete_node(u);
+                    } else {
+                        ready_qreads.push_back(u);
+                    }
+                }
+            }
+            if (ready_qreads.empty()) break;
+
+            while (strict_cursor < N && done[static_cast<size_t>(strict_cursor)]) ++strict_cursor;
+            std::sort(ready_qreads.begin(), ready_qreads.end());
+            cand_nodes.clear();
+
+            if (strict_mode) {
+                for (int u : ready_qreads) is_rq[static_cast<size_t>(u)] = 1;
+                for (int u = strict_cursor; u < N; ++u) {
+                    if (done[static_cast<size_t>(u)]) continue;
+                    const auto& nd = nodes[static_cast<size_t>(u)];
+                    if (nd.kind == NodeKind::Read && is_rq[static_cast<size_t>(u)]) {
+                        cand_nodes.push_back(u);
+                        in_cand[static_cast<size_t>(u)] = 1;
+                    } else if (nd.kind == NodeKind::Corr) {
+                        const int rn = meas_read_node[static_cast<size_t>(nd.idx)];
+                        if (rn >= 0 && in_cand[static_cast<size_t>(rn)]) continue;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+                for (int u : ready_qreads) is_rq[static_cast<size_t>(u)] = 0;
+                for (int u : cand_nodes) in_cand[static_cast<size_t>(u)] = 0;
+                if (cand_nodes.empty()) cand_nodes.push_back(ready_qreads.front());
+            } else {
+                const int win_end = std::min(N, strict_cursor + win_sz);
+                for (int u : ready_qreads) {
+                    if (u < win_end) cand_nodes.push_back(u);
+                }
+                if (cand_nodes.empty()) cand_nodes.push_back(ready_qreads.front());
+                if (cand_nodes.size() > 1) {
+                    // Prioritize ready reads requiring 0 newly prepared magic qubits first (zero-alloc partition).
+                    std::stable_partition(cand_nodes.begin(), cand_nodes.end(), [&](int u) {
+                        return !has_unprep_block(nodes[static_cast<size_t>(u)].idx);
+                    });
+                }
+            }
+
+            // Phase 2: Greedily assemble commuting batch respecting w_cap_eff.
+            batch_nodes.clear();
+            batch_blocks.clear();
+            int batch_new_q = 0;
+            for (int u : cand_nodes) {
+                const int mi = nodes[static_cast<size_t>(u)].idx;
+                req_blocks.clear();
+                collect_unprep_blocks(mi, req_blocks);
+                int add_q = 0;
+                for (int bi : req_blocks) {
+                    if (std::find(batch_blocks.begin(), batch_blocks.end(), bi) == batch_blocks.end())
+                        add_q += block_size_of(bi);
+                }
+                const int proj_w = n_live_be_ + batch_new_q + add_q;
+                if (!batch_nodes.empty() && proj_w > w_cap_eff) {
+                    if (strict_mode) break;
+                    continue;
+                }
+                batch_nodes.push_back(u);
+                for (int bi : req_blocks) {
+                    if (std::find(batch_blocks.begin(), batch_blocks.end(), bi) == batch_blocks.end()) {
+                        batch_blocks.push_back(bi);
+                        batch_new_q += block_size_of(bi);
+                    }
+                }
+            }
+            for (int u : ready_qreads) {
+                if (std::find(batch_nodes.begin(), batch_nodes.end(), u) == batch_nodes.end())
+                    ready.push(u);
+            }
+
+            // Phase 3: Execute the parallel batch round (one parallel prep + joint Clifford + one readout).
+            std::sort(batch_blocks.begin(), batch_blocks.end(), [&](int a, int b) {
+                const int fa = (a >= 0 && a < static_cast<int>(meta_->blocks.size()))
+                                   ? meta_->blocks[static_cast<size_t>(a)].first : a;
+                const int fb = (b >= 0 && b < static_cast<int>(meta_->blocks.size()))
+                                   ? meta_->blocks[static_cast<size_t>(b)].first : b;
+                return fa < fb;
+            });
+
+            if (cfg.backend) {
+                if (n_live_be_ + batch_new_q > backend_limit_) {
+                    throw std::runtime_error(
+                        "live backend: requested register exceeds configured capacity");
+                }
+            } else if (!cfg.dummy && n_live_be_ + batch_new_q > backend_limit_) {
+                throw std::runtime_error(
+                    "statevector mode (compressed): live magic register exceeds configured capacity");
+            }
+
+            struct BatchGuard {
+                LiveBackend* dev;
+                ~BatchGuard() { if (dev) dev->end_batch_round(); }
+            };
+            if (cfg.backend) cfg.backend->begin_batch_round();
+            BatchGuard bguard{cfg.backend};
+
+            const bool allow_defer_last = (batch_nodes.size() == 1);
+            for (size_t bi_idx = 0; bi_idx < batch_blocks.size(); ++bi_idx) {
+                activate_block(batch_blocks[bi_idx],
+                               allow_defer_last && (bi_idx + 1 == batch_blocks.size()));
+            }
+            for (int u : batch_nodes) {
+                exec_read_now(nodes[static_cast<size_t>(u)].idx);
+                complete_node(u);
+            }
+        }
+
+        CompactShotResult res;
+        res.outcome_str = std::move(outcome_str_);
+        res.compiled_depth = compiled_depth_;
+        res.compiled_hs = compiled_hs_;
+        res.compiled_cx = compiled_cx_;
+        res.sum_magic_weight = sum_magic_weight_;
+        res.max_magic_weight = max_magic_weight_;
+        res.n_proc = n_ac_steps_ + n_dd_steps_ + n_qm_;
+        res.n_ac_steps = n_ac_steps_;
+        res.n_dd_steps = n_dd_steps_;
+        res.n_qm = n_qm_;
+        res.n_gadget_meas = n_gadget_meas_;
+        res.rus_failures = rus_failures_;
+        res.peak_live = peak_live_;
+        res.sv_max_live = cfg.dummy ? 0 : peak_live_;
+        res.max_active_nw = max_active_nw_;
+        res.max_active_wires = max_active_wires_;
+        return res;
+    }
+
     const bool use_tail = meta.tail_valid && !cfg.dummy &&
                           (cfg.backend != nullptr || !pat.rus_mode) &&
                           (gk <= meta.tail_gate_start);

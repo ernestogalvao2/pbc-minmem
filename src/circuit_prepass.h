@@ -96,7 +96,16 @@ ResynthResult apply_pauli_frame_resynth(std::vector<std::string>& lines,
 
 // Unified cost-guarded portfolio driver wrapping `free_group_pass` for group_mode >= 1.
 // Updates `lines` and `q_count` (including any SSA wires, NOT including gstats.n_aux which caller adds),
-// returns `GroupPassStats` of the winning candidate, and populates `pstats`.
+// returns `GroupPassStats` of the winning candidate, and populates `pstats` and optional `schedule_out`.
+GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
+                                               int& q_count,
+                                               int group_mode,
+                                               const RotReduceConfig& rcfg,
+                                               PrepassMode prepass_mode,
+                                               PrepassStats* pstats = nullptr,
+                                               CompiledSchedule* schedule_out = nullptr);
+
+// Legacy overload forwarding through RotReduceConfig::from_globals().
 GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
                                                int& q_count,
                                                int group_mode,

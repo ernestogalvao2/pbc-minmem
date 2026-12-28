@@ -2271,21 +2271,27 @@ ResynthResult apply_pauli_frame_resynth(std::vector<std::string>& lines,
 GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
                                                int& q_count,
                                                int group_mode,
-                                               int complete_mode,
-                                               bool no_t_merge,
+                                               const RotReduceConfig& rcfg,
                                                PrepassMode prepass_mode,
-                                               PrepassStats* pstats) {
+                                               PrepassStats* pstats,
+                                               CompiledSchedule* schedule_out) {
     PrepassStats ps;
     ps.mode = prepass_mode_name(prepass_mode);
     ps.q_in = q_count;
     ps.q_out = q_count;
+
+    auto set_sched_winner = [&](const std::string& w) {
+        if (schedule_out) schedule_out->prepass_winner = w;
+    };
 
     // Bypass prepass when disabled, when group_mode < 2 in Auto mode, or when fault-injection test hooks are active.
     const bool test_hook_active = (identity_event_test_keep() || rot_test_mutation() || two_sided_test_shift());
     if (prepass_mode == PrepassMode::Off || test_hook_active ||
         (prepass_mode == PrepassMode::Auto && group_mode < 2)) {
         if (pstats) *pstats = ps;
-        return free_group_pass(lines, q_count, group_mode, complete_mode, no_t_merge);
+        auto st = free_group_pass(lines, q_count, group_mode, rcfg, schedule_out);
+        set_sched_winner(ps.winner);
+        return st;
     }
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -2295,7 +2301,9 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     const ParsedCirc probe = parse_canonical_lines(lines, q_count);
     if (!probe.ok) {
         if (pstats) *pstats = ps;
-        return free_group_pass(lines, q_count, group_mode, complete_mode, no_t_merge);
+        auto st = free_group_pass(lines, q_count, group_mode, rcfg, schedule_out);
+        set_sched_winner(ps.winner);
+        return st;
     }
 
     const bool has_multi_magic = (probe.n_cs + probe.n_ccz > 0);
@@ -2326,8 +2334,10 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
 
     // Step 0: Screen baseline at screen_mode first.
     std::vector<std::string> base_screen_lines = orig_lines;
-    const GroupPassStats base_screen_st =
-        free_group_pass(base_screen_lines, orig_q, screen_mode, complete_mode, no_t_merge);
+    CompiledSchedule base_screen_sched;
+    const GroupPassStats base_screen_st = free_group_pass(
+        base_screen_lines, orig_q, screen_mode, rcfg,
+        (schedule_out && group_mode == screen_mode) ? &base_screen_sched : nullptr);
     const int orig_magic_in = base_screen_st.ran ? base_screen_st.magic_in
                                                  : (probe.n_t + 2 * probe.n_cs + 3 * probe.n_ccz);
     const int orig_rot_in = base_screen_st.ran ? base_screen_st.rot_in : probe.n_rot;
@@ -2338,11 +2348,13 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
             lines = std::move(base_screen_lines);
             ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             if (pstats) *pstats = ps;
+            if (schedule_out) { *schedule_out = std::move(base_screen_sched); set_sched_winner(ps.winner); }
             return base_screen_st;
         }
-        GroupPassStats full_st = free_group_pass(lines, q_count, group_mode, complete_mode, no_t_merge);
+        GroupPassStats full_st = free_group_pass(lines, q_count, group_mode, rcfg, schedule_out);
         ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (pstats) *pstats = ps;
+        set_sched_winner(ps.winner);
         return full_st;
     }
 
@@ -2370,6 +2382,7 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         int splits = 0;
         ResynthResult rr{};
         GroupPassStats screen_st{};
+        CompiledSchedule screen_sched{};
     };
 
     ScreenedCand best_scr;
@@ -2378,6 +2391,7 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     best_scr.screen_lines = std::move(base_screen_lines);
     best_scr.q = orig_q;
     best_scr.screen_st = base_screen_st;
+    best_scr.screen_sched = std::move(base_screen_sched);
 
     std::vector<ScreenedCand> passing_screen;
 
@@ -2404,12 +2418,18 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
                                 const ResynthResult& rr) -> bool {
         ++ps.candidates_tried;
         std::vector<std::string> sl = cand_raw;
+        CompiledSchedule csched;
         GroupPassStats cst = pure_cliff
             ? make_pure_cliff_stats(0, 0)
-            : free_group_pass(sl, cand_q, screen_mode, complete_mode, no_t_merge);
+            : free_group_pass(sl, cand_q, screen_mode, rcfg,
+                              (schedule_out && group_mode == screen_mode) ? &csched : nullptr);
         if (cst.ran) {
             cst.magic_in = orig_magic_in;
             cst.rot_in = orig_rot_in;
+            if (schedule_out && group_mode == screen_mode) {
+                csched.magic_in = orig_magic_in;
+                csched.rot_in = orig_rot_in;
+            }
         }
         if (screen_strictly_better_than_base(cst)) {
             ScreenedCand sc;
@@ -2421,6 +2441,7 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
             sc.splits = splits;
             sc.rr = rr;
             sc.screen_st = cst;
+            sc.screen_sched = csched;
             passing_screen.push_back(std::move(sc));
         }
         if (screen_beats(cst, cand_q, best_scr.screen_st, best_scr.q)) {
@@ -2432,6 +2453,7 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
             best_scr.splits = splits;
             best_scr.rr = rr;
             best_scr.screen_st = cst;
+            best_scr.screen_sched = std::move(csched);
             return true;
         }
         return false;
@@ -2503,14 +2525,33 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         }
     }
 
+    auto make_pure_cliff_sched = [&](int q_val, const std::string& winner_tag) {
+        CompiledSchedule sc;
+        sc.schema = 1;
+        sc.q_in = orig_q;
+        sc.q_out = q_val;
+        sc.mode = group_mode;
+        sc.k_events = 0;
+        sc.magic_in = orig_magic_in;
+        sc.magic_out = 0;
+        sc.rot_in = orig_rot_in;
+        sc.rot_out = 0;
+        sc.prepass_winner = winner_tag;
+        return sc;
+    };
+
     // Stage 2: Final emission at requested `group_mode` + final cut-safety guard vs baseline!
     if (passing_screen.empty()) {
         GroupPassStats full_st = (group_mode == screen_mode)
             ? best_scr.screen_st
-            : free_group_pass(lines, q_count, group_mode, complete_mode, no_t_merge);
-        if (group_mode == screen_mode) lines = std::move(best_scr.screen_lines);
+            : free_group_pass(lines, q_count, group_mode, rcfg, schedule_out);
+        if (group_mode == screen_mode) {
+            lines = std::move(best_scr.screen_lines);
+            if (schedule_out) *schedule_out = std::move(best_scr.screen_sched);
+        }
         ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (pstats) *pstats = ps;
+        set_sched_winner(ps.winner);
         return full_st;
     }
 
@@ -2526,16 +2567,24 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         std::vector<std::string> win_lines = top0.raw_lines;
         int win_q = top0.q;
         GroupPassStats win_st;
+        CompiledSchedule win_sched;
         if (top0.pure_cliff) {
             win_st = make_pure_cliff_stats(0, 0);
+            if (schedule_out) win_sched = make_pure_cliff_sched(win_q, top0.tag);
         } else if (group_mode == screen_mode) {
             win_lines = top0.screen_lines;
             win_st = top0.screen_st;
+            if (schedule_out) win_sched = top0.screen_sched;
         } else {
-            win_st = free_group_pass(win_lines, win_q, group_mode, complete_mode, no_t_merge);
+            win_st = free_group_pass(win_lines, win_q, group_mode, rcfg,
+                                     schedule_out ? &win_sched : nullptr);
             if (win_st.ran) {
                 win_st.magic_in = orig_magic_in;
                 win_st.rot_in = orig_rot_in;
+                if (schedule_out) {
+                    win_sched.magic_in = orig_magic_in;
+                    win_sched.rot_in = orig_rot_in;
+                }
             }
         }
         if (win_st.ran && win_st.magic_out == 0 && win_st.rot_out == 0) {
@@ -2553,6 +2602,10 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         ps.resynth_todd_clusters = top0.rr.todd_clusters;
         ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (pstats) *pstats = ps;
+        if (schedule_out) {
+            win_sched.prepass_winner = ps.winner;
+            *schedule_out = std::move(win_sched);
+        }
         return win_st;
     }
 
@@ -2561,10 +2614,12 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     // to runner-ups (e.g. resynth when SSA failed the cut guard).
     std::vector<std::string> base_full_lines;
     GroupPassStats base_full_st;
+    CompiledSchedule base_full_sched;
     bool have_base_full = false;
     if (group_mode >= 3) {
         base_full_lines = orig_lines;
-        base_full_st = free_group_pass(base_full_lines, orig_q, group_mode, complete_mode, no_t_merge);
+        base_full_st = free_group_pass(base_full_lines, orig_q, group_mode, rcfg,
+                                       schedule_out ? &base_full_sched : nullptr);
         have_base_full = true;
     }
 
@@ -2574,16 +2629,24 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
         std::vector<std::string> win_lines = sc.raw_lines;
         int win_q = sc.q;
         GroupPassStats win_st;
+        CompiledSchedule win_sched;
         if (sc.pure_cliff) {
             win_st = make_pure_cliff_stats(0, 0);
+            if (schedule_out) win_sched = make_pure_cliff_sched(win_q, sc.tag);
         } else if (group_mode == screen_mode) {
             win_lines = sc.screen_lines;
             win_st = sc.screen_st;
+            if (schedule_out) win_sched = sc.screen_sched;
         } else {
-            win_st = free_group_pass(win_lines, win_q, group_mode, complete_mode, no_t_merge);
+            win_st = free_group_pass(win_lines, win_q, group_mode, rcfg,
+                                     schedule_out ? &win_sched : nullptr);
             if (win_st.ran) {
                 win_st.magic_in = orig_magic_in;
                 win_st.rot_in = orig_rot_in;
+                if (schedule_out) {
+                    win_sched.magic_in = orig_magic_in;
+                    win_sched.rot_in = orig_rot_in;
+                }
             }
         }
         if (win_st.ran && win_st.magic_out == 0 && win_st.rot_out == 0) {
@@ -2602,6 +2665,10 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
             ps.resynth_todd_clusters = sc.rr.todd_clusters;
             ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             if (pstats) *pstats = ps;
+            if (schedule_out) {
+                win_sched.prepass_winner = ps.winner;
+                *schedule_out = std::move(win_sched);
+            }
             return win_st;
         }
     }
@@ -2611,5 +2678,22 @@ GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
     q_count = orig_q;
     ps.prepass_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (pstats) *pstats = ps;
+    if (schedule_out) {
+        base_full_sched.prepass_winner = ps.winner;
+        *schedule_out = std::move(base_full_sched);
+    }
     return base_full_st;
+}
+
+GroupPassStats run_prepass_and_free_group_pass(std::vector<std::string>& lines,
+                                               int& q_count,
+                                               int group_mode,
+                                               int complete_mode,
+                                               bool no_t_merge,
+                                               PrepassMode prepass_mode,
+                                               PrepassStats* pstats) {
+    RotReduceConfig rcfg = RotReduceConfig::from_globals();
+    if (complete_mode >= 0) rcfg.complete_readouts = complete_mode;
+    rcfg.no_t_merge = no_t_merge;
+    return run_prepass_and_free_group_pass(lines, q_count, group_mode, rcfg, prepass_mode, pstats, nullptr);
 }

@@ -105,11 +105,36 @@ enum class PivotPolicy { Newest, Oldest, Deadline, Weighted, Lookahead, HwAware 
 const char* pivot_policy_name(PivotPolicy p);
 PivotPolicy parse_pivot_policy(const std::string& s);
 PivotPolicy& pivot_policy_default();
+
+// Parallel commuting-batch readout execution mode (Task 1 CompactTableau):
+//   Off (default): 1 quantum measurement per readout/RTT round (legacy sequential)
+//   Strict: batch contiguous causally-independent reads in exact schedule order
+//   Dag: bounded-window causal-DAG wave batching (zero-new-qubit-first, capped at batch_width_cap)
+enum class BatchReadoutMode { Off, Strict, Dag };
+const char* batch_readout_name(BatchReadoutMode m);
+BatchReadoutMode parse_batch_readout(const std::string& s);
+BatchReadoutMode& batch_readout_default();
+int& batch_width_cap_default();
+
 bool& sv_fp32_default();
 std::string& out_b8_path_default();
 int& pivot_max_age_default();
 double& pivot_age_weight_default();
 int& pivot_horizon_default();
+
+// Thread-safe per-call execution configuration (bypasses process-wide pivot/SV globals).
+struct ExecConfig {
+    PivotPolicy pivot_policy = PivotPolicy::Newest;
+    int pivot_max_age = 0;
+    double pivot_age_weight = 1.0;
+    int pivot_horizon = 2;
+    BatchReadoutMode batch_readout = BatchReadoutMode::Off;
+    int batch_width_cap = 0;   // <= 0: cap at sequential W_peak (zero extra live qubits)
+    bool sv_fp32 = false;
+    std::string out_b8_path;
+
+    static ExecConfig from_globals();
+};
 
 struct CompressedMagicState {
     // Persistent workspace configuration, retained through per-shot reset().
@@ -712,7 +737,8 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc, const std::string& 
                                 const std::string& resources_file_name, int shots, int paths_to_file,
                                 bool dummy, int greedy_order, unsigned seed, int num_threads,
                                 bool use_h_gadget, int rus_cap, SvMode sv_mode, const MsiResult* prebuilt,
-                                LiveBackend* backend = nullptr);
+                                LiveBackend* backend = nullptr,
+                                const ExecConfig* exec_cfg = nullptr);
 
 // ---------- shared driver helpers [review 2026-12-05] ----------
 

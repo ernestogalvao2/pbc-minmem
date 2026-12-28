@@ -138,6 +138,8 @@ struct CompactShotConfig {
     int pivot_max_age = 0;
     double pivot_age_weight = 1.0;
     int pivot_horizon = 2;
+    BatchReadoutMode batch_readout = BatchReadoutMode::Off;
+    int batch_width_cap = 0;   // <= 0: backend_limit
     bool compute_stats = true;
     bool verify_symplectic = false;
 };

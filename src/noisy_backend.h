@@ -117,6 +117,10 @@ class NoisyLiveBackend final : public LiveBackend {
 
     bool record_trace_ = false;
     bool trace_done_ = false;
+    bool in_batch_ = false;
+    int batch_reads_in_round_ = 0;
+    double batch_gate_us_ = 0.0;
+    double batch_extra_ro_us_ = 0.0;
     std::vector<ReadStepSig> first_shot_trace_;
 
     // Aggregated counters
@@ -301,7 +305,46 @@ public:
         step_idx_ = 0;
         shot_pec_weight_ = 1.0;
         in_shot_ = true;
+        in_batch_ = false;
+        batch_reads_in_round_ = 0;
+        batch_gate_us_ = 0.0;
+        batch_extra_ro_us_ = 0.0;
         ++sessions_;
+    }
+
+    void begin_batch_round() override {
+        in_batch_ = true;
+        batch_reads_in_round_ = 0;
+        batch_gate_us_ = 0.0;
+        batch_extra_ro_us_ = 0.0;
+    }
+
+    void end_batch_round() override {
+        if (!in_batch_) return;
+        in_batch_ = false;
+        const bool apply_phys_noise = !cfg_.pure_fault_injection;
+        if (batch_reads_in_round_ > 0 && apply_phys_noise && cfg_.enable_idle && width_ > 0 &&
+            (cfg_.t1_us > 0.0 || cfg_.t2_us > 0.0)) {
+            const double dt = cfg_.idle_scale *
+                (batch_gate_us_ + cfg_.t_ro_us + cfg_.t_link_us + batch_extra_ro_us_);
+            if (dt > 0.0) {
+                const double inv_t1 = (cfg_.t1_us > 0.0) ? (1.0 / cfg_.t1_us) : 0.0;
+                const double inv_t2 = (cfg_.t2_us > 0.0) ? (1.0 / cfg_.t2_us) : 0.0;
+                const double inv_tphi = std::max(0.0, inv_t2 - 0.5 * inv_t1);
+                const double gamma1 = (inv_t1 > 0.0) ? (1.0 - std::exp(-dt * inv_t1)) : 0.0;
+                const double pz = (inv_tphi > 0.0) ? (0.5 * (1.0 - std::exp(-dt * inv_tphi))) : 0.0;
+                for (int q = 0; q < width_; ++q) {
+                    if (gamma1 > 0.0) apply_t1_damping(q, gamma1);
+                    if (pz > 0.0 && u01_(rng_) < pz) {
+                        apply_pauli_1q(q, 3);
+                        ++t2_hits_;
+                    }
+                }
+            }
+        }
+        batch_reads_in_round_ = 0;
+        batch_gate_us_ = 0.0;
+        batch_extra_ro_us_ = 0.0;
     }
 
     void prepare(const MagicBlock& b) override {
@@ -380,7 +423,12 @@ public:
         if (is_prot) ++protected_reads_;
 
         // Idle T1 amplitude damping & pure Tphi dephasing on surviving live qubits
-        if (apply_phys_noise && cfg_.enable_idle && width_ > 0 &&
+        if (in_batch_) {
+            ++batch_reads_in_round_;
+            batch_gate_us_ += (n_1q > 0 ? cfg_.t_1q_us : 0.0) +
+                              static_cast<double>(n_cx) * cfg_.t_2q_us;
+            if (is_prot) batch_extra_ro_us_ = std::max(batch_extra_ro_us_, 2.0 * cfg_.t_ro_us);
+        } else if (apply_phys_noise && cfg_.enable_idle && width_ > 0 &&
             (cfg_.t1_us > 0.0 || cfg_.t2_us > 0.0)) {
             const double dt = cfg_.idle_scale *
                 ((n_1q > 0 ? cfg_.t_1q_us : 0.0) +

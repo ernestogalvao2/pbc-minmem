@@ -40,7 +40,7 @@
 #include <unistd.h>
 #include <vector>
 
-#define PBC_MINMEM_VERSION "1.1.0"
+#define PBC_MINMEM_VERSION "1.0.0"
 
 namespace {
 struct ScopedScratchDir {
@@ -299,6 +299,9 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "                           --hw-report / routed reports (default: measured p50, or 0 if no inter-step waits)\n"
         << "  --pivot-policy P         Pivot qubit retirement: newest|lifo (default), oldest|fifo,\n"
         << "                           deadline, weighted, lookahead, or hw-aware\n"
+        << "  --batch-readout [M]      Parallel commuting-batch readout (Task 1 --mbqc): off (default),\n"
+        << "                           strict (in-order), or dag (bounded-window wave batching; bare flag = dag).\n"
+        << "                           Caps live width at sequential W_peak unless --target-width W is set\n"
         << "  --max-age K              Age threshold for --pivot-policy deadline (0 = unlimited)\n"
         << "  --age-weight L           Age weight lambda for --pivot-policy weighted (default: 1.0)\n"
         << "  --horizon H              Lookahead horizon 1..3 for --pivot-policy lookahead (default: 2)\n"
@@ -307,6 +310,8 @@ static void print_usage(const char* prog, std::ostream& os = std::cerr) {
         << "  --target-width W         With --task1 --reorder, allow peak live register up to W\n"
         << "  --opt OBJ                With --task1 --reorder: width|area|max-age|cx|feedback-depth\n"
         << "  --min-area               With --reorder, accept equal-peak orders with smaller qubit-step area\n"
+        << "  --reorder-exact-k N      With --reorder, run exact bitmask DP when post-reduction K <= N (0..20, default: 0)\n"
+        << "  --export-schedule FILE   Write compiled adaptive PBC schedule IR (schema v1 JSON) to FILE\n"
         << "  --trace-shot FILE        Write shot-0 prepare/measure_release stream as JSONL\n"
         << "  --json FILE              Write structured JSON summary to FILE ('-' for stdout; logs go to stderr)\n"
         << "  --scratch                Copy input into an auto-cleaned temporary working directory\n"
@@ -360,11 +365,14 @@ int main(int argc, char* argv[]) {
     bool use_scratch = false;
     std::string work_dir_arg;
     PivotPolicy pivot_policy = PivotPolicy::Newest;
+    BatchReadoutMode batch_readout = BatchReadoutMode::Off;
     int pivot_max_age = 0;
     double pivot_age_weight = 1.0;
     int pivot_horizon = 2;
     int target_width = -1;
     ReorderOpt reorder_opt = ReorderOpt::Width;
+    int reorder_exact_k = 0;
+    std::string export_schedule_path;
     std::string trace_shot_path;
     std::string json_out_path;
     ReferenceBackend ref_adapter;
@@ -516,6 +524,12 @@ int main(int argc, char* argv[]) {
             } else if (match(argv[i], "--pivot-policy")) {
                 pivot_policy = parse_pivot_policy(require_value(i, argc, argv, "--pivot-policy"));
                 pivot_policy_set = true;
+            } else if (match(argv[i], "--batch-readout")) {
+                if (i + 1 < argc && argv[i + 1][0] != '-') {
+                    batch_readout = parse_batch_readout(argv[++i]);
+                } else {
+                    batch_readout = BatchReadoutMode::Dag;
+                }
             } else if (match(argv[i], "--max-age")) {
                 pivot_max_age = parse_int_arg(require_value(i, argc, argv, "--max-age"), "--max-age");
                 max_age_set = true;
@@ -532,6 +546,12 @@ int main(int argc, char* argv[]) {
             } else if (match(argv[i], "--opt")) {
                 reorder_opt = parse_reorder_opt(require_value(i, argc, argv, "--opt"));
                 opt_set = true;
+            } else if (match(argv[i], "--reorder-exact-k")) {
+                reorder_exact_k = parse_int_arg(require_value(i, argc, argv, "--reorder-exact-k"), "--reorder-exact-k");
+                if (reorder_exact_k < 0 || reorder_exact_k > 20)
+                    throw std::invalid_argument("--reorder-exact-k must be between 0 and 20");
+            } else if (match(argv[i], "--export-schedule")) {
+                export_schedule_path = require_value(i, argc, argv, "--export-schedule");
             } else if (match(argv[i], "--trace-shot")) {
                 trace_shot_path = require_value(i, argc, argv, "--trace-shot");
             } else if (match(argv[i], "--json")) {
@@ -745,7 +765,10 @@ int main(int argc, char* argv[]) {
         }
         if (min_area && (!task1 || group_mode < 4))
             throw std::invalid_argument("--min-area requires --task1 --reorder");
-        if ((target_width >= 0 || reorder_opt != ReorderOpt::Width) && (!task1 || group_mode < 4))
+        if (batch_readout != BatchReadoutMode::Off && (!task1 || !use_mbqc || cap_live >= 0))
+            throw std::invalid_argument("--batch-readout requires default Task 1 (--mbqc)");
+        if ((target_width >= 0 && (!task1 || (group_mode < 4 && batch_readout == BatchReadoutMode::Off))) ||
+            (reorder_opt != ReorderOpt::Width && (!task1 || group_mode < 4)))
             throw std::invalid_argument("--target-width and --opt require --task1 --reorder");
         if (pivot_max_age < 0)
             throw std::invalid_argument("--max-age must be >= 0");
@@ -856,6 +879,8 @@ int main(int argc, char* argv[]) {
         }
 
         pivot_policy_default() = pivot_policy;
+        batch_readout_default() = batch_readout;
+        batch_width_cap_default() = (target_width > 0) ? target_width : 0;
         QuCirc::sim_direct_rz_default() = sim_direct_rz;
         sv_fp32_default() = sv_fp32;
         out_b8_path_default() = out_b8_path;
@@ -865,6 +890,7 @@ int main(int argc, char* argv[]) {
         min_area_mode() = min_area;
         target_width_budget() = target_width;
         reorder_opt_mode() = reorder_opt;
+        reorder_exact_k_default() = reorder_exact_k;
 
         NoiseConfig noise_cfg;
         LiveBackend* active_backend = nullptr;
@@ -1123,15 +1149,23 @@ int main(int argc, char* argv[]) {
                     return 0;
                 }
             }
-            if (free_gadgets || nf_tree || group_mode || (prepass_mode_set && prepass_mode != PrepassMode::Off)) {
+            if (free_gadgets || nf_tree || group_mode || (prepass_mode_set && prepass_mode != PrepassMode::Off) ||
+                !export_schedule_path.empty()) {
                 if (!prebuilt) {
                     const auto t_msi0 = std::chrono::steady_clock::now();
                     QuCirc qc(dir, circuit);
                     qc.set_rus_cap(rus_cap);
+                    if (!export_schedule_path.empty()) qc.set_capture_schedule(true);
                     pre_msi = qc.msi_circuit(dir, msi_name, false);
                     pre_msi_time_s = std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - t_msi0).count();
                     prebuilt = &pre_msi;
+                }
+                if (!export_schedule_path.empty() && pre_msi.has_schedule) {
+                    std::ofstream sf(export_schedule_path);
+                    if (!sf.is_open())
+                        throw std::runtime_error("Cannot open --export-schedule file: " + export_schedule_path);
+                    sf << compiled_schedule_to_json(pre_msi.schedule);
                 }
                 const MsiResult& msi = pre_msi;
                 if (msi.prepass.ran && msi.prepass.winner != "baseline") {
@@ -1377,6 +1411,7 @@ int main(int argc, char* argv[]) {
                    << ",\"complete_readouts\":" << complete_readouts
                    << ",\"min_area\":" << (min_area ? "true" : "false")
                    << ",\"pivot_policy\":\"" << pivot_policy_name(pivot_policy) << "\""
+                   << ",\"batch_readout\":\"" << batch_readout_name(batch_readout) << "\""
                    << ",\"max_age\":" << pivot_max_age
                    << ",\"age_weight\":" << pivot_age_weight
                    << ",\"horizon\":" << pivot_horizon
@@ -1780,6 +1815,7 @@ int main(int argc, char* argv[]) {
                 js << ",\"seed\":" << seed
                    << ",\"threads\":" << num_threads
                    << ",\"pivot_policy\":\"" << pivot_policy_name(pivot_policy) << "\""
+                   << ",\"batch_readout\":\"" << batch_readout_name(batch_readout) << "\""
                    << ",\"max_age\":" << pivot_max_age
                    << ",\"age_weight\":" << pivot_age_weight
                    << ",\"horizon\":" << pivot_horizon

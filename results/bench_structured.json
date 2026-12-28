@@ -1,0 +1,301 @@
+{
+  "schema": 1,
+  "machine": "arm64",
+  "system": "Darwin",
+  "fixtures": [
+    {
+      "fixture": "aqft_cop_pg_n32_b5.qasm",
+      "family": "Catalytic PG AQFT (n=32, b=5)",
+      "q_raw": 47,
+      "complete_readouts": "joint",
+      "physical_shots": 0,
+      "magic_in": 1763,
+      "off": {
+        "magic_out": 1532,
+        "peak_live": 22,
+        "compiled_cx": 17598
+      },
+      "auto": {
+        "magic_out": 794,
+        "peak_live": 21,
+        "compiled_cx": 5160,
+        "winner": "ssa",
+        "offline_compile_ms": 4332.56,
+        "shots_wall_ms": null
+      }
+    },
+    {
+      "fixture": "aqft_kmb_pg_n24_b2.qasm",
+      "family": "KMB-2025 PG AQFT (n=24, b=2)",
+      "q_raw": 33,
+      "complete_readouts": "joint",
+      "physical_shots": 0,
+      "magic_in": 1301,
+      "off": {
+        "magic_out": 855,
+        "peak_live": 18,
+        "compiled_cx": 8299
+      },
+      "auto": {
+        "magic_out": 474,
+        "peak_live": 16,
+        "compiled_cx": 2677,
+        "winner": "ssa",
+        "offline_compile_ms": 2402.55,
+        "shots_wall_ms": null
+      }
+    },
+    {
+      "fixture": "bk_hubbard_1d_L16_d2.qasm",
+      "family": "Bravyi-Kitaev 1D Hubbard (32q)",
+      "q_raw": 32,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 152,
+      "off": {
+        "magic_out": 152,
+        "peak_live": 7,
+        "compiled_cx": 626
+      },
+      "auto": {
+        "magic_out": 152,
+        "peak_live": 7,
+        "compiled_cx": 626,
+        "winner": "baseline",
+        "offline_compile_ms": 68.38,
+        "shots_wall_ms": 16.24
+      }
+    },
+    {
+      "fixture": "steane7_ising1d_k10.qasm",
+      "family": "Steane [[7,1,3]] 1D Ising (70q)",
+      "q_raw": 70,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 38,
+      "off": {
+        "magic_out": 38,
+        "peak_live": 4,
+        "compiled_cx": 98
+      },
+      "auto": {
+        "magic_out": 38,
+        "peak_live": 4,
+        "compiled_cx": 98,
+        "winner": "baseline",
+        "offline_compile_ms": 22.55,
+        "shots_wall_ms": 13.5
+      }
+    },
+    {
+      "fixture": "vollaw_clif_ising1d_n64_m2.qasm",
+      "family": "Vol-Law Clif-Dressed Ising (64q)",
+      "q_raw": 64,
+      "complete_readouts": "joint",
+      "physical_shots": 256,
+      "magic_in": 381,
+      "off": {
+        "magic_out": 303,
+        "peak_live": 6,
+        "compiled_cx": 854
+      },
+      "auto": {
+        "magic_out": 303,
+        "peak_live": 6,
+        "compiled_cx": 854,
+        "winner": "baseline",
+        "offline_compile_ms": 269.3,
+        "shots_wall_ms": 43.69
+      }
+    },
+    {
+      "fixture": "cs_iqp_k16.qasm",
+      "family": "Uniform K_16 CS-IQP",
+      "q_raw": 16,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 240,
+      "off": {
+        "magic_out": 240,
+        "peak_live": 17,
+        "compiled_cx": 866
+      },
+      "auto": {
+        "magic_out": 17,
+        "peak_live": 2,
+        "compiled_cx": 33,
+        "winner": "resynth",
+        "offline_compile_ms": 132.44,
+        "shots_wall_ms": 2.59
+      }
+    },
+    {
+      "fixture": "cs_iqp_g16_rand.qasm",
+      "family": "Random G(16,1/2) CS-IQP (barrier)",
+      "q_raw": 16,
+      "complete_readouts": "off",
+      "physical_shots": 0,
+      "magic_in": 118,
+      "off": {
+        "magic_out": 118,
+        "peak_live": 11,
+        "compiled_cx": 376
+      },
+      "auto": {
+        "magic_out": 62,
+        "peak_live": 10,
+        "compiled_cx": 275,
+        "winner": "resynth",
+        "offline_compile_ms": 54.69,
+        "shots_wall_ms": null
+      }
+    },
+    {
+      "fixture": "qaoa_k16_p1_cs.qasm",
+      "family": "All-to-all K_16 CS-QAOA (p=1)",
+      "q_raw": 16,
+      "complete_readouts": "off",
+      "physical_shots": 0,
+      "magic_in": 256,
+      "off": {
+        "magic_out": 256,
+        "peak_live": 17,
+        "compiled_cx": 692
+      },
+      "auto": {
+        "magic_out": 33,
+        "peak_live": 17,
+        "compiled_cx": 267,
+        "winner": "resynth",
+        "offline_compile_ms": 153.71,
+        "shots_wall_ms": null
+      }
+    },
+    {
+      "fixture": "qrom_smooth_k5.qasm",
+      "family": "Smooth Unary QROM (k=5)",
+      "q_raw": 9,
+      "complete_readouts": "joint",
+      "physical_shots": 256,
+      "magic_in": 360,
+      "off": {
+        "magic_out": 3,
+        "peak_live": 3,
+        "compiled_cx": 3
+      },
+      "auto": {
+        "magic_out": 3,
+        "peak_live": 3,
+        "compiled_cx": 3,
+        "winner": "baseline",
+        "offline_compile_ms": 9.32,
+        "shots_wall_ms": 1.29
+      }
+    },
+    {
+      "fixture": "ea_mm_cubic_n10.qasm",
+      "family": "EA-Scrambled MM# HSC (n=10)",
+      "q_raw": 10,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 141,
+      "off": {
+        "magic_out": 141,
+        "peak_live": 12,
+        "compiled_cx": 490
+      },
+      "auto": {
+        "magic_out": 0,
+        "peak_live": 0,
+        "compiled_cx": 0,
+        "winner": "resynth",
+        "offline_compile_ms": 1.87,
+        "shots_wall_ms": 0.32
+      }
+    },
+    {
+      "fixture": "dillon_psap_n8.qasm",
+      "family": "Dillon PS_ap deg-4 HSC (barrier)",
+      "q_raw": 9,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 642,
+      "off": {
+        "magic_out": 621,
+        "peak_live": 12,
+        "compiled_cx": 2678
+      },
+      "auto": {
+        "magic_out": 505,
+        "peak_live": 12,
+        "compiled_cx": 2323,
+        "winner": "resynth",
+        "offline_compile_ms": 5594.6,
+        "shots_wall_ms": 208.35
+      }
+    },
+    {
+      "fixture": "msd_15to1_phys15q.qasm",
+      "family": "15-to-1 [[15,1,3]] MSD Factory",
+      "q_raw": 15,
+      "complete_readouts": "off",
+      "physical_shots": 256,
+      "magic_in": 15,
+      "off": {
+        "magic_out": 15,
+        "peak_live": 5,
+        "compiled_cx": 45
+      },
+      "auto": {
+        "magic_out": 1,
+        "peak_live": 1,
+        "compiled_cx": 1,
+        "winner": "resynth",
+        "offline_compile_ms": 6.11,
+        "shots_wall_ms": 0.62
+      }
+    },
+    {
+      "fixture": "lcu_unif_k4_s6_4step.qasm",
+      "family": "4-Step Uniform LCU TFIM (k=4)",
+      "q_raw": 13,
+      "complete_readouts": "joint",
+      "physical_shots": 0,
+      "magic_in": 699,
+      "off": {
+        "magic_out": 330,
+        "peak_live": 16,
+        "compiled_cx": 2853
+      },
+      "auto": {
+        "magic_out": 174,
+        "peak_live": 15,
+        "compiled_cx": 1134,
+        "winner": "ssa+resynth",
+        "offline_compile_ms": 110.85,
+        "shots_wall_ms": null
+      }
+    },
+    {
+      "fixture": "qsvt_tfim_k3_d4.qasm",
+      "family": "QSVT Degree-4 1D TFIM (m=1)",
+      "q_raw": 10,
+      "complete_readouts": "joint",
+      "physical_shots": 256,
+      "magic_in": 336,
+      "off": {
+        "magic_out": 156,
+        "peak_live": 11,
+        "compiled_cx": 842
+      },
+      "auto": {
+        "magic_out": 90,
+        "peak_live": 11,
+        "compiled_cx": 515,
+        "winner": "resynth",
+        "offline_compile_ms": 39.17,
+        "shots_wall_ms": 28.17
+      }
+    }
+  ]
+}

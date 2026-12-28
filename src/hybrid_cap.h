@@ -306,6 +306,8 @@ struct CapOptions {
     bool ctrl_identity_select = false;   // non-robust selection
     bool ctrl_reject_leaves = false; // control K1: reject deep/odd leaves -> biased estimate
     LiveBackend* backend = nullptr;  // borrowed for this single-worker call only
+    bool use_exec_cfg = false;       // when true, use exec_cfg instead of process-wide pivot globals
+    ExecConfig exec_cfg{};
 };
 
 struct CapResult {

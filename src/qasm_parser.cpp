@@ -363,6 +363,102 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<SourceStmt>& stmts,
         return out;
     };
 
+    // Split comma-separated arguments respecting balanced (...) and "...".
+    auto split_top_level_args = [](std::string_view s) {
+        std::vector<std::string> out;
+        size_t start = 0;
+        int depth = 0;
+        bool in_quote = false;
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '"') {
+                in_quote = !in_quote;
+            } else if (!in_quote) {
+                if (s[i] == '(') ++depth;
+                else if (s[i] == ')') --depth;
+                else if (s[i] == ',' && depth == 0) {
+                    out.push_back(trim_ws(s.substr(start, i - start)));
+                    start = i + 1;
+                }
+            }
+        }
+        out.push_back(trim_ws(s.substr(start)));
+        return out;
+    };
+
+    auto emit_rz_angle = [&](double theta, const std::string& qtok,
+                             const std::string& loc, const std::string& gname,
+                             const std::string& expr_raw) {
+        long long a = 0;
+        double r = 0.0;
+        int m = dyadic_angle(theta, &a, &r);
+        if (m >= 0 && m <= 2) {
+            int k = static_cast<int>((a << (2 - m)) % 8);  // theta = k * pi/4
+            static const char* seq[8][3] = {
+                {nullptr, nullptr, nullptr},
+                {"t", nullptr, nullptr},
+                {"s", nullptr, nullptr},
+                {"s", "t", nullptr},
+                {"s", "s", nullptr},
+                {"s", "s", "t"},
+                {"s", "s", "s"},
+                {"tdg", nullptr, nullptr},
+            };
+            for (int g = 0; g < 3 && seq[k][g]; ++g) {
+                const std::string op_s = seq[k][g];
+                if (op_s == "t" || op_s == "tdg") ++vc.t_count;
+                vc.lines.push_back(op_s + " " + qtok + ";\n");
+            }
+            return;
+        }
+        if (!allow_rotations) {
+            throw NonCliffordTGenInputError(
+                loc + ": " + gname + "(" + expr_raw +
+                ") rotations are not supported in --vq/--max-magic mode (use --cap)");
+        }
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%.17g", r);
+        ++vc.n_rot;
+        vc.lines.push_back("rz(" + std::string(buf) + ") " + qtok + ";\n");
+    };
+
+    auto angle_is_zero_mod_2pi = [](double theta) {
+        long long a = 0;
+        return dyadic_angle(theta, &a, nullptr) == 0 && a == 0;
+    };
+
+    auto emit_basis_to_z = [&](char p, const std::string& qtok) {
+        if (p == 'X') {
+            vc.lines.push_back("h " + qtok + ";\n");
+        } else if (p == 'Y') {
+            vc.lines.push_back("s " + qtok + ";\n");
+            vc.lines.push_back("s " + qtok + ";\n");
+            vc.lines.push_back("s " + qtok + ";\n");
+            vc.lines.push_back("h " + qtok + ";\n");
+        }
+    };
+
+    auto emit_basis_from_z = [&](char p, const std::string& qtok) {
+        if (p == 'X') {
+            vc.lines.push_back("h " + qtok + ";\n");
+        } else if (p == 'Y') {
+            vc.lines.push_back("h " + qtok + ";\n");
+            vc.lines.push_back("s " + qtok + ";\n");
+        }
+    };
+
+    auto parse_angle_checked = [&](const std::string& expr, const std::string& loc) -> double {
+        try {
+            double v = parse_angle(expr);
+            if (!std::isfinite(v))
+                throw NonCliffordTGenInputError(loc + ": non-finite angle '" + expr + "'");
+            return v;
+        } catch (const NonCliffordTGenInputError&) {
+            throw;
+        } catch (const std::exception& e) {
+            throw NonCliffordTGenInputError(loc + ": " + e.what());
+        }
+    };
+
     std::set<int> used_cbits;
     for (size_t idx = 0; idx < stmts.size(); ++idx) {
         const int line_no = stmts[idx].line;
@@ -427,44 +523,168 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<SourceStmt>& stmts,
             vc.lines.push_back("measure " + qtok + " -> " + ctok + ";\n");
             continue;
         }
-        // Parameterized rotation gates: rz(expr) q[i], p(expr) q[i], u1(expr) q[i]
-        if (body.rfind("rz(", 0) == 0 || body.rfind("p(", 0) == 0 || body.rfind("u1(", 0) == 0) {
-            if (!allow_rotations) {
-                throw NonCliffordTGenInputError(
-                    loc + ": rz/p/u1 rotations are not supported in --vq/--max-magic mode (use --cap)");
-            }
+        // Parameterized unitary gates:
+        //   1-qubit: rz/p/u1(a), rx(a), ry(a), u2(phi,lam), u/u3(theta,phi,lam)
+        //   2-qubit: rzz(a), rxx(a), ryy(a)
+        //   k-qubit: rpauli(a, "[+-]P0...Pk-1") q0,...,qk-1
+        {
             const auto lp = body.find('(');
-            // Match balanced parentheses for angle expression.
-            int depth = 0;
-            size_t rp = std::string::npos;
-            for (size_t i = lp; i < body.size(); ++i) {
-                if (body[i] == '(') ++depth;
-                else if (body[i] == ')') {
-                    --depth;
-                    if (depth == 0) { rp = i; break; }
+            const auto sp0 = body.find_first_of(" \t");
+            if (lp != std::string::npos && (sp0 == std::string::npos || lp < sp0)) {
+                const std::string gname = body.substr(0, lp);
+                const bool is_param_unitary =
+                    (gname == "rz" || gname == "p" || gname == "u1" ||
+                     gname == "rx" || gname == "ry" ||
+                     gname == "u" || gname == "u2" || gname == "u3" ||
+                     gname == "rzz" || gname == "rxx" || gname == "ryy" ||
+                     gname == "rpauli");
+                if (is_param_unitary) {
+                    int depth = 0;
+                    bool in_q = false;
+                    size_t rp = std::string::npos;
+                    for (size_t i = lp; i < body.size(); ++i) {
+                        if (body[i] == '"') {
+                            in_q = !in_q;
+                        } else if (!in_q) {
+                            if (body[i] == '(') ++depth;
+                            else if (body[i] == ')') {
+                                --depth;
+                                if (depth == 0) { rp = i; break; }
+                            }
+                        }
+                    }
+                    if (rp == std::string::npos) {
+                        throw NonCliffordTGenInputError(
+                            loc + ": unmatched '(' in '" + body + "'");
+                    }
+                    const std::string param_raw =
+                        trim_ws(std::string_view(body).substr(lp + 1, rp - lp - 1));
+                    auto params = split_top_level_args(param_raw);
+                    std::string rest = trim_ws(std::string_view(body).substr(rp + 1));
+                    auto ops = split_args(rest);
+
+                    auto check_distinct_qubits = [&](size_t want_arity) {
+                        if (ops.size() != want_arity) {
+                            throw NonCliffordTGenInputError(
+                                loc + ": " + gname + " expects " + std::to_string(want_arity) +
+                                " operand(s), got " + std::to_string(ops.size()) + " in '" + body + "'");
+                        }
+                        std::vector<std::string> qs;
+                        qs.reserve(ops.size());
+                        for (const auto& tok : ops) qs.push_back(check_qubit(tok, line_no, body));
+                        for (size_t a = 0; a < qs.size(); ++a)
+                            for (size_t b = a + 1; b < qs.size(); ++b)
+                                if (qs[a] == qs[b]) throw RepeatedOperandError(loc + ": " + body);
+                        return qs;
+                    };
+
+                    if (gname == "rz" || gname == "p" || gname == "u1") {
+                        if (params.size() != 1)
+                            throw NonCliffordTGenInputError(loc + ": " + gname + " expects 1 angle in '" + body + "'");
+                        double theta = parse_angle_checked(params[0], loc);
+                        auto qs = check_distinct_qubits(1);
+                        emit_rz_angle(theta, qs[0], loc, gname, params[0]);
+                        continue;
+                    }
+                    if (gname == "rx" || gname == "ry") {
+                        if (params.size() != 1)
+                            throw NonCliffordTGenInputError(loc + ": " + gname + " expects 1 angle in '" + body + "'");
+                        double theta = parse_angle_checked(params[0], loc);
+                        auto qs = check_distinct_qubits(1);
+                        if (!angle_is_zero_mod_2pi(theta)) {
+                            const char axis = (gname == "rx") ? 'X' : 'Y';
+                            emit_basis_to_z(axis, qs[0]);
+                            emit_rz_angle(theta, qs[0], loc, gname, params[0]);
+                            emit_basis_from_z(axis, qs[0]);
+                        }
+                        continue;
+                    }
+                    if (gname == "u2" || gname == "u3" || gname == "u") {
+                        const size_t want_p = (gname == "u2") ? 2 : 3;
+                        if (params.size() != want_p) {
+                            throw NonCliffordTGenInputError(
+                                loc + ": " + gname + " expects " + std::to_string(want_p) +
+                                " angle(s) in '" + body + "'");
+                        }
+                        constexpr double kHalfPi = 3.14159265358979323846 / 2.0;
+                        double theta = (gname == "u2") ? kHalfPi : parse_angle_checked(params[0], loc);
+                        double phi   = parse_angle_checked(params[gname == "u2" ? 0 : 1], loc);
+                        double lam   = parse_angle_checked(params[gname == "u2" ? 1 : 2], loc);
+                        auto qs = check_distinct_qubits(1);
+                        // U3(theta, phi, lam) = e^{i(phi+lam)/2} Rz(phi) Ry(theta) Rz(lam)
+                        emit_rz_angle(lam, qs[0], loc, gname, params[gname == "u2" ? 1 : 2]);
+                        if (!angle_is_zero_mod_2pi(theta)) {
+                            emit_basis_to_z('Y', qs[0]);
+                            emit_rz_angle(theta, qs[0], loc, gname, gname == "u2" ? "pi/2" : params[0]);
+                            emit_basis_from_z('Y', qs[0]);
+                        }
+                        emit_rz_angle(phi, qs[0], loc, gname, params[gname == "u2" ? 0 : 1]);
+                        continue;
+                    }
+                    if (gname == "rzz" || gname == "rxx" || gname == "ryy") {
+                        if (params.size() != 1)
+                            throw NonCliffordTGenInputError(loc + ": " + gname + " expects 1 angle in '" + body + "'");
+                        double theta = parse_angle_checked(params[0], loc);
+                        auto qs = check_distinct_qubits(2);
+                        if (!angle_is_zero_mod_2pi(theta)) {
+                            const char axis = (gname == "rxx") ? 'X' : (gname == "ryy" ? 'Y' : 'Z');
+                            emit_basis_to_z(axis, qs[0]);
+                            emit_basis_to_z(axis, qs[1]);
+                            vc.lines.push_back("cx " + qs[0] + "," + qs[1] + ";\n");
+                            emit_rz_angle(theta, qs[1], loc, gname, params[0]);
+                            vc.lines.push_back("cx " + qs[0] + "," + qs[1] + ";\n");
+                            emit_basis_from_z(axis, qs[0]);
+                            emit_basis_from_z(axis, qs[1]);
+                        }
+                        continue;
+                    }
+                    if (gname == "rpauli") {
+                        if (params.size() != 2) {
+                            throw NonCliffordTGenInputError(
+                                loc + ": rpauli expects 2 parameters (angle, pauli_string) in '" + body + "'");
+                        }
+                        double theta = parse_angle_checked(params[0], loc);
+                        std::string pstr = params[1];
+                        if (pstr.size() >= 2 &&
+                            ((pstr.front() == '"' && pstr.back() == '"') ||
+                             (pstr.front() == '\'' && pstr.back() == '\''))) {
+                            pstr = trim_ws(std::string_view(pstr).substr(1, pstr.size() - 2));
+                        }
+                        if (!pstr.empty() && (pstr[0] == '+' || pstr[0] == '-')) {
+                            if (pstr[0] == '-') theta = -theta;
+                            pstr.erase(0, 1);
+                        }
+                        if (pstr.empty()) {
+                            throw NonCliffordTGenInputError(
+                                loc + ": empty Pauli string in '" + body + "'");
+                        }
+                        for (char& c : pstr) {
+                            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                            if (c != 'I' && c != 'X' && c != 'Y' && c != 'Z') {
+                                throw NonCliffordTGenInputError(
+                                    loc + ": invalid Pauli character '" + std::string(1, c) +
+                                    "' in '" + body + "'");
+                            }
+                        }
+                        auto qs = check_distinct_qubits(pstr.size());
+                        std::vector<size_t> active;
+                        active.reserve(pstr.size());
+                        for (size_t i = 0; i < pstr.size(); ++i)
+                            if (pstr[i] != 'I') active.push_back(i);
+                        if (!active.empty() && !angle_is_zero_mod_2pi(theta)) {
+                            for (size_t idx_a : active) emit_basis_to_z(pstr[idx_a], qs[idx_a]);
+                            const std::string& target = qs[active.back()];
+                            for (size_t j = 0; j + 1 < active.size(); ++j)
+                                vc.lines.push_back("cx " + qs[active[j]] + "," + target + ";\n");
+                            emit_rz_angle(theta, target, loc, gname, params[0]);
+                            for (size_t j = active.size() - 1; j-- > 0;)
+                                vc.lines.push_back("cx " + qs[active[j]] + "," + target + ";\n");
+                            for (size_t idx_a : active) emit_basis_from_z(pstr[idx_a], qs[idx_a]);
+                        }
+                        continue;
+                    }
                 }
             }
-            if (rp == std::string::npos) {
-                throw NonCliffordTGenInputError(
-                    loc + ": unmatched '(' in '" + body + "'");
-            }
-            std::string gname = body.substr(0, lp);
-            std::string expr = trim_ws(std::string_view(body).substr(lp + 1, rp - lp - 1));
-            try {
-                (void)parse_angle(expr);  // validates syntax and finiteness immediately
-            } catch (const std::exception& e) {
-                throw NonCliffordTGenInputError(loc + ": " + e.what());
-            }
-            std::string rest = trim_ws(std::string_view(body).substr(rp + 1));
-            auto ops = split_args(rest);
-            if (ops.size() != 1) {
-                throw NonCliffordTGenInputError(
-                    loc + ": " + gname + " expects 1 operand in '" + body + "'");
-            }
-            std::string qtok = check_qubit(ops[0], line_no, body);
-            ++vc.n_rot;
-            vc.lines.push_back(gname + "(" + expr + ") " + qtok + ";\n");
-            continue;
         }
         // [E1] Native mid-circuit reset: reset q[i];
         if (body.rfind("reset", 0) == 0 && body.size() > 5 && (body[5] == ' ' || body[5] == '\t')) {
@@ -538,6 +758,15 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<SourceStmt>& stmts,
         std::string rest = trim_ws(std::string_view(body).substr(sp + 1));
         auto ops = split_args(rest);
 
+        if (op == "id") {
+            if (ops.size() != 1) {
+                throw NonCliffordTGenInputError(
+                    loc + ": gate 'id' expects 1 operand(s), got " + std::to_string(ops.size()) +
+                    " in '" + body + "'");
+            }
+            (void)check_qubit(ops[0], line_no, body);
+            continue;
+        }
         size_t expected_arity = 0;
         if (op == "h" || op == "s" || op == "t" || op == "tdg") {
             expected_arity = 1;
@@ -663,10 +892,13 @@ void require_t_only(const MsiResult& msi, const std::string& path) {
     if (msi.n_cs + msi.n_ccz > 0) throw TOnlyPathError(path);
 }
 
-// [review 2026-12-05, bug 8] Clifford gates of the PACTS input set (x, z, sdg, cz) that the
-// pipelines have no native line for: rewritten on load, exactly up to a global phase:
-//   x a = h a; s a; s a; h a      z a = s a; s a      sdg a = s a; s a; s a
-//   cz a,b = h b; cx a,b; h b
+// Standard OpenQASM 2.0 (qelib1.inc) Clifford gates that the pipelines have no native line
+// for: rewritten on load, exact up to a global phase:
+//   x a    = h a; s a; s a; h a          y a    = h a; s a; s a; h a; s a; s a  (Z X = i Y)
+//   z a    = s a; s a                    sdg a  = s a; s a; s a
+//   sx a   = h a; s a; h a               sxdg a = h a; s a; s a; s a; h a
+//   cz a,b = h b; cx a,b; h b            cy a,b = sdg b; cx a,b; s b            (S CX S^dag = CY)
+//   swap a,b = cx a,b; cx b,a; cx a,b
 // Runs on the raw input lines (original register names), before the gate whitelist; circuits
 // without these gates are returned unchanged.
 static std::vector<SourceStmt> expand_clifford_aliases(const std::vector<SourceStmt>& circuit_list,
@@ -678,9 +910,14 @@ static std::vector<SourceStmt> expand_clifford_aliases(const std::vector<SourceS
         const std::string& line = st.text;
         const int ln = st.line;
         const bool one = sw(line, "x ") || sw(line, "x\t") ||
+                         sw(line, "y ") || sw(line, "y\t") ||
                          sw(line, "z ") || sw(line, "z\t") ||
-                         sw(line, "sdg ") || sw(line, "sdg\t");
-        const bool two = sw(line, "cz ") || sw(line, "cz\t");
+                         sw(line, "sdg ") || sw(line, "sdg\t") ||
+                         sw(line, "sx ") || sw(line, "sx\t") ||
+                         sw(line, "sxdg ") || sw(line, "sxdg\t");
+        const bool two = sw(line, "cz ") || sw(line, "cz\t") ||
+                         sw(line, "cy ") || sw(line, "cy\t") ||
+                         sw(line, "swap ") || sw(line, "swap\t");
         if (!one && !two) { out.push_back(st); continue; }
         std::string norm = line;
         for (char& c : norm) if (c == '\t') c = ' ';
@@ -692,18 +929,38 @@ static std::vector<SourceStmt> expand_clifford_aliases(const std::vector<SourceS
             const std::string h = "h " + ops[0] + ";\n", sg = "s " + ops[0] + ";\n";
             if (sw(norm, "x ")) {
                 out.push_back({h, ln}); out.push_back({sg, ln}); out.push_back({sg, ln}); out.push_back({h, ln});
+            } else if (sw(norm, "y ")) {
+                out.push_back({h, ln}); out.push_back({sg, ln}); out.push_back({sg, ln}); out.push_back({h, ln});
+                out.push_back({sg, ln}); out.push_back({sg, ln});
             } else if (sw(norm, "z ")) {
                 out.push_back({sg, ln}); out.push_back({sg, ln});
-            } else {
+            } else if (sw(norm, "sx ")) {
+                out.push_back({h, ln}); out.push_back({sg, ln}); out.push_back({h, ln});
+            } else if (sw(norm, "sxdg ")) {
+                out.push_back({h, ln}); out.push_back({sg, ln}); out.push_back({sg, ln}); out.push_back({sg, ln});
+                out.push_back({h, ln});
+            } else {  // sdg
                 out.push_back({sg, ln}); out.push_back({sg, ln}); out.push_back({sg, ln});
             }
         } else {
+            const char* gname = sw(norm, "cz ") ? "cz" : (sw(norm, "cy ") ? "cy" : "swap");
             if (ops.size() != 2 || ops[0].empty() || ops[1].empty())
-                throw NonCliffordTGenInputError(fmt_loc(source_label, ln) + ": cz expects 2 operands in '" + body + "'");
+                throw NonCliffordTGenInputError(fmt_loc(source_label, ln) + ": " + gname + " expects 2 operands in '" + body + "'");
             if (ops[0] == ops[1]) throw RepeatedOperandError(fmt_loc(source_label, ln) + ": " + body);
-            out.push_back({"h " + ops[1] + ";\n", ln});
-            out.push_back({"cx " + ops[0] + "," + ops[1] + ";\n", ln});
-            out.push_back({"h " + ops[1] + ";\n", ln});
+            if (sw(norm, "cz ")) {
+                out.push_back({"h " + ops[1] + ";\n", ln});
+                out.push_back({"cx " + ops[0] + "," + ops[1] + ";\n", ln});
+                out.push_back({"h " + ops[1] + ";\n", ln});
+            } else if (sw(norm, "cy ")) {
+                const std::string sg = "s " + ops[1] + ";\n";
+                out.push_back({sg, ln}); out.push_back({sg, ln}); out.push_back({sg, ln});
+                out.push_back({"cx " + ops[0] + "," + ops[1] + ";\n", ln});
+                out.push_back({sg, ln});
+            } else {  // swap
+                out.push_back({"cx " + ops[0] + "," + ops[1] + ";\n", ln});
+                out.push_back({"cx " + ops[1] + "," + ops[0] + ";\n", ln});
+                out.push_back({"cx " + ops[0] + "," + ops[1] + ";\n", ln});
+            }
         }
     }
     return out;
@@ -769,6 +1026,19 @@ static void rename_registers(std::vector<std::string>& circuit_list,
 }
 
 // ---------- QuCirc ----------
+
+CompileConfig CompileConfig::from_globals() {
+    CompileConfig c;
+    c.group_mode = QuCirc::group_mode_default();
+    c.prepass_mode = prepass_mode_default();
+    c.free_gadgets = QuCirc::free_gadgets_default();
+    c.rus_cap = 20;
+    c.skip_t_opt = false;
+    c.sim_direct_rz = QuCirc::sim_direct_rz_default();
+    c.capture_schedule = false;
+    c.rot = RotReduceConfig::from_globals();
+    return c;
+}
 
 QuCirc::QuCirc(const std::string& file_loc, const std::string& file_name) {
     std::string name = file_name;
@@ -891,6 +1161,14 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
     // wrapped by the general cost-guarded prepass portfolio (circuit_prepass.h).
     GroupPassStats gstats;
     PrepassStats pstats;
+    CompiledSchedule captured_sched;
+    bool have_captured_sched = false;
+    RotReduceConfig rcfg = use_explicit_cfg_ ? explicit_cfg_.rot : RotReduceConfig::from_globals();
+    if (!use_explicit_cfg_) {
+        if (complete_readouts_ >= 0) rcfg.complete_readouts = complete_readouts_;
+        rcfg.no_t_merge = no_t_merge_;
+        if (reorder_exact_k_ >= 0) rcfg.reorder_exact_k = reorder_exact_k_;
+    }
     if (group_mode_ > 0) {
         gstats.mode = group_mode_;
         if (use_h_gadget) {
@@ -899,9 +1177,11 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
             gstats.skip = "streaming reset/pauli_noise";
         } else {
             gstats = run_prepass_and_free_group_pass(
-                circuit_list, q_count, group_mode_, complete_readouts_, no_t_merge_,
-                prepass_mode_, &pstats);
+                circuit_list, q_count, group_mode_, rcfg,
+                prepass_mode_, &pstats,
+                capture_schedule_ ? &captured_sched : nullptr);
             if (gstats.ran) {
+                have_captured_sched = capture_schedule_;
                 q_count += gstats.n_aux;          // auxiliary q_stab qubits
                 mmt_count += gstats.n_aux;        // their measurements (into c_aux)
                 t_count = n_cs = n_ccz = 0;
@@ -1018,6 +1298,36 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
         res.group = gstats;
         res.prepass = pstats;
         if (gstats.ran) res.n_aux = gstats.n_aux;
+        if (capture_schedule_) {
+            if (have_captured_sched) {
+                res.schedule = captured_sched;
+            } else {
+                CompiledSchedule sc;
+                sc.schema = 1;
+                sc.q_in = q_count;
+                sc.q_out = q_count;
+                sc.mode = group_mode_;
+                sc.k_events = static_cast<int>(res.magic_blocks.size());
+                sc.magic_in = res.t_count;
+                sc.magic_out = res.t_count;
+                sc.rot_in = res.n_rot_input;
+                sc.rot_out = res.n_rot;
+                sc.prepass_winner = pstats.winner;
+                for (size_t idx_b = 0; idx_b < res.magic_blocks.size(); ++idx_b) {
+                    ScheduleEventInfo info;
+                    info.id = static_cast<int>(idx_b);
+                    info.scheduled_pos = static_cast<int>(idx_b);
+                    const auto& b = res.magic_blocks[idx_b];
+                    info.kind = (b.kind == GadgetKind::CS || b.kind == GadgetKind::CSdg) ? "cs"
+                              : (b.kind == GadgetKind::CCZ ? "ccz"
+                              : (b.kind == GadgetKind::Rot ? "rz" : "t_class"));
+                    info.block_size = b.size;
+                    sc.events.push_back(std::move(info));
+                }
+                res.schedule = std::move(sc);
+            }
+            res.has_schedule = true;
+        }
         if (!msi_file_loc.empty()) {
             std::string out_name = msi_file_name;
             if (out_name.size() < 5 || out_name.substr(out_name.size() - 5) != ".qasm")
@@ -1138,6 +1448,36 @@ MsiResult QuCirc::msi_circuit(const std::string& msi_file_loc,
     res.group = gstats;                                        // [2b P2]
     res.prepass = pstats;
     if (gstats.ran) res.n_aux = gstats.n_aux;
+    if (capture_schedule_) {
+        if (have_captured_sched) {
+            res.schedule = captured_sched;
+        } else {
+            CompiledSchedule sc;
+            sc.schema = 1;
+            sc.q_in = q_count;
+            sc.q_out = q_count;
+            sc.mode = group_mode_;
+            sc.k_events = static_cast<int>(res.magic_blocks.size());
+            sc.magic_in = res.t_count;
+            sc.magic_out = res.t_count;
+            sc.rot_in = res.n_rot_input;
+            sc.rot_out = res.n_rot;
+            sc.prepass_winner = pstats.winner;
+            for (size_t idx_b = 0; idx_b < res.magic_blocks.size(); ++idx_b) {
+                ScheduleEventInfo info;
+                info.id = static_cast<int>(idx_b);
+                info.scheduled_pos = static_cast<int>(idx_b);
+                const auto& b = res.magic_blocks[idx_b];
+                info.kind = (b.kind == GadgetKind::CS || b.kind == GadgetKind::CSdg) ? "cs"
+                          : (b.kind == GadgetKind::CCZ ? "ccz"
+                          : (b.kind == GadgetKind::Rot ? "rz" : "t_class"));
+                info.block_size = b.size;
+                sc.events.push_back(std::move(info));
+            }
+            res.schedule = std::move(sc);
+        }
+        res.has_schedule = true;
+    }
 
     // [2b, 2026-12-03] Free-gadget pass: delete free T/T† gadgets (output law unchanged).
     // [2b P2] Also the fallback of --free-groups when the group pass was skipped.

@@ -357,6 +357,9 @@ public:
         shot_idle_ctrl_coeff_ = 0.0;
     }
 
+    void begin_batch_round() override { inner_.begin_batch_round(); }
+    void end_batch_round() override { inner_.end_batch_round(); }
+
     void prepare(const MagicBlock& block) override {
         inner_.prepare(block);
         shot_clock_us_ += profile_.t_prep_us;

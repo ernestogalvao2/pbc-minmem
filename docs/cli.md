@@ -152,6 +152,9 @@ Controller, lifetime, and profiling options (default Task 1 or Task 2 --cap):
   --hw-report              Print/emit 5-platform timing & MaxAge/T2 scorecard (single pass)
   --pivot-policy P         Pivot qubit retirement: newest|lifo (default), oldest|fifo,
                            deadline, weighted, lookahead, or hw-aware
+  --batch-readout [M]      Parallel commuting-batch readout (Task 1 --mbqc): off (default),
+                           strict (in-order), or dag (bounded-window wave batching; bare flag = dag).
+                           Caps live width at sequential W_peak unless --target-width W is set
   --max-age K              Age threshold for --pivot-policy deadline (0 = unlimited)
   --age-weight L           Age weight lambda for --pivot-policy weighted (default: 1.0)
   --horizon H              Lookahead horizon 1..3 for --pivot-policy lookahead (default: 2)
@@ -160,6 +163,8 @@ Controller, lifetime, and profiling options (default Task 1 or Task 2 --cap):
   --target-width W         With --task1 --reorder, allow peak live register up to W
   --opt OBJ                With --task1 --reorder: width|area|max-age|cx|feedback-depth
   --min-area               With --reorder, accept equal-peak orders with smaller qubit-step area
+  --reorder-exact-k N      With --reorder, run exact bitmask DP when post-reduction K <= N (0..20, default: 0)
+  --export-schedule FILE   Write compiled adaptive PBC schedule IR (schema v1 JSON) to FILE
   --trace-shot FILE        Write shot-0 prepare/measure_release stream as JSONL
   --json FILE              Write structured JSON summary to FILE ('-' for stdout; logs go to stderr)
   --scratch                Copy input into an auto-cleaned temporary working directory

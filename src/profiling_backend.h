@@ -174,6 +174,16 @@ class ProfilingBackend final : public LiveBackend {
     int shot_max_batch_ = 0;
     int shot_max_causal_fb_depth_ = 0;
 
+    // Explicit parallel commuting-batch round tracking
+    bool in_batch_ = false;
+    int batch_round_reads_ = 0;
+    std::vector<int> slot_birth_round_;
+    uint64_t batch_rounds_total_ = 0;
+    uint64_t round_life_count_ = 0;
+    double round_life_sum_ = 0.0;
+    int round_life_max_ = 0;
+    std::vector<int> round_life_samples_;
+
     // Optional trace of shot 0 (first session with >=1 prepare or read)
     std::ofstream trace_out_;
     bool trace_enabled_ = false;
@@ -281,6 +291,9 @@ public:
         prev_read_gated_feedback_ = false;
         saw_read_in_shot_ = false;
         slot_birth_.clear();
+        slot_birth_round_.clear();
+        in_batch_ = false;
+        batch_round_reads_ = 0;
         cur_layer_used_slots_ = 0;
         cur_layer_causal_depth_ = -1;
         cur_layer_batch_ = 0;
@@ -289,6 +302,24 @@ public:
         shot_max_causal_fb_depth_ = 0;
         if (trace_enabled_ && !trace_done_) trace_active_ = true;
         ctrl_start_ = Clock::now();
+    }
+
+    void begin_batch_round() override {
+        inner_.begin_batch_round();
+        in_batch_ = true;
+        batch_round_reads_ = 0;
+    }
+
+    void end_batch_round() override {
+        if (in_batch_) {
+            in_batch_ = false;
+            if (batch_round_reads_ > 0) {
+                ++batch_rounds_total_;
+                if (batch_round_reads_ > shot_max_batch_) shot_max_batch_ = batch_round_reads_;
+            }
+            batch_round_reads_ = 0;
+        }
+        inner_.end_batch_round();
     }
 
     void prepare(const MagicBlock& block) override {
@@ -302,7 +333,10 @@ public:
         backend_sim_ns_ += static_cast<double>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(t_exit - t_enter).count());
 
-        for (int u = 0; u < block.size; ++u) slot_birth_.push_back(step_idx_);
+        for (int u = 0; u < block.size; ++u) {
+            slot_birth_.push_back(step_idx_);
+            slot_birth_round_.push_back(shot_parallel_layers_);
+        }
         prepared_qubits_ += static_cast<uint64_t>(block.size);
         peak_live_ = std::max(peak_live_, static_cast<int>(slot_birth_.size()));
 
@@ -368,22 +402,38 @@ public:
         const int cdepth = read.causal_depth;
         if (cdepth > shot_max_causal_fb_depth_) shot_max_causal_fb_depth_ = cdepth;
         if (cdepth > causal_fb_depth_max_) causal_fb_depth_max_ = cdepth;
-        const uint64_t touch = read.h | read.sh | read.controls |
-                               ((read.pivot >= 0 && read.pivot < 63) ? (uint64_t(1) << read.pivot) : 0ULL);
-        if (cur_layer_batch_ == 0 || cdepth != cur_layer_causal_depth_ ||
-            (touch & cur_layer_used_slots_) != 0) {
-            ++shot_parallel_layers_;
-            cur_layer_causal_depth_ = cdepth;
-            cur_layer_used_slots_ = 0;
-            cur_layer_batch_ = 0;
-        }
-        ++cur_layer_batch_;
-        cur_layer_used_slots_ |= touch;
-        if (cur_layer_batch_ > shot_max_batch_) shot_max_batch_ = cur_layer_batch_;
-        if (read.pivot >= 0 && read.pivot < 63) {
-            const uint64_t low_m = (uint64_t(1) << read.pivot) - 1ULL;
-            cur_layer_used_slots_ =
-                (cur_layer_used_slots_ & low_m) | ((cur_layer_used_slots_ >> 1) & ~low_m);
+        if (in_batch_) {
+            if (batch_round_reads_ == 0) ++shot_parallel_layers_;
+            ++batch_round_reads_;
+            if (batch_round_reads_ > shot_max_batch_) shot_max_batch_ = batch_round_reads_;
+            if (read.pivot >= 0 && read.pivot < static_cast<int>(slot_birth_round_.size())) {
+                const int age_r = std::max(1, shot_parallel_layers_ -
+                                              slot_birth_round_[static_cast<size_t>(read.pivot)]);
+                push_sample_int(round_life_samples_, round_life_count_, round_life_sum_,
+                                round_life_max_, age_r);
+                slot_birth_round_.erase(slot_birth_round_.begin() + read.pivot);
+            }
+        } else {
+            if (read.pivot >= 0 && read.pivot < static_cast<int>(slot_birth_round_.size())) {
+                slot_birth_round_.erase(slot_birth_round_.begin() + read.pivot);
+            }
+            const uint64_t touch = read.h | read.sh | read.controls |
+                                   ((read.pivot >= 0 && read.pivot < 63) ? (uint64_t(1) << read.pivot) : 0ULL);
+            if (cur_layer_batch_ == 0 || cdepth != cur_layer_causal_depth_ ||
+                (touch & cur_layer_used_slots_) != 0) {
+                ++shot_parallel_layers_;
+                cur_layer_causal_depth_ = cdepth;
+                cur_layer_used_slots_ = 0;
+                cur_layer_batch_ = 0;
+            }
+            ++cur_layer_batch_;
+            cur_layer_used_slots_ |= touch;
+            if (cur_layer_batch_ > shot_max_batch_) shot_max_batch_ = cur_layer_batch_;
+            if (read.pivot >= 0 && read.pivot < 63) {
+                const uint64_t low_m = (uint64_t(1) << read.pivot) - 1ULL;
+                cur_layer_used_slots_ =
+                    (cur_layer_used_slots_ & low_m) | ((cur_layer_used_slots_ >> 1) & ~low_m);
+            }
         }
 
         if (trace_active_) {
@@ -530,6 +580,12 @@ public:
             << ",\"max_parallel_batch\":" << max_parallel_batch_
             << ",\"qubit_lifetime_steps\":";
         detail::write_dist_json(out, life, false);
+        if (batch_rounds_total_ > 0 && round_life_count_ > 0) {
+            const auto rlife = detail::summarize_ints(
+                round_life_samples_, round_life_count_, round_life_sum_, round_life_max_);
+            out << ",\"qubit_lifetime_rounds\":";
+            detail::write_dist_json(out, rlife, false);
+        }
         out << ",\"offline_compile_ms\":" << std::fixed << std::setprecision(3)
             << offline_compile_ms_
             << ",\"backend_sim_ms\":" << (backend_sim_ns_ / 1e6)

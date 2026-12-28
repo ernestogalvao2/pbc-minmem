@@ -80,6 +80,19 @@ class HwReportBackend final : public LiveBackend {
     uint64_t shots_ = 0;
     bool in_shot_ = false;
 
+    // Parallel commuting-batch round state
+    struct BatchOp {
+        bool is_2q;
+        int a;
+        int b;
+    };
+    bool in_batch_ = false;
+    bool batch_had_prep_ = false;
+    int batch_width_ = 0;
+    std::vector<int> batch_cur_to_bslot_;
+    std::vector<int> batch_retired_bslots_;
+    std::vector<BatchOp> batch_ops_;
+
 public:
     explicit HwReportBackend(LiveBackend& inner,
                              std::vector<HardwareProfile> profiles = default_hardware_profiles())
@@ -100,6 +113,7 @@ public:
     void begin_shot() override {
         inner_.begin_shot();
         in_shot_ = true;
+        in_batch_ = false;
         ++shots_;
         for (auto& t : trackers_) {
             t.shot_base_us = 0.0;
@@ -108,8 +122,78 @@ public:
         }
     }
 
+    void begin_batch_round() override {
+        inner_.begin_batch_round();
+        in_batch_ = true;
+        batch_had_prep_ = false;
+        batch_width_ = trackers_.empty() ? 0 : static_cast<int>(trackers_[0].slot_birth.size());
+        batch_cur_to_bslot_.resize(static_cast<size_t>(batch_width_));
+        for (int s = 0; s < batch_width_; ++s) batch_cur_to_bslot_[static_cast<size_t>(s)] = s;
+        batch_retired_bslots_.clear();
+        batch_ops_.clear();
+    }
+
+    void end_batch_round() override {
+        if (in_batch_) {
+            in_batch_ = false;
+            if (!batch_retired_bslots_.empty()) {
+                for (auto& t : trackers_) {
+                    std::vector<double> qt(static_cast<size_t>(std::max(1, batch_width_)), 0.0);
+                    double max_qt = 0.0;
+                    for (const auto& op : batch_ops_) {
+                        if (!op.is_2q) {
+                            qt[static_cast<size_t>(op.a)] += t.prof.gate_1q_us;
+                            if (qt[static_cast<size_t>(op.a)] > max_qt)
+                                max_qt = qt[static_cast<size_t>(op.a)];
+                        } else {
+                            const double te = std::max(qt[static_cast<size_t>(op.a)],
+                                                       qt[static_cast<size_t>(op.b)]) +
+                                              t.prof.gate_2q_us;
+                            qt[static_cast<size_t>(op.a)] = te;
+                            qt[static_cast<size_t>(op.b)] = te;
+                            if (te > max_qt) max_qt = te;
+                        }
+                    }
+                    t.shot_base_us += max_qt + t.prof.readout_us + t.prof.link_rtt_us;
+                    ++t.shot_ctrl_steps;
+                    for (int bs : batch_retired_bslots_) {
+                        if (bs >= 0 && bs < static_cast<int>(t.slot_birth.size())) {
+                            const auto b = t.slot_birth[static_cast<size_t>(bs)];
+                            t.record_age(t.shot_base_us - b.base_us,
+                                         t.shot_ctrl_steps - b.ctrl_steps);
+                        }
+                    }
+                    std::vector<SlotBirth> next_sb;
+                    next_sb.reserve(batch_cur_to_bslot_.size());
+                    for (int bs : batch_cur_to_bslot_) {
+                        if (bs >= 0 && bs < static_cast<int>(t.slot_birth.size())) {
+                            next_sb.push_back(t.slot_birth[static_cast<size_t>(bs)]);
+                        }
+                    }
+                    t.slot_birth.swap(next_sb);
+                }
+            }
+            batch_retired_bslots_.clear();
+            batch_ops_.clear();
+            batch_cur_to_bslot_.clear();
+        }
+        inner_.end_batch_round();
+    }
+
     void prepare(const MagicBlock& block) override {
         inner_.prepare(block);
+        if (in_batch_) {
+            const bool first_prep = !batch_had_prep_;
+            batch_had_prep_ = true;
+            for (auto& t : trackers_) {
+                if (first_prep) t.shot_base_us += t.prof.prep_us;
+                for (int u = 0; u < block.size; ++u)
+                    t.slot_birth.push_back({t.shot_base_us, t.shot_ctrl_steps});
+            }
+            for (int u = 0; u < block.size; ++u)
+                batch_cur_to_bslot_.push_back(batch_width_++);
+            return;
+        }
         for (auto& t : trackers_) {
             t.shot_base_us += t.prof.prep_us;
             for (int u = 0; u < block.size; ++u)
@@ -119,6 +203,29 @@ public:
 
     int measure_release(const LiveRead& r) override {
         const int bit = inner_.measure_release(r);
+        if (in_batch_) {
+            const uint64_t m1q = r.h | r.sh;
+            uint64_t tm = m1q;
+            while (tm) {
+                const int s = __builtin_ctzll(tm);
+                tm &= tm - 1ULL;
+                if (s < static_cast<int>(batch_cur_to_bslot_.size()))
+                    batch_ops_.push_back({false, batch_cur_to_bslot_[static_cast<size_t>(s)], -1});
+            }
+            if (r.pivot >= 0 && r.pivot < static_cast<int>(batch_cur_to_bslot_.size())) {
+                const int piv_bs = batch_cur_to_bslot_[static_cast<size_t>(r.pivot)];
+                tm = r.controls;
+                while (tm) {
+                    const int s = __builtin_ctzll(tm);
+                    tm &= tm - 1ULL;
+                    if (s < static_cast<int>(batch_cur_to_bslot_.size()))
+                        batch_ops_.push_back({true, batch_cur_to_bslot_[static_cast<size_t>(s)], piv_bs});
+                }
+                batch_retired_bslots_.push_back(piv_bs);
+                batch_cur_to_bslot_.erase(batch_cur_to_bslot_.begin() + r.pivot);
+            }
+            return bit;
+        }
         const int n_1q = __builtin_popcountll(r.h | r.sh);
         const int n_cx = __builtin_popcountll(r.controls);
         for (auto& t : trackers_) {
