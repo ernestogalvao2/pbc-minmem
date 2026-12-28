@@ -1,10 +1,10 @@
 {
   "meta": {
-    "pbc_minmem_version": "PBC-MinMem 1.1.0",
-    "git_commit": "22b5d4a",
-    "git_dirty": true,
-    "binary_sha256": "a698d0ede57c21fee059a7460b87a9d2b728a13d329c18d36f6451e770c82ac9",
-    "dp_binary_sha256": "d0ec741cc17f631ed1a9fa4c2cd2e61d4d8ef22683f0de4ee6aa3689832301f5",
+    "pbc_minmem_version": "PBC-MinMem 1.0.0",
+    "git_commit": "c4ca893",
+    "git_dirty": false,
+    "binary_sha256": "cc24880b832a9e50e04ea52c6cac201de9af6b959cdee430b03db4f1905b31e7",
+    "dp_binary_sha256": "bb325eefc4cf7a2602737349f36b1ef96daca4114db9914c4825e8550f37ba90",
     "cpu": "Apple M4",
     "ncpu": 10,
     "ram_gb": 32.0,
@@ -12,7 +12,7 @@
     "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
     "python": "3.13.7",
     "power_source": "Now drawing from 'AC Power'",
-    "date": "2026-12-25 19:41:10"
+    "date": "2026-12-28 14:05:30"
   },
   "description": "Continuous-angle RUS structural boundary checks: Willow-inspired 64q (8x8) OTOC and Quantinuum-inspired 98q Haar-1Q RCS",
   "willow_64q_otoc": [
@@ -31,8 +31,8 @@
       "prepared_per_shot": 118.1,
       "parity_cx_per_shot": 142.1,
       "rus_failures": 0,
-      "compile_ms": 48.332,
-      "total_wall_s": 0.048886,
+      "compile_ms": 48.275,
+      "total_wall_s": 0.048834,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -68,8 +68,8 @@
       "prepared_per_shot": 21.3,
       "parity_cx_per_shot": 23.3,
       "rus_failures": 0,
-      "compile_ms": 22.795,
-      "total_wall_s": 0.022996,
+      "compile_ms": 23.797,
+      "total_wall_s": 0.023993,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -105,8 +105,8 @@
       "prepared_per_shot": 408.4,
       "parity_cx_per_shot": 596.4,
       "rus_failures": 0,
-      "compile_ms": 353.903,
-      "total_wall_s": 0.355877,
+      "compile_ms": 365.453,
+      "total_wall_s": 0.367485,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -142,8 +142,8 @@
       "prepared_per_shot": 33.6,
       "parity_cx_per_shot": 63.6,
       "rus_failures": 0,
-      "compile_ms": 149.064,
-      "total_wall_s": 0.149487,
+      "compile_ms": 149.433,
+      "total_wall_s": 0.149867,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -178,7 +178,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.164082,
+      "total_wall_s": 0.165291,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -208,7 +208,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.277922,
+      "total_wall_s": 0.281049,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -238,7 +238,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.274711,
+      "total_wall_s": 0.272982,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -268,7 +268,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.417849,
+      "total_wall_s": 0.421837,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -298,7 +298,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.417857,
+      "total_wall_s": 0.435531,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -328,7 +328,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.54555,
+      "total_wall_s": 0.541662,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -358,7 +358,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.428214,
+      "total_wall_s": 0.432129,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -388,7 +388,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.667506,
+      "total_wall_s": 0.681154,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -418,7 +418,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.473944,
+      "total_wall_s": 0.478484,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -448,7 +448,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.076407,
+      "total_wall_s": 0.076589,
       "flags": [
         "--mbqc",
         "--two-sided",
@@ -478,7 +478,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 1.103211,
+      "total_wall_s": 1.097406,
       "flags": [
         "--mbqc",
         "--reorder",
@@ -508,7 +508,7 @@
       "magic_in": null,
       "magic_out": null,
       "compile_ms": null,
-      "total_wall_s": 0.169145,
+      "total_wall_s": 0.172599,
       "flags": [
         "--mbqc",
         "--two-sided",

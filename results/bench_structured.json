@@ -20,7 +20,7 @@
         "peak_live": 21,
         "compiled_cx": 5160,
         "winner": "ssa",
-        "offline_compile_ms": 4332.56,
+        "offline_compile_ms": 4500.41,
         "shots_wall_ms": null
       }
     },
@@ -41,7 +41,7 @@
         "peak_live": 16,
         "compiled_cx": 2677,
         "winner": "ssa",
-        "offline_compile_ms": 2402.55,
+        "offline_compile_ms": 2581.15,
         "shots_wall_ms": null
       }
     },
@@ -62,8 +62,8 @@
         "peak_live": 7,
         "compiled_cx": 626,
         "winner": "baseline",
-        "offline_compile_ms": 68.38,
-        "shots_wall_ms": 16.24
+        "offline_compile_ms": 63.02,
+        "shots_wall_ms": 16.54
       }
     },
     {
@@ -83,8 +83,8 @@
         "peak_live": 4,
         "compiled_cx": 98,
         "winner": "baseline",
-        "offline_compile_ms": 22.55,
-        "shots_wall_ms": 13.5
+        "offline_compile_ms": 24.26,
+        "shots_wall_ms": 13.73
       }
     },
     {
@@ -104,8 +104,8 @@
         "peak_live": 6,
         "compiled_cx": 854,
         "winner": "baseline",
-        "offline_compile_ms": 269.3,
-        "shots_wall_ms": 43.69
+        "offline_compile_ms": 272.72,
+        "shots_wall_ms": 44.22
       }
     },
     {
@@ -125,8 +125,8 @@
         "peak_live": 2,
         "compiled_cx": 33,
         "winner": "resynth",
-        "offline_compile_ms": 132.44,
-        "shots_wall_ms": 2.59
+        "offline_compile_ms": 132.56,
+        "shots_wall_ms": 2.7
       }
     },
     {
@@ -146,7 +146,7 @@
         "peak_live": 10,
         "compiled_cx": 275,
         "winner": "resynth",
-        "offline_compile_ms": 54.69,
+        "offline_compile_ms": 60.34,
         "shots_wall_ms": null
       }
     },
@@ -167,7 +167,7 @@
         "peak_live": 17,
         "compiled_cx": 267,
         "winner": "resynth",
-        "offline_compile_ms": 153.71,
+        "offline_compile_ms": 151.28,
         "shots_wall_ms": null
       }
     },
@@ -188,7 +188,7 @@
         "peak_live": 3,
         "compiled_cx": 3,
         "winner": "baseline",
-        "offline_compile_ms": 9.32,
+        "offline_compile_ms": 9.39,
         "shots_wall_ms": 1.29
       }
     },
@@ -209,8 +209,8 @@
         "peak_live": 0,
         "compiled_cx": 0,
         "winner": "resynth",
-        "offline_compile_ms": 1.87,
-        "shots_wall_ms": 0.32
+        "offline_compile_ms": 1.88,
+        "shots_wall_ms": 0.31
       }
     },
     {
@@ -230,8 +230,8 @@
         "peak_live": 12,
         "compiled_cx": 2323,
         "winner": "resynth",
-        "offline_compile_ms": 5594.6,
-        "shots_wall_ms": 208.35
+        "offline_compile_ms": 5776.15,
+        "shots_wall_ms": 210.71
       }
     },
     {
@@ -251,7 +251,7 @@
         "peak_live": 1,
         "compiled_cx": 1,
         "winner": "resynth",
-        "offline_compile_ms": 6.11,
+        "offline_compile_ms": 6.08,
         "shots_wall_ms": 0.62
       }
     },
@@ -272,7 +272,7 @@
         "peak_live": 15,
         "compiled_cx": 1134,
         "winner": "ssa+resynth",
-        "offline_compile_ms": 110.85,
+        "offline_compile_ms": 109.26,
         "shots_wall_ms": null
       }
     },
@@ -293,8 +293,8 @@
         "peak_live": 11,
         "compiled_cx": 515,
         "winner": "resynth",
-        "offline_compile_ms": 39.17,
-        "shots_wall_ms": 28.17
+        "offline_compile_ms": 40.27,
+        "shots_wall_ms": 28.35
       }
     }
   ]

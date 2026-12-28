@@ -28,7 +28,7 @@ By default, every benchmark script writes under `build/` so archived datasets in
 - `bench_readout_only_m1.json`: Opt-in single-readout (`m=1`) Clifford+$T$ `--readout-only-m1` benchmarks head-to-head against standard Task 1 (`--reorder --complete-readouts joint`) and Task 2 `--cap` (`--adaptive --opt-sampling`, $\varepsilon=0.05$, $99\%$ confidence), recording $d_X$, width reductions, $\Lambda$, sample counts, `live_max`, `fair_dropped`, fallback status, wall times, and two-sample `z_score` checks (`--section readout_only_m1`).
 - `bench_structured.json`, `bench_aqft_scaling.json`, `bench_continuous_boundaries.json`: Curated 14-fixture structured-circuit benchmarks (`examples/structured_checks.py`, Table 8), 20-row catalytic phase-gradient AQFT $(n,b)$ width-scaling sweep (Table 9), and continuous-angle RUS boundary sweeps for Willow-inspired 64q OTOC and Quantinuum-inspired 98q RCS (`--section boundaries`).
 
-> **Provenance note:** The tracked `results/*.json` release snapshots were captured on the pre-consolidation commit `22b5d4a` (where the internal development version string was `1.1.0` prior to consolidating the debut public release as `v1.0.0`); the benchmarked core algorithms are unchanged and all tables in `docs/PBC-MinMem.pdf` match these archived snapshots directly.
+> **Provenance note:** All tracked `results/*.json` release snapshots were generated cleanly on AC power from the `v1.0.0` release code commit `c4ca893` (`PBC-MinMem 1.0.0`, `git_dirty: false`, binary SHA-256 `cc24880b832a...`), and all benchmark tables in `docs/PBC-MinMem.pdf` match these archived snapshots directly.
 
 ## Published hardware-circuit generators (`benchmarks/hero/`)
 
