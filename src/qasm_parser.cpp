@@ -712,27 +712,38 @@ ValidatedCircuit validate_and_canonicalize(const std::vector<SourceStmt>& stmts,
             std::string gname = body.substr(0, lp);
             auto ptoks = split_args(std::string_view(body).substr(lp + 1, rp - lp - 1));
             double px = 0.0, py = 0.0, pz = 0.0;
-            try {
-                if (gname == "pauli_noise") {
-                    if (ptoks.size() != 3)
-                        throw NonCliffordTGenInputError(loc + ": pauli_noise expects 3 probabilities in '" + body + "'");
-                    px = std::stod(ptoks[0]); py = std::stod(ptoks[1]); pz = std::stod(ptoks[2]);
-                } else {
-                    if (ptoks.size() != 1)
-                        throw NonCliffordTGenInputError(loc + ": " + gname + " expects 1 probability in '" + body + "'");
-                    double p = std::stod(ptoks[0]);
-                    if (gname == "x_err") px = p;
-                    else if (gname == "y_err") py = p;
-                    else if (gname == "z_err") pz = p;
-                    else { px = py = pz = p / 3.0; }
+            auto parse_strict_prob = [&](const std::string& raw) -> double {
+                const std::string s = trim_ws(raw);
+                if (s.empty())
+                    throw NonCliffordTGenInputError(loc + ": empty probability in '" + body + "'");
+                size_t pos = 0;
+                double v = 0.0;
+                try {
+                    v = std::stod(s, &pos);
+                } catch (const std::exception&) {
+                    throw NonCliffordTGenInputError(loc + ": invalid numeric probability '" + s + "' in '" + body + "'");
                 }
-            } catch (const NonCliffordTGenInputError&) {
-                throw;
-            } catch (const std::exception&) {
-                throw NonCliffordTGenInputError(loc + ": invalid numeric probability in '" + body + "'");
+                if (pos != s.size() || !std::isfinite(v))
+                    throw NonCliffordTGenInputError(loc + ": invalid numeric probability '" + s + "' in '" + body + "'");
+                return v;
+            };
+            if (gname == "pauli_noise") {
+                if (ptoks.size() != 3)
+                    throw NonCliffordTGenInputError(loc + ": pauli_noise expects 3 probabilities in '" + body + "'");
+                px = parse_strict_prob(ptoks[0]);
+                py = parse_strict_prob(ptoks[1]);
+                pz = parse_strict_prob(ptoks[2]);
+            } else {
+                if (ptoks.size() != 1)
+                    throw NonCliffordTGenInputError(loc + ": " + gname + " expects 1 probability in '" + body + "'");
+                double p = parse_strict_prob(ptoks[0]);
+                if (gname == "x_err") px = p;
+                else if (gname == "y_err") py = p;
+                else if (gname == "z_err") pz = p;
+                else { px = py = pz = p / 3.0; }
             }
             if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(pz) ||
-                px < -1e-12 || py < -1e-12 || pz < -1e-12 || (px + py + pz) > 1.0 + 1e-9) {
+                px < 0.0 || py < 0.0 || pz < 0.0 || (px + py + pz) > 1.0 + 1e-12) {
                 throw NonCliffordTGenInputError(loc + ": invalid Pauli noise probabilities in '" + body + "'");
             }
             std::string rest = trim_ws(std::string_view(body).substr(rp + 1));

@@ -107,8 +107,8 @@ def main():
         # Deterministic exact output check on EA-scrambled MM# Hidden Shift
         if fn == "ea_mm_cubic_n10.qasm":
             hist = d_aut.get("histogram", {})
-            require(len(hist) == 1 and sum(hist.values()) == shots,
-                    f"{fn}: expected deterministic single bitstring, got {hist}")
+            require(hist == {"0010000010": shots},
+                    f"{fn}: expected deterministic secret shift {{'0010000010': {shots}}}, got {hist}")
 
         rows.append({
             "fixture": fn,

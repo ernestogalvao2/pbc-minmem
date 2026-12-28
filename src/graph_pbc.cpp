@@ -549,6 +549,11 @@ PbcResult run_pbc_o1_prebuilt(const std::string& file_loc,
         msi_here = qc.msi_circuit(file_loc, msi_file_name, use_h_gadget);
     }
     const MsiResult& msi = prebuilt ? *prebuilt : msi_here;
+    if (msi_has_direct_sim_ops(msi)) {
+        throw std::invalid_argument(
+            "direct rotations (--sim-direct-rz), mid-circuit reset, and stochastic Pauli noise "
+            "are incompatible with --o1 (use default Task 1 --mbqc)");
+    }
 
     int q_count  = msi.q_count;
     int t_count  = msi.t_count;

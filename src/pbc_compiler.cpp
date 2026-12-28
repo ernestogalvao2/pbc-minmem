@@ -2551,6 +2551,10 @@ MbqcPrefix build_mbqc_prefix(const MbqcPattern& pattern) {
             case 's': pref.tab.backward_s(g.a); break;
             case 'd': pref.tab.backward_sdg(g.a); break;
             case 'c': pref.tab.backward_cx(g.a, g.b); break;
+            default:
+                throw std::invalid_argument(
+                    std::string("unsupported direct-simulation gate '") + g.op +
+                    "' in legacy MBQC prefix executor (requires default CompactTableau)");
         }
     }
     pref.gate_end = gk;
@@ -2711,6 +2715,10 @@ static ShotResult run_one_shot_mbqc_impl(
                 state.q_fb_depth[tb] = d;
                 break;
             }
+            default:
+                throw std::invalid_argument(
+                    std::string("unsupported direct-simulation gate '") + g.op +
+                    "' in legacy MBQC executor (requires default CompactTableau)");
         }
     };
 
@@ -2917,6 +2925,45 @@ static ShotResult run_one_shot_mbqc(
                                   ws, prefix, compute_stats);
 }
 
+bool msi_has_direct_sim_ops(const MsiResult& msi) {
+    for (const auto& line : msi.circuit_list) {
+        if (starts_with(line, "rz(") || starts_with(line, "reset ") ||
+            starts_with(line, "pauli_noise(")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void write_b8_shots(const std::string& b8_path,
+                           const std::vector<ShotResult>& shot_results,
+                           int shots) {
+    if (b8_path.empty() || shot_results.empty()) return;
+    std::ofstream b8(b8_path, std::ios::binary | std::ios::trunc);
+    if (!b8.is_open()) {
+        throw std::runtime_error("Cannot open --out-b8 file: " + b8_path);
+    }
+    const size_t n_bits = shot_results[0].outcome_str.size();
+    const size_t n_bytes = (n_bits + 7) / 8;
+    std::vector<uint8_t> buf(n_bytes, 0);
+    for (int shot = 0; shot < shots; ++shot) {
+        std::fill(buf.begin(), buf.end(), uint8_t(0));
+        const std::string& s = shot_results[shot].outcome_str;
+        for (size_t b = 0; b < s.size(); ++b) {
+            if (s[b] == '1') buf[b >> 3] |= static_cast<uint8_t>(1u << (b & 7));
+        }
+        b8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(n_bytes));
+        if (!b8.good()) {
+            throw std::runtime_error("Failed writing --out-b8 file: " + b8_path);
+        }
+    }
+    b8.flush();
+    b8.close();
+    if (b8.fail()) {
+        throw std::runtime_error("Failed closing --out-b8 file: " + b8_path);
+    }
+}
+
 // ---------- run_pbc ----------
 
 // Run one PBC shot and return its result. Pure function — no shared state.
@@ -3098,6 +3145,10 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
         throw std::runtime_error("--sv-mode eager needs " + std::to_string(msi.t_count + 1) +
                                  " dense qubits, more than " + std::to_string(COMPRESSED_MAX_LIVE) +
                                  " (use compressed or --dummy)");
+    if (msi_has_direct_sim_ops(msi))
+        throw std::invalid_argument(
+            "direct rotations (--sim-direct-rz), mid-circuit reset, and stochastic Pauli noise "
+            "require default Task 1 CompactTableau (--mbqc, compressed mode, without --legacy-string)");
     const auto& clifford = msi.circuit_list;
     int q_count = msi.q_count;
     int t_count = msi.t_count;
@@ -3188,23 +3239,7 @@ PbcResult run_pbc_prebuilt(const std::string& file_loc,
     int skel_mismatch = 0;                                // [P5]
     const bool rus = msi.n_rus_qubits > 0;
     const std::string& b8_path = out_b8_path_default();
-    if (!b8_path.empty() && !shot_results.empty()) {
-        std::ofstream b8(b8_path, std::ios::binary);
-        if (!b8.is_open()) {
-            throw std::runtime_error("Cannot open --out-b8 file: " + b8_path);
-        }
-        const size_t n_bits = shot_results[0].outcome_str.size();
-        const size_t n_bytes = (n_bits + 7) / 8;
-        std::vector<uint8_t> buf(n_bytes, 0);
-        for (int shot = 0; shot < shots; ++shot) {
-            std::fill(buf.begin(), buf.end(), uint8_t(0));
-            const std::string& s = shot_results[shot].outcome_str;
-            for (size_t b = 0; b < s.size(); ++b) {
-                if (s[b] == '1') buf[b >> 3] |= static_cast<uint8_t>(1u << (b & 7));
-            }
-            b8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(n_bytes));
-        }
-    }
+    write_b8_shots(b8_path, shot_results, shots);
 
     for (int shot = 0; shot < shots; ++shot) {
         const auto& sr = shot_results[shot];
@@ -3874,7 +3909,18 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     const bool use_compact = (greedy_order < 0) &&
                              (paths_to_file <= 0) &&
                              (dummy || sv_eff == SvMode::Compressed);
+    if (pattern.direct_sim_ops && !use_compact) {
+        throw std::invalid_argument(
+            "direct rotations (--sim-direct-rz), mid-circuit reset, and stochastic Pauli noise "
+            "require default CompactTableau execution (incompatible with --greedy-order, --paths, "
+            "and --sv-mode eager/lazy)");
+    }
     const bool sv_fp32 = exec_cfg.sv_fp32;
+    if (sv_fp32 && !use_compact) {
+        throw std::invalid_argument(
+            "--sv-fp32 requires default CompactTableau compressed CPU execution "
+            "(incompatible with --greedy-order, --paths, and --sv-mode eager/lazy)");
+    }
     const int live_cap = backend ? std::min(LIVE_BACKEND_MAX_LIVE, backend->max_live_qubits())
                                  : (sv_fp32 ? 30 : COMPRESSED_MAX_LIVE);
 
@@ -4024,23 +4070,7 @@ PbcResult run_pbc_mbqc_prebuilt(const std::string& file_loc,
     int skel_mismatch = 0;                                // [P5]
     const bool rus = msi.n_rus_qubits > 0;
     const std::string& b8_path = exec_cfg.out_b8_path;
-    if (!b8_path.empty() && !shot_results.empty()) {
-        std::ofstream b8(b8_path, std::ios::binary);
-        if (!b8.is_open()) {
-            throw std::runtime_error("Cannot open --out-b8 file: " + b8_path);
-        }
-        const size_t n_bits = shot_results[0].outcome_str.size();
-        const size_t n_bytes = (n_bits + 7) / 8;
-        std::vector<uint8_t> buf(n_bytes, 0);
-        for (int shot = 0; shot < shots; ++shot) {
-            std::fill(buf.begin(), buf.end(), uint8_t(0));
-            const std::string& s = shot_results[shot].outcome_str;
-            for (size_t b = 0; b < s.size(); ++b) {
-                if (s[b] == '1') buf[b >> 3] |= static_cast<uint8_t>(1u << (b & 7));
-            }
-            b8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(n_bytes));
-        }
-    }
+    write_b8_shots(b8_path, shot_results, shots);
 
     for (int shot = 0; shot < shots; ++shot) {
         const auto& sr = shot_results[shot];

@@ -43,6 +43,15 @@ Task 1 options (PBC compilation + simulation):
   --allow-rus-failure
                      Exit 0 instead of 2 on physical runs when bounded RUS ladders
                      incur failures (Task 1) or eps_sys >= precision (Task 2)
+  --sim-direct-rz    Opt-in classical simulation mode (Task 1 CompactTableau): inject
+                     rz(theta), t, and tdg deterministically onto the compressed live
+                     statevector without 20-rung RUS ladders (zero RUS error, -1 live
+                     qubit on surface/QLDPC codes; supports native reset and per-shot
+                     Pauli noise x_err/y_err/z_err/depol1/pauli_noise)
+  --sv-fp32          Use single-precision std::complex<float> in CompactTableau's
+                     compressed live statevector (2x less RAM, raises live cap to 30)
+  --out-b8 FILE      Write Task 1 shot bitstrings in Stim-compatible bit-packed .b8
+                     format (LSB-first per shot) for PyMatching / ldpc ingestion
   --free-gadgets     Delete free T/T† gadgets before compiling (output law unchanged);
                      Task 1 also reduces CS/CCZ blocks with a free qubit to Clifford +
                      Z measurement. No rotations (use --free-groups). Any Task 1
@@ -150,6 +159,8 @@ Controller, lifetime, and profiling options (default Task 1 or Task 2 --cap):
   --protect-k K            Top-K feedback reads for --mitigate protect-k (default: 3)
   --profile-latency        Measure offline compile, inter-step classical latency, and qubit lifetimes
   --hw-report              Print/emit 5-platform timing & MaxAge/T2 scorecard (single pass)
+  --ctrl-step-us F         Pin per-read classical controller step (us, >= 0) for deterministic
+                           --hw-report / routed reports (default: measured p50, or 0 if no inter-step waits)
   --pivot-policy P         Pivot qubit retirement: newest|lifo (default), oldest|fifo,
                            deadline, weighted, lookahead, or hw-aware
   --batch-readout [M]      Parallel commuting-batch readout (Task 1 --mbqc): off (default),

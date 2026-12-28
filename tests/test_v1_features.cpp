@@ -548,8 +548,109 @@ static void test_batch_readout_exact_and_hw_gain() {
     o_noisy.batch_readout = 2;
     char* js_noisy_c = pbc_run_task1_qasm_json(qasm_ccz.c_str(), &o_noisy, &err);
     assert(js_noisy_c != nullptr && err == nullptr);
-    assert(std::string(js_noisy_c).find("\"batch_readout\":\"dag\"") != std::string::npos);
+    const std::string js_noisy_s(js_noisy_c);
+    assert(js_noisy_s.find("\"batch_readout\":\"dag\"") != std::string::npos);
+    assert(js_noisy_s.find("\"result_kind\":\"noisy\"") != std::string::npos);
+    assert(js_noisy_s.find("\"noisy_report\":{") != std::string::npos);
     pbc_free_string(js_noisy_c);
+
+    PASS();
+}
+
+static void test_review_guards_s1_to_s6() {
+    TEST("Release guards S1-S6: strict prob parsing, C ABI conflicts, noisy provenance, static search_limited");
+    const std::string hth =
+        "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[1];\ncreg c[1];\n"
+        "h q[0];\nt q[0];\nh q[0];\nmeasure q[0] -> c[0];\n";
+
+    // S3: reject partial numeric tokens like 1/2 and 0.5abc in Pauli noise channels.
+    for (const char* bad : {"x_err(1/2) q[0];\n", "x_err(0.5abc) q[0];\n", "x_err(-0.1) q[0];\n",
+                            "pauli_noise(0.5,0.5,0.2) q[0];\n", "depol1(1.5) q[0];\n"}) {
+        const std::string q = std::string("OPENQASM 2.0;\nqreg q[1];\ncreg c[1];\nt q[0];\n") +
+                              bad + "measure q[0] -> c[0];\n";
+        bool threw = false;
+        try {
+            QuCirc qc = QuCirc::from_text(q);
+            (void)qc.verify_input_circuit();
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        assert(threw);
+    }
+
+    // S5: readout_only_m1 must reject hw_report / reference_backend / compiled handle.
+    char* err = nullptr;
+    {
+        PbcTask1Options o = pbc_default_task1_options();
+        o.shots = 64;
+        o.seed = 7u;
+        o.readout_only_m1 = 1;
+        o.hw_report = 1;
+        char* js = pbc_run_task1_qasm_json(hth.c_str(), &o, &err);
+        assert(js == nullptr && err != nullptr);
+        pbc_free_string(err);
+        err = nullptr;
+    }
+    {
+        PbcTask1Options o = pbc_default_task1_options();
+        o.shots = 64;
+        o.seed = 7u;
+        o.readout_only_m1 = 1;
+        o.reference_backend = 1;
+        char* js = pbc_run_task1_qasm_json(hth.c_str(), &o, &err);
+        assert(js == nullptr && err != nullptr);
+        pbc_free_string(err);
+        err = nullptr;
+    }
+    {
+        PbcTask1Options o = pbc_default_task1_options();
+        o.shots = 64;
+        o.seed = 7u;
+        o.noisy_backend = 1;
+        o.p1_depol = 0.0;
+        o.p2_depol = 0.0;
+        o.p_meas = 0.0;
+        char* js = pbc_run_task1_qasm_json(hth.c_str(), &o, &err);
+        assert(js != nullptr && err == nullptr);
+        const std::string s(js);
+        assert(s.find("\"result_kind\":\"noisy\"") != std::string::npos);
+        assert(s.find("\"backend\":\"noisy\"") != std::string::npos);
+        assert(s.find("\"noisy_report\":{") != std::string::npos);
+        pbc_free_string(js);
+    }
+    // S5: compiled handle must reject readout_only_m1 instead of silently ignoring it.
+    {
+        PbcTask1Options oc = pbc_default_task1_options();
+        PbcCompiledCircuit* handle = pbc_compile_qasm(hth.c_str(), &oc, &err);
+        assert(handle != nullptr && err == nullptr);
+        PbcTask1Options orun = pbc_default_task1_options();
+        orun.shots = 32;
+        orun.readout_only_m1 = 1;
+        char* js = pbc_run_compiled_task1_json(handle, &orun, nullptr, &err);
+        assert(js == nullptr && err != nullptr);
+        pbc_free_string(err);
+        err = nullptr;
+        pbc_free_compiled(handle);
+    }
+    // S6: adaptive cap search narrowing reports search_limited (not infeasible) when static exists at higher v.
+    {
+        std::ifstream f("tests/cap/e2e_ising6x3.qasm");
+        assert(f.is_open());
+        std::string q((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        PbcTask2CapOptions o2 = pbc_default_task2_cap_options();
+        o2.cap = 2;
+        o2.adaptive = 1;
+        o2.opt_sampling = 1;
+        o2.precision = 0.05;
+        o2.confidence = 0.99;
+        o2.seed = 7u;
+        char* js = pbc_run_task2_cap_qasm_json(q.c_str(), &o2, &err);
+        assert(js != nullptr && err == nullptr);
+        const std::string s(js);
+        assert(s.find("\"static_samples_ref_status\":\"search_limited\"") != std::string::npos);
+        assert(s.find("\"static_samples_ref_max_v\":") != std::string::npos);
+        pbc_free_string(js);
+    }
 
     PASS();
 }
@@ -563,6 +664,7 @@ int main() {
     test_c_abi_version_and_struct_size_guard();
     test_c_abi_callback_backend_and_compile_once();
     test_batch_readout_exact_and_hw_gain();
+    test_review_guards_s1_to_s6();
     std::cout << "\n" << tests_passed << "/" << tests_run << " tests passed." << std::endl;
     return (tests_passed == tests_run) ? 0 : 1;
 }

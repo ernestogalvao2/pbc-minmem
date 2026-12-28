@@ -332,7 +332,8 @@ struct CapResult {
     double adaptive_l1_local = 0.0; // sum of |c_lambda| on local (leaf_reg == 0) leaves
     double adaptive_w_max = 1.0; // exact W_max = max_lambda prod_{j in V_lambda} l1_j
     int64_t static_samples_ref = 0; // static Hoeffding/ZS sample count for comparison (0 if not ok)
-    std::string static_samples_ref_status = "not_computed"; // "ok", "infeasible", "overflow", "not_computed"
+    std::string static_samples_ref_status = "not_computed"; // "ok", "search_limited", "infeasible", "overflow", "not_computed"
+    int static_samples_ref_max_v = 0; // effective max-v budget searched for static_samples_ref
     int n_compiled = 0;          // distinct sample circuits compiled
     int n_blocks_lowered = 0;    // physical CS/CCZ block instances lowered to 3-T/7-T across compiled samples
     int live_max = 0;            // largest live register across all executed shots (and probes)

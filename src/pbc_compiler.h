@@ -118,6 +118,7 @@ int& batch_width_cap_default();
 
 bool& sv_fp32_default();
 std::string& out_b8_path_default();
+bool msi_has_direct_sim_ops(const MsiResult& msi);
 int& pivot_max_age_default();
 double& pivot_age_weight_default();
 int& pivot_horizon_default();

@@ -68,6 +68,10 @@ def prepare_metadata_for_build_wheel(
     out.mkdir(parents=True, exist_ok=True)
     (out / "METADATA").write_text(_metadata_text(), encoding="utf-8")
     (out / "WHEEL").write_text(_wheel_file_text(), encoding="utf-8")
+    for notice_name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        src = ROOT / notice_name
+        if src.exists():
+            (out / notice_name).write_bytes(src.read_bytes())
     return dist_info
 
 
@@ -99,9 +103,11 @@ def build_wheel(
         _add(LIB_NAME, lib_path.read_bytes(), 0o755)
         _add(f"{dist_info}/METADATA", _metadata_text().encode("utf-8"))
         _add(f"{dist_info}/WHEEL", _wheel_file_text().encode("utf-8"))
-        lic = ROOT / "LICENSE"
-        if lic.exists():
-            _add(f"{dist_info}/LICENSE", lic.read_bytes())
+        for notice_name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            src = ROOT / notice_name
+            if not src.exists():
+                raise FileNotFoundError(f"Required license/notice file missing: {src}")
+            _add(f"{dist_info}/{notice_name}", src.read_bytes())
         rec_name = f"{dist_info}/RECORD"
         records.append(f"{rec_name},,\n")
         zf.writestr(rec_name, "".join(records).encode("utf-8"))

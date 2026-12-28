@@ -846,6 +846,32 @@ int main(int argc, char* argv[]) {
         }
         const bool want_profiler = profile_latency || hw_report || !trace_shot_path.empty();
         const bool want_backend = reference || null_backend || noisy_backend || want_routed || want_profiler;
+        if (!task1) {
+            if (sim_direct_rz)
+                throw std::invalid_argument("--sim-direct-rz is a Task 1 CPU simulator option only (not supported in Task 2)");
+            if (sv_fp32)
+                throw std::invalid_argument("--sv-fp32 is a Task 1 CPU simulator option only (not supported in Task 2)");
+            if (!out_b8_path.empty())
+                throw std::invalid_argument("--out-b8 is a Task 1 option only (not supported in Task 2)");
+        } else {
+            const bool compact_cpu_eligible =
+                use_mbqc && !use_o1 && !use_legacy_string &&
+                greedy_order < 0 && paths_to_file <= 0 &&
+                (sv_mode == SvMode::Auto || sv_mode == SvMode::Compressed);
+            if (sim_direct_rz && (!compact_cpu_eligible || want_backend || readout_only_m1))
+                throw std::invalid_argument(
+                    "--sim-direct-rz requires default Task 1 CompactTableau (--mbqc) CPU execution "
+                    "(incompatible with --legacy-string, --o1, --greedy-order, --paths, --sv-mode eager/lazy, "
+                    "--readout-only-m1, and live/profiling backends)");
+            if (sv_fp32 && (!compact_cpu_eligible || want_backend || readout_only_m1))
+                throw std::invalid_argument(
+                    "--sv-fp32 requires default Task 1 CompactTableau (--mbqc) compressed CPU execution "
+                    "(incompatible with --legacy-string, --o1, --greedy-order, --paths, --sv-mode eager/lazy, "
+                    "--readout-only-m1, and live/profiling backends)");
+            if (!out_b8_path.empty() && (readout_only_m1 || use_o1 || null_backend))
+                throw std::invalid_argument(
+                    "--out-b8 cannot be combined with --readout-only-m1, --o1, or --null-backend");
+        }
         if (readout_only_m1 && want_backend)
             throw std::invalid_argument("--readout-only-m1 cannot be combined with live/profiling backends");
         if (want_backend && (num_threads != 1 || dummy || use_o1 ||
@@ -1412,6 +1438,8 @@ int main(int argc, char* argv[]) {
                    << ",\"min_area\":" << (min_area ? "true" : "false")
                    << ",\"pivot_policy\":\"" << pivot_policy_name(pivot_policy) << "\""
                    << ",\"batch_readout\":\"" << batch_readout_name(batch_readout) << "\""
+                   << ",\"sim_direct_rz\":" << (sim_direct_rz ? "true" : "false")
+                   << ",\"sv_fp32\":" << (sv_fp32 ? "true" : "false")
                    << ",\"max_age\":" << pivot_max_age
                    << ",\"age_weight\":" << pivot_age_weight
                    << ",\"horizon\":" << pivot_horizon
@@ -1463,6 +1491,12 @@ int main(int argc, char* argv[]) {
                        << ",\"resynth_todd_clusters\":" << pp.resynth_todd_clusters
                        << ",\"candidates_tried\":" << pp.candidates_tried
                        << ",\"prepass_ms\":" << std::setprecision(3) << pp.prepass_ms << "}";
+                }
+                if (!out_b8_path.empty()) {
+                    js << ",\"out_b8\":{\"path\":\"" << json_escape(out_b8_path) << "\""
+                       << ",\"format\":\"b8\",\"bit_order\":\"measure_order_lsb0\""
+                       << ",\"shots\":" << shots
+                       << ",\"synthetic\":" << (dummy ? "true" : "false") << "}";
                 }
                 if (!null_backend) {
                     js << ",\"histogram\":{";
@@ -1830,6 +1864,8 @@ int main(int argc, char* argv[]) {
                    << ",\"samples\":" << r.nr_samples
                    << ",\"static_samples_ref\":" << r.static_samples_ref
                    << ",\"static_samples_ref_status\":\"" << json_escape(r.static_samples_ref_status) << "\""
+                   << ",\"static_samples_ref_max_v\":" << r.static_samples_ref_max_v
+                   << ",\"execution_method\":\"" << (r.ro_exact_mean ? "exact_fourier" : "sampled") << "\""
                    << ",\"l1_norm\":" << r.l1_norm
                    << ",\"rus_cap\":" << r.rus_cap_used
                    << ",\"rus_max_ladders\":" << r.rus_max_ladders

@@ -4517,6 +4517,8 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
 
     QuCirc qc(file_loc, circuit);
     const VerifyResult vr = qc.verify_input_circuit();
+    if (vr.has_reset || vr.has_pauli_noise)
+        throw std::invalid_argument("--cap: Task 2 does not support mid-circuit reset or stochastic Pauli noise gates");
     if (vr.mmt_count != 1)
         throw std::runtime_error("--cap: Task 2 needs exactly one readout measurement");
     const int n = vr.q_count;
@@ -5137,8 +5139,9 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
     // Build static robust selection (also try cost-aware / beam-guided / hw-aware greedy)
     Selection sel;
     sel.reg = res.reg_base;
+    int rob_lim = opt.max_v;
+    bool static_search_limited = false;
     if (res.reg_base > opt.cap) {
-        int rob_lim = opt.max_v;
         if (use_adapt && !hw_ptr && best_adapt_ew2 >= 1.0) {
             if (!M.has_non_t()) {
                 int lg = 0;
@@ -5152,6 +5155,7 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
                     rob_lim = std::min(opt.max_v, std::max(1, bound_v));
                 }
             }
+            static_search_limited = (rob_lim < opt.max_v);
         }
         sel = opt.ctrl_identity_select ? select_identity(M, order, opt.cap, low_phys)
                                        : select_robust(M, order, opt.cap, rob_lim, false, low_phys, hw_ptr);
@@ -5232,7 +5236,7 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
 
     int64_t static_N = 0;
     bool static_valid = (opt.ctrl_identity_select || sel.reg <= opt.cap);
-    std::string static_status = static_valid ? "ok" : "infeasible";
+    std::string static_status = static_valid ? "ok" : (static_search_limited ? "search_limited" : "infeasible");
     if (static_valid) {
         const double l1sq_s = static_l1sq(sel.V);
         try {
@@ -5247,6 +5251,7 @@ static CapResult hybrid_cap_impl(const std::string& file_loc, const std::string&
     }
     res.static_samples_ref = static_N;
     res.static_samples_ref_status = static_status;
+    res.static_samples_ref_max_v = (res.reg_base > opt.cap) ? rob_lim : 0;
 
     // Also try pruning the static robust tree if static succeeded within exact range
     if (opt.adaptive && !opt.ctrl_identity_select && res.reg_base > opt.cap &&

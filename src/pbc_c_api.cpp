@@ -215,12 +215,24 @@ void validate_task1_options(const PbcTask1Options& o, bool require_shots) {
     (void)decode_c_pivot_policy(o.pivot_policy);
     (void)decode_c_prepass_mode(o.prepass_mode, o.group_mode);
     (void)decode_c_reorder_opt(o.reorder_opt);
-    if (o.reference_backend && o.null_backend)
-        throw std::invalid_argument("choose at most one of reference_backend and null_backend");
-    if (o.noisy_backend && o.null_backend)
-        throw std::invalid_argument("choose at most one of noisy_backend and null_backend");
+    if ((o.reference_backend ? 1 : 0) + (o.null_backend ? 1 : 0) + (o.noisy_backend ? 1 : 0) > 1)
+        throw std::invalid_argument("choose at most one of reference_backend, null_backend, and noisy_backend");
+    if (o.noisy_backend && o.dummy)
+        throw std::invalid_argument("noisy_backend cannot be combined with dummy");
     if (o.ctrl_step_us != 0.0 && (!std::isfinite(o.ctrl_step_us) || o.ctrl_step_us < 0.0))
         throw std::invalid_argument("ctrl_step_us must be finite and >= 0");
+    const bool has_profile_or_arch = (o.target_arch && o.target_arch[0] != '\0') ||
+                                     (o.hw_profile_path && o.hw_profile_path[0] != '\0');
+    const bool wants_any_backend = (o.reference_backend != 0) || (o.null_backend != 0) ||
+                                   (o.noisy_backend != 0) || (o.profile_latency != 0) ||
+                                   (o.hw_report != 0) || has_profile_or_arch;
+    if (o.readout_only_m1 && (wants_any_backend || o.dummy || o.sim_direct_rz || o.sv_fp32))
+        throw std::invalid_argument(
+            "readout_only_m1 cannot be combined with live/profiling/noisy/routed backends, dummy, sim_direct_rz, or sv_fp32");
+    if (o.sim_direct_rz && (!o.use_mbqc || wants_any_backend))
+        throw std::invalid_argument("sim_direct_rz requires default MBQC CPU execution without live/profiling/noisy/routed backends");
+    if (o.sv_fp32 && (!o.use_mbqc || wants_any_backend))
+        throw std::invalid_argument("sv_fp32 requires default MBQC compressed CPU execution without live/profiling/noisy/routed backends");
 }
 
 CompileConfig make_compile_config(const PbcTask1Options& o, bool force_schedule) {
@@ -268,9 +280,15 @@ char* run_task1_internal(const MsiResult& pre_msi,
 
     if (cb_backend && (o.reference_backend || o.null_backend || o.noisy_backend))
         throw std::invalid_argument("custom callback backend cannot be combined with reference_backend, null_backend, or noisy_backend");
+    if (o.readout_only_m1 && cb_backend)
+        throw std::invalid_argument("readout_only_m1 cannot be combined with a custom callback backend");
+    if ((o.sim_direct_rz || o.sv_fp32) && cb_backend)
+        throw std::invalid_argument("sim_direct_rz and sv_fp32 cannot be combined with a custom callback backend");
+    if (o.readout_only_m1 && !raw_qasm_for_ro)
+        throw std::invalid_argument("readout_only_m1 is not supported on pre-compiled handles; pass raw QASM to pbc_run_task1_qasm_json");
 
-    // Opt-in Task 1 readout-only m=1 shortcut when raw QASM is available and no custom/noisy/null backend is forced.
-    if (o.readout_only_m1 && raw_qasm_for_ro && !cb_backend && !o.null_backend && !o.noisy_backend && !o.dummy) {
+    // Opt-in Task 1 readout-only m=1 shortcut when raw QASM is available (all backend conflicts rejected above).
+    if (o.readout_only_m1 && raw_qasm_for_ro) {
         QuCirc qc_ro = QuCirc::from_text(raw_qasm_for_ro);
         ReadoutOnlyM1Options ro_opts;
         auto ro_res = compile_readout_only_m1_qasm(qc_ro, ro_opts);
@@ -386,13 +404,24 @@ char* run_task1_internal(const MsiResult& pre_msi,
 
     const double rus_p_bound = rus_per_shot_failure_bound(result.n_rot, o.rus_cap);
     const bool is_synth = use_null || (o.dummy != 0);
+    const char* backend_name = cb_backend ? "c-callback"
+                                          : (want_noisy ? "noisy"
+                                                        : (use_null ? "null"
+                                                                    : (o.reference_backend ? "reference"
+                                                                                           : (o.dummy ? "dummy" : "cpu"))));
+    const char* res_kind = use_null ? "synthetic_profile"
+                                    : (o.dummy ? "synthetic_dummy"
+                                               : (want_noisy ? "noisy" : "physical"));
     std::ostringstream js;
     js << std::fixed << std::setprecision(6)
        << "{\"schema\":1,\"version\":\"" << pbc_version() << "\",\"task\":\"task1\""
        << ",\"pipeline\":\"" << (use_mbqc ? "mbqc" : "string") << "\""
+       << ",\"backend\":\"" << backend_name << "\""
        << ",\"synthetic\":" << (is_synth ? "true" : "false")
-       << ",\"result_kind\":\"" << (use_null ? "synthetic_profile" : (o.dummy ? "synthetic_dummy" : "physical")) << "\""
+       << ",\"result_kind\":\"" << res_kind << "\""
        << ",\"dummy\":" << (o.dummy ? "true" : "false")
+       << ",\"sim_direct_rz\":" << (o.sim_direct_rz ? "true" : "false")
+       << ",\"sv_fp32\":" << (o.sv_fp32 ? "true" : "false")
        << ",\"shots\":" << o.shots
        << ",\"seed\":" << eff_seed
        << ",\"threads\":" << o.threads
@@ -458,6 +487,10 @@ char* run_task1_internal(const MsiResult& pre_msi,
         const char* ctrl_src = override_ctrl ? "override" : (has_p50 ? "measured_p50" : "none");
         js << ",\"hw_report\":";
         hw_dev->write_json(js, ctrl_val, ctrl_src);
+    }
+    if (noisy_dev) {
+        js << ",\"noisy_report\":";
+        noisy_dev->write_json(js);
     }
     js << "}";
     return dup_cstr(js.str());
@@ -804,6 +837,8 @@ char* pbc_run_task2_cap_with_backend_json(const char* qasm_text,
            << ",\"samples\":" << r.nr_samples
            << ",\"static_samples_ref\":" << r.static_samples_ref
            << ",\"static_samples_ref_status\":\"" << json_escape(r.static_samples_ref_status) << "\""
+           << ",\"static_samples_ref_max_v\":" << r.static_samples_ref_max_v
+           << ",\"execution_method\":\"" << (r.ro_exact_mean ? "exact_fourier" : "sampled") << "\""
            << ",\"l1_norm\":" << r.l1_norm
            << ",\"rus_cap\":" << r.rus_cap_used
            << ",\"rus_max_ladders\":" << r.rus_max_ladders

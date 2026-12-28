@@ -689,6 +689,12 @@ class PbcMinMem:
                 cmd += ["--ctrl-step-us", str(ctrl_step_us)]
             if noisy_backend:
                 cmd.append("--noisy-backend")
+            if p1_depol >= 0.0:
+                cmd += ["--eps-1q", str(float(p1_depol))]
+            if p2_depol >= 0.0:
+                cmd += ["--eps-2q", str(float(p2_depol))]
+            if p_meas >= 0.0:
+                cmd += ["--eps-ro", str(float(p_meas))]
             if target_arch:
                 cmd += ["--target-arch", target_arch]
             if hw_profile_path:
